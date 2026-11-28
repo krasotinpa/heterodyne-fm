@@ -15,7 +15,7 @@ class ValidationGateTest(unittest.TestCase):
             shutil.copyfile(source, root / "build-support/validate.sh")
             binary = root / "bin"
             binary.mkdir()
-            python = binary / "python3.12"
+            python = binary / "python3"
             python.write_text('#!/bin/sh\nprintf "python:%s\\n" "$*" >> "$HETERODYNE_GATE_TRACE"\nexit "${HETERODYNE_GATE_PYTHON_EXIT:-0}"\n')
             python.chmod(0o755)
             gradle = root / "gradlew"

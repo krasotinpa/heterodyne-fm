@@ -33,7 +33,8 @@ PCM: 48 кГц, s16le, два одинаковых канала, синус 1 к
 
 ## Сборка и тесты
 
-Используй JDK 17 и закреплённый Android SDK по [инструкции среды](android-emulator.md).
+Используй штатный `python3` (Python 3.14), JDK 17 и закреплённый Android SDK.
+Параметры SDK указаны в [инструкции среды](android-emulator.md).
 Новые библиотеки и host-программы для этой сборки не нужны.
 
 ```bash
@@ -50,8 +51,8 @@ Test APK: `app/build/outputs/apk/androidTest/preflight/app-preflight-androidTest
 Для паспорта чистого APK используй точный полный commit SHA:
 
 ```bash
-python3.12 build-support/preflight.py passport --apk app/build/outputs/apk/preflight/app-preflight.apk --source-commit FULL_SHA --purpose preflight > .scratch/preflight-passport.json
-python3.12 build-support/preflight.py check --apk app/build/outputs/apk/preflight/app-preflight.apk --passport .scratch/preflight-passport.json
+python3 build-support/preflight.py passport --apk app/build/outputs/apk/preflight/app-preflight.apk --source-commit FULL_SHA --purpose preflight > .scratch/preflight-passport.json
+python3 build-support/preflight.py check --apk app/build/outputs/apk/preflight/app-preflight.apk --passport .scratch/preflight-passport.json
 ```
 
 Паспорт `current` принимает только обычный package; паспорт `preflight` — только отдельный package.
@@ -107,9 +108,9 @@ adb -P 5038 -s emulator-5580 shell am instrument -w -r -e disableAnalytics true 
 ```
 
 ```bash
-python3.12 build-support/preflight.py prepare --name run4-ui-01 --template /absolute/source.avd/config.ini --adb-port 5038 --emulator-port 5580
+python3 build-support/preflight.py prepare --name run4-ui-01 --template /absolute/source.avd/config.ini --adb-port 5038 --emulator-port 5580
 sha256sum app/build/outputs/apk/androidTest/preflight/app-preflight-androidTest.apk
-python3.12 build-support/preflight.py run android-ui \
+python3 build-support/preflight.py run android-ui \
   --apk app/build/outputs/apk/preflight/app-preflight.apk \
   --passport .scratch/preflight-passport.json \
   --manifest .scratch/preflight-fixtures/run4-ui-01/fixture.json \
@@ -203,7 +204,7 @@ AudioTrack → 0/10/20/30 минут → счётчики → экран и си
 Сохрани APK и test APK вне каталогов Gradle. Для обоих нужен один чистый source commit. Передай паспорт приложения и доверенный SHA-256 test APK.
 
 ```bash
-python3.12 build-support/preflight.py run preflight-all-safe \
+python3 build-support/preflight.py run preflight-all-safe \
   --name run4-safe-01 --template /absolute/source.avd/config.ini \
   --apk .scratch/apks/app-preflight.apk --passport .scratch/apks/passport.json \
   --test-apk .scratch/apks/app-preflight-androidTest.apk --test-sha256 TRUSTED_TEST_APK_SHA256

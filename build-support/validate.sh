@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 python_checks() {
-    python3.12 -m unittest discover -s tests/research
-    python3.12 -m unittest discover -s tests/build_version
+    python3 -m unittest discover -s tests/research
+    python3 -m unittest discover -s tests/build_version
 }
 
 android_checks() {

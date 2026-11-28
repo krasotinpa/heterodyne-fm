@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.12
+#!/usr/bin/env python3
 """Run 4 preflight: inspect APKs and run checks on private Android fixtures."""
 import argparse
 from contextlib import ExitStack

@@ -48,7 +48,8 @@ DFU, bootloader, EEPROM, factory commands и неизвестные vendor reque
 
 Windows используется для USBView, USBPcap и первого прототипа.
 WSL2 Ubuntu и VS Code Remote используются для разработки и offline анализа.
-Python: 3.12. Kotlin — предварительный выбор Android языка.
+Версия Python указана в [правилах среды разработки](../AGENTS.md#windows-и-wsl).
+Kotlin — предварительный выбор Android языка.
 Точный дистрибутив, Linux path и версии Android toolchain выбираются по фактическому окружению.
 
 Пользователь создаёт каталог и GitHub-репозиторий. Изменения выполняются в отдельном WSL worktree.

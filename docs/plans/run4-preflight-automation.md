@@ -91,10 +91,10 @@
 `inspection_environment` содержит версии среды проверки, а не недоказанные версии исторической среды сборки.
 
 ```bash
-python3.12 build-support/preflight.py passport --apk /absolute/app.apk --source-commit FULL_SHA --purpose current > .scratch/passport.json
-python3.12 build-support/preflight.py check --apk /absolute/app.apk --passport .scratch/passport.json
-python3.12 build-support/preflight.py run offline --apk /absolute/app.apk --passport .scratch/passport.json
-python3.12 build-support/preflight.py fixture --manifest .scratch/preflight-fixtures/NAME/fixture.json
+python3 build-support/preflight.py passport --apk /absolute/app.apk --source-commit FULL_SHA --purpose current > .scratch/passport.json
+python3 build-support/preflight.py check --apk /absolute/app.apk --passport .scratch/passport.json
+python3 build-support/preflight.py run offline --apk /absolute/app.apk --passport .scratch/passport.json
+python3 build-support/preflight.py fixture --manifest .scratch/preflight-fixtures/NAME/fixture.json
 ```
 
 Для исторического APK используй `--purpose historical`. Его можно проверить через `check`; `run` его отвергает.
