@@ -2,7 +2,7 @@
 
 **Цель:** Android APK с проверенным FM, поиском, пресетами и звуком.
 **Архитектура:** чистое protocol core, отдельный USB transport, session state и audio backend.
-**Стек:** Python 3.12, Kotlin, Windows, WSL2 Ubuntu, VS Code Remote.
+**Стек:** штатный Python 3.14 (`python3`), Kotlin, Windows, WSL2 `Ubuntu` 26.04 LTS, VS Code Remote.
 **Spec:** [requirements.md](../requirements.md), [architecture.md](../architecture.md), [research-plan.md](research-plan.md).
 
 Один исполнитель реализует связные блоки. Независимый reviewer проверяет всю итоговую ветку после полного validation gate.
@@ -100,7 +100,7 @@
 
 ## Общий validation gate и review
 
-1. Запусти Python 3.12 и Kotlin unit tests.
+1. Запусти тесты на Python 3.14 и модульные тесты Kotlin.
 2. Запусти Android lint и APK build через закреплённый Gradle wrapper.
 3. Выполни доступные instrumented/hardware tests по docs/test-plan.md.
 4. Запиши actual exit codes, версии, SHA и not tested/blocked requirements.

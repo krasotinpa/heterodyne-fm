@@ -36,7 +36,8 @@ Raw сохраняй неизменным. Новые captures имеют SHA, s
 
 ## Windows и WSL
 
-Используй Windows для USBView/USBPcap; Python 3.12 и VS Code Remote в WSL2 Ubuntu для разработки.
+Используй Windows для USBView и USBPcap.
+Для разработки используй VS Code Remote и штатный `python3` (Python 3.14) в WSL2 `Ubuntu` 26.04 LTS.
 Всегда явно указывай точный дистрибутив. Перед изменениями проверь repository, branch, worktree и SHA.
 Для изменений используй isolated WSL worktree, если проект не требует более строгой изоляции.
 Используй буквальные Linux paths и точные SHA. Не передавай Bash variables/command substitutions через PowerShell.

@@ -1,4 +1,4 @@
-"""Compute the APK version. Requires Python 3.12 and Git; never writes Git state."""
+"""Compute the APK version with Python 3.14 and read-only Git operations."""
 import logging
 from pathlib import Path
 import re
