@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -275,7 +276,9 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 }, Modifier.fillMaxWidth().testTag("station-frequency").background(colors["surface2"])
                                     .padding(DesignTokens.number("space.section").dp), enabled = stationFrequency == null,
                                     textStyle = designTextStyle("body", colors["text"]), singleLine = true)
-                                (localFrequencyError ?: screen.editIssue.frequencyMessage())?.let { Label(it, 18, colors["danger"]) }
+                                (localFrequencyError ?: screen.editIssue.frequencyMessage())?.let {
+                                    BasicText(it, style = designTextStyle("cardTitle", colors["danger"]))
+                                }
                             }
                             Control("Сохранить Станцию", canEdit, {
                                 val trimmed = stationName.trim()

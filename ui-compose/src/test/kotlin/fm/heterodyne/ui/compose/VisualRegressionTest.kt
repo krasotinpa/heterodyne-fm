@@ -12,13 +12,17 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import fm.heterodyne.ui.contract.CatalogStationView
 import fm.heterodyne.ui.contract.ExportState
 import fm.heterodyne.ui.contract.RadioUiState
@@ -26,6 +30,7 @@ import fm.heterodyne.ui.contract.ResolvedTheme
 import fm.heterodyne.ui.contract.TuningPhase
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -143,7 +148,11 @@ class VisualRegressionTest {
             compose.onNodeWithTag("station-frequency").performTextReplacement("200,0")
             compose.onNodeWithText("Сохранить Станцию").performClick()
             compose.runOnIdle { focusManager.clearFocus() }
-            compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1").assertExists()
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
+                .assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("Frequency hint must be fully visible", layouts.single().hasVisualOverflow)
         }
     }
 
