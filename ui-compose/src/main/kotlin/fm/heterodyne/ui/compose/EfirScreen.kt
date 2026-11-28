@@ -277,6 +277,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                      edge: Boolean = false, playback: Boolean? = null, faded: Boolean = false,
                      settings: Boolean = false, settingsCard: Boolean = false) {
     val colors = LocalAppearanceColors.current
+    val stationButton = edge && text.startsWith("Станция")
     val tokens = controlColorTokens(enabled && !faded, selected)
     val shape = RoundedCornerShape(tokenDp("radius.$radius"))
     val interactions = remember { MutableInteractionSource() }
@@ -338,10 +339,10 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
         }
         .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = if (parkIcon) 0.dp else tokenDp("space.plateGap")), contentAlignment = Alignment.Center) {
+        .padding(horizontal = if (parkIcon || stationButton) 0.dp else tokenDp("space.plateGap")), contentAlignment = Alignment.Center) {
         if (edge || playback != null) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
             val icon = if (playback != null) { if (playback) "■" else "▶" } else if (text.contains("◀")) "◀" else "▶"
-            val iconSize = if (playback != null) "size.icon.l" else if (text.startsWith("Станция")) "size.icon.xl" else "font.style.band.size"
+            val iconSize = if (playback != null) "size.icon.l" else if (stationButton) "size.icon.xl" else "font.style.band.size"
             BasicText(icon, style = designTextStyle("band", foreground).copy(fontSize = DesignTokens.number(iconSize).sp,
                 lineHeight = DesignTokens.number(iconSize).sp))
             BasicText(if (edge) text.substringBefore(' ') else text, style = designTextStyle("button", foreground).let {

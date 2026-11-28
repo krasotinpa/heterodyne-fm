@@ -13,10 +13,12 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -122,6 +124,21 @@ class VisualRegressionTest {
         render(sampleRadio(stations, tuning(confirmed = confirmed)), theme, fontScale)
         checkReference("efir", theme) {
             compose.onNodeWithTag("efir-name").assertTextEquals("Радио Маяк")
+            val label = "Станция"
+            val labels = compose.onAllNodesWithText(label, useUnmergedTree = true)
+                .assertCountEquals(2)
+            repeat(2) { index ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                labels[index].assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val layout = layouts.single()
+                assertEquals("Station label must fit on one line", 1, layout.lineCount)
+                assertEquals("Station label must show every character", label.length, layout.getLineEnd(0, visibleEnd = true))
+                assertTrue(
+                    "Station label must fit inside its measured bounds",
+                    layout.getLineRight(0) <= layout.size.width && layout.getLineBottom(0) <= layout.size.height,
+                )
+            }
         }
     }
 
