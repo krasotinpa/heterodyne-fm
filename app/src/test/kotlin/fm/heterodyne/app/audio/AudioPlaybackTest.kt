@@ -37,6 +37,56 @@ class AudioPlaybackTest {
         assertEquals(2, contexts.size)
     }
 
+    @Test fun pauseReportsReadWriteAndRemainingTimeFromTheCompletedInterval() {
+        val calls = mutableListOf<String>()
+        var now = 0L
+        val source = FakeSource(calls)
+        val sink = FakeSink(calls)
+        val log = DiagnosticLog(temporary.newFolder())
+        val playback = AudioPlayback({ true }, source, sink, FakePort(calls), log, nanoTime = { now })
+        assertTrue(playback.play())
+        try {
+            while (playback.snapshot.state != AudioState.Playing) playback.receive()
+            source.afterRead = { now += 8_750_000 }
+            sink.onWrite = { now += 475_500_000 }
+            sink.buffered = 48000
+            playback.receive()
+            now += 16_250_000
+            source.afterRead = {}
+            sink.onWrite = {}
+            sink.buffered = 24000
+            playback.receive()
+
+            val event = log.readTail(32768).lineSequence().single { "audio pause:" in it }
+            assertTrue(event, "audio pause: 500 мс" in event)
+            assertTrue(event, "чтение=8750 мкс, запись=475500 мкс, остаток=16250 мкс" in event)
+            assertTrue(event, "перед записью=48000 кадров, underrun=2" in event)
+        } finally { playback.stop() }
+    }
+
+    @Test fun slowEmptyReadDoesNotReuseTimingOrBufferFromThePreviousWrite() {
+        val calls = mutableListOf<String>()
+        var now = 0L
+        val source = FakeSource(calls)
+        val sink = FakeSink(calls)
+        val log = DiagnosticLog(temporary.newFolder())
+        val playback = AudioPlayback({ true }, source, sink, FakePort(calls), log, nanoTime = { now })
+        assertTrue(playback.play())
+        try {
+            while (playback.snapshot.state != AudioState.Playing) playback.receive()
+            sink.onWrite = { now += 20_000_000 }
+            playback.receive()
+            source.empty = true
+            source.afterRead = { now += 150_000_000 }
+            playback.receive()
+            playback.receive()
+
+            val event = log.readTail(32768).lineSequence().single { "audio pause:" in it }
+            assertTrue(event, "чтение=150000 мкс, запись=0 мкс, остаток=0 мкс, перед записью=без записи" in event)
+            assertEquals(1, playback.snapshot.longPauses)
+        } finally { playback.stop() }
+    }
+
     @Test fun throwingPauseContextDoesNotStopPlaybackOrPauseCounting() {
         val calls = mutableListOf<String>()
         var now = 0L
@@ -397,7 +447,8 @@ private class FakeSink(private val calls: MutableList<String>, private val failu
     override fun bufferedFrames() = buffered
     var written = 0
     var writeCalls = 0
-    override fun write(bytes: ByteArray, offset: Int, length: Int) { writeCalls++; written += length }
+    var onWrite: () -> Unit = {}
+    override fun write(bytes: ByteArray, offset: Int, length: Int) { onWrite(); writeCalls++; written += length }
     override fun play() { calls.add("sink play") }
     override fun underruns() = 2
     override fun release() { calls.add("sink release"); check(failure != "sink release") }

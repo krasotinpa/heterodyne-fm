@@ -2,6 +2,7 @@ package fm.heterodyne.app.audio
 
 import fm.heterodyne.app.Journal
 import java.util.concurrent.atomic.AtomicReference
+import java.util.function.LongSupplier
 
 enum class AudioState { Stopped, Starting, Playing, Failed }
 
@@ -54,7 +55,7 @@ class AudioPlayback(
     private val focus: AudioFocusController? = null,
     private val threadFactory: ((Runnable) -> Thread)? = null,
     private val onMain: (() -> Unit) -> Unit = { it() },
-    private val nanoTime: () -> Long = System::nanoTime,
+    private val nanoTime: LongSupplier = LongSupplier(System::nanoTime),
     // Runs on the audio thread: no locks or Journal calls are allowed.
     private val pauseContext: (nowMs: Long) -> String = { "" },
     private val changed: (AudioCounters) -> Unit = {},
@@ -73,7 +74,11 @@ class AudioPlayback(
     private var timedOut = false
     private var lastRead = 0L
     private var lastReadStartedPlaying = false
-    private data class PauseRecord(val gapMs: Long, val elapsedMs: Long, val context: String)
+    private data class PauseRecord(
+        val gapMs: Long, val elapsedMs: Long, val context: String,
+        val readNs: Long, val writeNs: Long, val otherNs: Long,
+        val framesBeforeWrite: Long, val underruns: Int,
+    )
     // A latest-wins slot is enough: diagnostics need the latest context, while
     // longPauses counts every violation. Replacing old records never blocks audio.
     private val pendingPause = AtomicReference<PauseRecord?>(null)
@@ -125,14 +130,15 @@ class AudioPlayback(
         source.open()
         sinkOpened = true
         sink.open()
-        receiver = AudioTest(source, sink)
+        receiver = AudioTest(source, sink, nanoTime)
     }
 
     private fun readAudio() {
         val loop = checkNotNull(receiver)
-        val now = nanoTime()
+        val now = nanoTime.asLong
         val sampledGap = lastReadStartedPlaying && loop.playing
-        val gap = if (sampledGap) (now - lastRead) / 1_000_000 else 0
+        val gapNs = if (sampledGap) now - lastRead else 0
+        val gap = gapNs / 1_000_000
         lastRead = now
         lastReadStartedPlaying = loop.playing
         if (loop.playing && playingSince == null) playingSince = now
@@ -141,7 +147,8 @@ class AudioPlayback(
             val context = try { pauseContext(now / 1_000_000) }
                 catch (_: Throwable) { "контекст недоступен" }
             pendingPause.set(PauseRecord(gap, (now - (playingSince ?: now)) / 1_000_000,
-                context))
+                context, loop.readNs, loop.writeNs, gapNs - loop.readNs - loop.writeNs,
+                loop.framesBeforeWrite, snapshot.underruns))
         }
         val count = loop.receive()
         val maxGap = maxOf(snapshot.maxReadGapMs, gap)
@@ -181,11 +188,14 @@ class AudioPlayback(
     }
 
     private fun logPause() {
-        val now = nanoTime()
+        val now = nanoTime.asLong
         if (lastPauseLog?.let { now - it < 1_000_000_000L } == true) return
         val pause = pendingPause.getAndSet(null) ?: return
         lastPauseLog = now
-        safeLog("audio pause: ${pause.gapMs} мс, с начала Playing ${pause.elapsedMs / 1000.0} с, ${pause.context}")
+        val buffer = if (pause.framesBeforeWrite >= 0) "${pause.framesBeforeWrite} кадров" else "без записи"
+        safeLog("audio pause: ${pause.gapMs} мс, с начала Playing ${pause.elapsedMs / 1000.0} с, ${pause.context}, " +
+            "чтение=${pause.readNs / 1000} мкс, запись=${pause.writeNs / 1000} мкс, " +
+            "остаток=${pause.otherNs / 1000} мкс, перед записью=$buffer, underrun=${pause.underruns}")
     }
 
     fun acknowledgeDetach() { moduleDetached = false }
