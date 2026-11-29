@@ -1,65 +1,63 @@
-# Heterodyne FM для Toyota Highlander
+# Heterodyne FM for Toyota Highlander
 
-Heterodyne FM — Android-приложение для приёма FM-радио через USB на штатном головном устройстве (ГУ) китайской версии Toyota Highlander 2026 2.0T.
-В Режиме движения водитель выбирает Станции на экране «Эфир» или кнопками руля.
-В Режиме стоянки он редактирует Подборки станций, меняет настройки и открывает Диагностику.
+**English** · [Русский](README.ru.md)
 
-**Статус MVP.** Первая версия проходит приёмку на ГУ с USB-приёмником Super Radio (Модулем).
-28 ноября 2026 года на сборке `0.1.0+fc0e47e` владелец подтвердил FM-звук, Поиск с руля и возврат звука после звонка и подсказки навигатора.
-Для завершения приёмки нужны звуковые счётчики за 30 минут, ещё четыре цикла отключения и подключения Модуля при работающем радио и подтверждение холодной загрузки ГУ. [Приёмка MVP, задача #89](https://github.com/krasotinpa/heterodyne-fm/issues/89)
+Heterodyne FM is an Android app for listening to FM radio through a USB receiver. It targets the factory head unit in the Chinese-market 2026 Toyota Highlander 2.0T.
+In driving mode, you can select stations on the radio screen or use the steering wheel controls. In parking mode, you can organize stations into named collections, change settings and run diagnostics.
 
-## Начало работы
+**The first release is undergoing acceptance testing** on the factory head unit with the Super Radio USB receiver. On 28 November 2026, the owner tested build `0.1.0+fc0e47e`. They heard FM audio, used the steering wheel controls to seek stations, and confirmed that playback resumed after a call and after navigation prompts.
+To complete acceptance, the owner still needs to record audio counters during 30 minutes of continuous playback and confirm a cold boot of the head unit. Four USB disconnect/reconnect cycles also remain. Each cycle starts with the radio playing. [Acceptance checklist and results (#89)](https://github.com/krasotinpa/heterodyne-fm/issues/89)
 
-**Владельцу ГУ**
+## Getting started
 
-1. Начни с [плана испытаний на ГУ](docs/acceptance/test-plan-current-head-unit.md). Подготовь обычный APK и сверь его SHA-256 с паспортом сборки.
-2. Поставь автомобиль на стояночный тормоз и установи малую громкость.
-3. Перед обновлением запиши исходные настройки по шагу A1. Затем установи APK с SSD, открой Heterodyne FM и продолжи проверку по плану.
+### For vehicle owners
 
-**Агенту Codex**
+1. Start with the [in-vehicle test plan (in Russian)](docs/acceptance/test-plan-current-head-unit.md). Get the standard app APK and verify its SHA-256 checksum against the build record.
+2. Park the vehicle, apply the parking brake and turn the volume down.
+3. Before updating, record your current settings as described in step A1. Install the APK from an SSD, open Heterodyne FM and follow the test plan.
 
-1. Прочитай [правила проекта](AGENTS.md) и [точку входа для Codex](docs/agents/handoff.md). Для совместимости с прежними сессиями сохранён [CLAUDE.md](CLAUDE.md).
-2. Сверь задачу с требованиями и архитектурой. Веди изменения до PR по [процессу разработки Codex](docs/agents/codex-implementation.md). Остальные инструкции собраны в [docs/agents/](docs/agents/).
+### For Codex contributors
 
-## Сборка и тесты
+1. Read the [project rules](AGENTS.md) and the [Codex getting started guide](docs/agents/handoff.md). The repository keeps [CLAUDE.md](CLAUDE.md) for compatibility with earlier sessions.
+2. Check the issue against the requirements and architecture. Follow the [Codex workflow](docs/agents/codex-implementation.md) through pull request submission. See the [agent guides](docs/agents/) for task-specific instructions.
 
-Для сборки в WSL2 `Ubuntu` 26.04 LTS нужны JDK 17, Android SDK Platform 35, Build Tools 36.0.0 и NDK 28.2.13676358.
-Задай путь к SDK в `ANDROID_HOME`. Версии закреплены в [каталоге Gradle](gradle/libs.versions.toml). [Настройка Android SDK в WSL](docs/agents/android-environment.md)
+## Build and test
 
-Из корня репозитория запусти модульные тесты, проверку Android Lint и сборку отладочного APK.
+The project builds on WSL2 with the `Ubuntu` 26.04 LTS distribution. Install JDK 17, Android SDK Platform 35, Android SDK Build Tools 36.0.0 and NDK 28.2.13676358. Set `ANDROID_HOME` to your SDK directory. [Pinned tool versions](gradle/libs.versions.toml) · [Android SDK setup for WSL](docs/agents/android-environment.md)
+
+From the repository root, run the unit tests, check the code with Android Lint and build the debug APK.
 
 ```sh
 ./gradlew test lint assembleDebug
 ```
 
-Gradle сохраняет APK приложения в `app/build/outputs/apk/debug/app-debug.apk`.
-Тесты инструментов исследования используют штатный Python 3.14 в WSL.
+Gradle writes the app to `app/build/outputs/apk/debug/app-debug.apk`.
+To test the research tools, run the following command with Ubuntu’s system Python 3.14.
 
 ```sh
 python3 -m unittest discover -s tests/research
 ```
 
-Полный набор локальных проверок перед PR описан в [тест-плане](docs/test-plan.md).
+The [test plan](docs/test-plan.md) lists all local checks for a pull request.
 
-## Устройство и ограничения
+## Hardware and limitations
 
-На проверенном ГУ Desay SV G7PH-23MM установлен Android 11 (API 30, `arm64-v8a`).
-В испытанном USB-порту ГУ распознало Модуль и предоставило приложению доступ к нему. [Отчёт G2](docs/research/g2-probe-report.md)
+The tested Desay SV G7PH-23MM head unit runs Android 11 (API 30, `arm64-v8a`). It detected the Super Radio receiver on the USB port used for testing and gave the app access to it. [Head unit test report (G2)](docs/research/g2-probe-report.md)
 
-На стенде в WSL удалось записать звук Модуля через libusb. На ГУ Android не показал системного USB-аудиовхода Модуля.
-Приложение читает звук напрямую через USB-интерфейс ядра (usbfs) и воспроизводит его через Android AudioTrack. [Стендовый отчёт G6a](docs/research/g6a-report.md) · [Решение о звуковом тракте](docs/adr/0001-audio-path.md)
+On the WSL test bench, libusb captured audio from the receiver. On the head unit, Android did not expose the receiver as a system audio input. The app reads audio directly through the kernel’s USB interface (usbfs) and plays it through Android’s `AudioTrack`. [Bench test report (G6a)](docs/research/g6a-report.md) · [Audio design decision](docs/adr/0001-audio-path.md)
 
-Приложение работает в диапазоне FM 87,5–108,0 МГц с шагом 100 кГц.
-Для Модуля оно использует только радиокоманды, которые утвердил владелец. [Требования](docs/requirements.md) · [Каталог команд Модуля](docs/research/command-catalog.md)
+The app tunes from 87.5 to 108.0 MHz in 100 kHz steps. When controlling the Super Radio receiver, the app sends only radio commands that the project owner has approved. [Requirements](docs/requirements.md) · [Receiver command catalog](docs/research/command-catalog.md)
 
-## Документация
+## Documentation
 
-| Раздел | Где искать |
+Most project guides and test reports are in Russian.
+
+| Topic | Resources |
 | --- | --- |
-| Правила и требования | [Правила проекта](AGENTS.md), [требования к приложению](docs/requirements.md), [словарь терминов](CONTEXT.md) |
-| Архитектура | [Модули приложения](docs/architecture.md), [архитектурные решения (ADR)](docs/adr/) |
-| Исследования и доказательства | [Отчёты об оборудовании и протоколе](docs/research/), [записи измерений](evidence/), [происхождение данных](evidence/provenance.md) |
-| План и проверки | [План реализации](docs/plans/implementation-plan.md), [тест-план](docs/test-plan.md) |
-| История проекта | [Планы исследований G1–G6a](docs/plans/), [архив исходных материалов](docs/handoff/) |
+| Project rules and requirements | [Project rules](AGENTS.md), [app requirements](docs/requirements.md), [glossary](CONTEXT.md) |
+| Architecture | [App modules](docs/architecture.md), [architecture decision records](docs/adr/) |
+| Research and evidence | [Hardware and protocol reports](docs/research/), [measurements](evidence/), [data provenance](evidence/provenance.md) |
+| Development and testing | [Implementation plan](docs/plans/implementation-plan.md), [test plan](docs/test-plan.md) |
+| Project history | [Research plans for G1–G6a](docs/plans/), [archived project materials](docs/handoff/) |
 
-Лицензия проекта — [GPL-3.0-or-later](LICENSE).
+Heterodyne FM is licensed under [GPL-3.0-or-later](LICENSE).
