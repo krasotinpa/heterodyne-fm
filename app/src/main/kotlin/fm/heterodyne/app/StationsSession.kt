@@ -8,6 +8,10 @@ import fm.heterodyne.app.module.TuneTarget
 import fm.heterodyne.app.stations.AssetsCatalogReader
 import fm.heterodyne.app.stations.AtomicStationsFile
 import fm.heterodyne.app.stations.Catalog
+import fm.heterodyne.app.stations.CatalogSet
+import fm.heterodyne.app.stations.FullCatalogRelease
+import fm.heterodyne.app.stations.UnknownCatalogArea
+import fm.heterodyne.app.stations.Region
 import fm.heterodyne.app.stations.CatalogStore
 import fm.heterodyne.app.stations.LoadStatus
 import fm.heterodyne.app.stations.SessionStation
@@ -21,7 +25,9 @@ import java.util.concurrent.Executors
 
 data class StationsScreenState(
     val state: StationsState? = null,
-    val catalogs: List<Catalog> = emptyList(),
+    val directory: CatalogSet? = null,
+    val catalog: Catalog? = null,
+    val regions: List<RegionView> = emptyList(),
     val recovered: Boolean = false,
     val error: String? = null,
     val nameError: String? = null,
@@ -31,18 +37,25 @@ data class StationsScreenState(
     val update: CatalogUpdate = CatalogUpdate.Idle,
     val catalogUpdateBusy: Boolean = false,
     val catalogUpdateResult: String? = null,
-) {
-    val regions: List<fm.heterodyne.app.stations.Region> get() {
-        val active = catalogs.map { it.region }
-        val obsolete = state?.regions.orEmpty().keys.filter { id -> active.none { it.id == id } }
-            .map { fm.heterodyne.app.stations.Region(it, state?.regionNames?.get(it) ?: it) }
-        val russian = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("ru")) as java.text.RuleBasedCollator
-        val order = java.text.RuleBasedCollator(russian.rules + "& е , Е < ё , Ё").apply {
-            strength = java.text.Collator.SECONDARY
-        }
-        return (active + obsolete).sortedWith { a, b -> order.compare(a.name, b.name) }
+)
+
+internal fun sortedRegions(directory: CatalogSet, state: StationsState): List<RegionView> {
+    val obsolete = (state.regions.keys - directory.regions.keys).map { Region(it, state.regionNames[it] ?: it, state.regionAreaNames[it]) }
+    val cities = directory.regions.values + obsolete
+    val russian = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("ru")) as java.text.RuleBasedCollator
+    val order = java.text.RuleBasedCollator(russian.rules + "& е , Е < ё , Ё").apply {
+        strength = java.text.Collator.SECONDARY
     }
+    return cities.map { order.getCollationKey(it.name) to it }.sortedBy { it.first }.map { (_, city) ->
+        RegionView(city.id, city.name, city.id !in directory.regions, city.areaName)
+    }.readOnly()
 }
+
+internal fun androidCatalogStore(context: android.content.Context) = CatalogStore(File(context.filesDir, "catalog"),
+    AssetsCatalogReader { context.assets.open("catalogs/$it") }, areaLabel = { id ->
+        val key = "catalog_area_" + id.replace('-', '_')
+        context.resources.getIdentifier(key, "string", context.packageName).takeIf { it != 0 }?.let(context::getString)
+    })
 
 /** Owns the repository and its single storage queue for this process. */
 class StationsSession(
@@ -52,8 +65,7 @@ class StationsSession(
     file: StationsFile = AtomicStationsFile(File(context.filesDir, "stations.json")),
     private val network: Executor = Executors.newSingleThreadExecutor(),
     private val onlineCatalog: () -> fm.heterodyne.app.stations.CatalogReader = { fm.heterodyne.app.stations.HttpsCatalogReader() },
-    private val catalogStore: CatalogStore = CatalogStore(File(context.filesDir, "catalog"),
-        AssetsCatalogReader { context.assets.open("catalogs/$it") }),
+    private val catalogStore: CatalogStore = androidCatalogStore(context),
 ) {
     private val repository = StationsRepository(file)
     // Storage writes immutable snapshots. The receiver worker can validate a station reference.
@@ -79,7 +91,7 @@ class StationsSession(
                 is RadioAction.SelectStation -> action.regionId == latest.state?.selectedRegion && when (val ref = action.ref) {
                     is StationRef.Selection -> latest.state.regionSelections(action.regionId).selections
                         .any { it.name == ref.selectionName && it.entries.any { station -> station.frequencyKhz == ref.frequencyKhz } }
-                    is StationRef.Catalog -> latest.catalogs.firstOrNull { it.region.id == action.regionId }?.stations
+                    is StationRef.Catalog -> latest.catalog?.stations
                         ?.any { it.id == ref.stationId && it.frequencyKhz == frequency } == true
                 }
                 is RadioAction.MoveInSelection -> region != null && latest.state?.selectedRegion == region &&
@@ -128,20 +140,18 @@ class StationsSession(
                     onlineCatalog().also { download = it }
                 }
                 reader.use {
-                    val files = linkedMapOf<String, ByteArray>()
-                    val candidate = fm.heterodyne.app.stations.loadCatalogSet(fm.heterodyne.app.stations.CatalogReader { name ->
+                    val revision = current.directory?.revision ?: catalogStore.active().revision
+                    FullCatalogRelease.downloadIfNewer(it, revision) {
                         synchronized(updateLock) { check(valid() && updateAllowed && generation == updateGeneration) }
-                        reader.read(name).copyOf().also { files[name] = it }
-                    })
-                    candidate to files
+                    }
                 }
             }
             storage.execute {
                 val outcome = runCatching {
                     synchronized(updateLock) { check(valid() && updateAllowed && generation == updateGeneration) }
-                    val (candidate, files) = result.getOrThrow()
-                    if (candidate.revision <= catalogStore.active().revision) null
-                    else catalogStore.install(fm.heterodyne.app.stations.CatalogReader { files.getValue(it) },
+                    val candidate = result.getOrThrow()
+                    if (candidate == null || candidate.pointer.revision <= catalogStore.active().revision) null
+                    else catalogStore.install(candidate,
                         publish = { commit ->
                             synchronized(updateLock) {
                                 check(valid() && updateAllowed && generation == updateGeneration)
@@ -151,10 +161,17 @@ class StationsSession(
                 }
                 // A successful pointer swap commits the catalog even if its UI context just closed.
                 val installed = outcome.getOrNull()
-                if (installed != null) current = current.copy(catalogs = installed.catalogs)
+                val refresh = installed != null || outcome.isSuccess && (current.state == null || current.dataIssue == DataIssue.LoadFailed)
+                if (refresh) {
+                    try {
+                        showDirectory(installed ?: catalogStore.active())
+                    } catch (_: Exception) {
+                        loadFailed()
+                    }
+                }
                 synchronized(updateLock) {
                     if (!updateAllowed || generation != updateGeneration) {
-                        if (installed != null) publish()
+                        if (refresh) publish()
                         return@execute
                     }
                     download = null
@@ -165,12 +182,14 @@ class StationsSession(
                         return@execute
                     }
                     val message = when {
+                        outcome.exceptionOrNull() is UnknownCatalogArea -> "Для новой территории обновите приложение"
                         outcome.isFailure -> "Не удалось обновить Справочник"
                         installed == null -> "Нет обновлений"
                         else -> "Справочник обновлён: Ревизия ${installed.revision}"
                     }
                     updating = false
                     current = current.copy(catalogUpdateBusy = false, catalogUpdateResult = message, update = when {
+                        outcome.exceptionOrNull() is UnknownCatalogArea -> CatalogUpdate.AppUpdateRequired
                         outcome.isFailure -> CatalogUpdate.Failed
                         installed == null -> CatalogUpdate.NoUpdate
                         else -> CatalogUpdate.Updated(installed.revision)
@@ -187,8 +206,9 @@ class StationsSession(
             if (regionId != null && regionId != state.selectedRegion) return@edit
             // Молчаливый выход при NOT_FOUND: в Режиме движения Подборки не правят, значит случай недостижим.
             // В Режиме стоянки это гонка быстрых нажатий («Удалить», сразу «Сделать активной»); экран уже обновился.
-            val region = state.regionSelections(state.selectedRegion).activate(name).value ?: return@edit
-            save(state.copy(regions = state.regions + (state.selectedRegion to region)))
+            val id = state.selectedRegion ?: return@edit
+            val region = state.regionSelections(id).activate(name).value ?: return@edit
+            save(state.copy(regions = state.regions + (id to region)))
         }
     }
 
@@ -206,7 +226,7 @@ class StationsSession(
     fun addStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry) = changeSelection(regionId, name) {
         val trimmed = entry.name?.trim().orEmpty()
         when {
-            entry.catalogId != null && current.catalogs.firstOrNull { it.region.id == regionId }?.stations?.none {
+            entry.catalogId != null && current.catalog?.stations?.none {
                 it.id == entry.catalogId && it.frequencyKhz == entry.frequencyKhz
             } != false -> fm.heterodyne.app.stations.Change(error = ChangeError.NOT_FOUND)
             trimmed.isEmpty() || trimmed.length > 32 -> fm.heterodyne.app.stations.Change(error = fm.heterodyne.app.stations.ChangeError.INVALID_NAME)
@@ -267,19 +287,32 @@ class StationsSession(
         }
     }
 
+    private fun StationsState.withAvailableSelection(directory: CatalogSet): StationsState =
+        if (selectedRegion == null || selectedRegion in directory.regions || selectedRegion in regions) this
+        else copy(selectedRegion = null)
+
+    private fun showDirectory(directory: CatalogSet) {
+        val loaded = repository.load()
+        val state = loaded.state.withAvailableSelection(directory)
+        current = current.copy(state = state, directory = directory, catalog = directory.catalog(state.selectedRegion),
+            regions = sortedRegions(directory, state), recovered = loaded.status == LoadStatus.RECOVERED,
+            dataIssue = null, error = null)
+        if (loaded.status == LoadStatus.MISSING) {
+            val seeds = listOfNotNull(directory.catalog("moskva"), directory.catalog("yaroslavl"))
+            save(initialSelections(loaded.copy(state = state), seeds), force = true)
+        } else if (loaded.status == LoadStatus.LOADED) save(state, force = state != loaded.state)
+    }
+
+    private fun loadFailed() {
+        current = current.copy(dataIssue = DataIssue.LoadFailed, error = "Не удалось прочитать Справочники")
+    }
+
     fun load(loaded: (TuneTarget?) -> Unit) {
         storage.execute {
             try {
-                val catalogs = catalogStore.active().catalogs
-                val loaded = repository.load()
-                val state = if (catalogs.any { it.region.id == loaded.state.selectedRegion }) loaded.state
-                    else loaded.state.copy(selectedRegion = catalogs.firstOrNull { it.region.id == "moskva" }?.region?.id
-                        ?: catalogs.first().region.id)
-                current = StationsScreenState(state, catalogs, loaded.status == LoadStatus.RECOVERED)
-                if (loaded.status == LoadStatus.MISSING) save(initialSelections(loaded.copy(state = state), catalogs))
-                else if (loaded.status == LoadStatus.LOADED) save(state)
+                showDirectory(catalogStore.active())
             } catch (_: Exception) {
-                current = current.copy(dataIssue = DataIssue.LoadFailed, error = "Не удалось прочитать Справочники")
+                loadFailed()
             }
             publish()
             val station = current.state?.lastStation
@@ -319,7 +352,7 @@ class StationsSession(
     fun selectRegion(id: String) {
         edit {
             val state = current.state ?: return@edit
-            if (current.catalogs.none { it.region.id == id } && id !in state.regions) return@edit // устаревшее действие UI отбрасывается молча, как в changeRegion
+            if (current.directory?.regions?.containsKey(id) != true && id !in state.regions) return@edit // устаревшее действие UI отбрасывается молча, как в changeRegion
             val next = state.copy(selectedRegion = id, regions = state.regions + (id to state.regionSelections(id)))
             save(next)
         }
@@ -328,23 +361,33 @@ class StationsSession(
     fun deleteObsoleteRegion(id: String) {
         edit {
             val state = current.state ?: return@edit
-            if (id !in state.regions || current.catalogs.any { it.region.id == id }) return@edit
-            val selected = if (state.selectedRegion == id)
-                current.catalogs.firstOrNull { it.region.id == "moskva" }?.region?.id
-                    ?: current.catalogs.first().region.id
-                else state.selectedRegion
-            save(state.copy(selectedRegion = selected, regions = state.regions - id, regionNames = state.regionNames - id))
+            if (id !in state.regions || current.directory?.regions?.containsKey(id) == true) return@edit
+            val selected = state.selectedRegion?.takeUnless { it == id }
+            save(state.copy(selectedRegion = selected, regions = state.regions - id, regionNames = state.regionNames - id,
+                regionAreaNames = state.regionAreaNames - id))
         }
     }
 
-    private fun save(state: StationsState): Boolean {
-        val named = state.copy(regionNames = state.regionNames + current.catalogs
-            .filter { it.region.id in state.regions }.associate { it.region.id to it.region.name })
+    private fun save(state: StationsState, force: Boolean = false): Boolean {
+        val directory = current.directory ?: return false
+        val known = state.regions.keys.mapNotNull(directory.regions::get)
+        val named = state.copy(regionNames = state.regionNames + known.associate { it.id to it.name },
+            regionAreaNames = state.regionAreaNames + known.mapNotNull { city -> city.areaName?.let { city.id to it } })
         val next = pendingLastPlayed?.let { named.copy(lastPlayed = it) } ?: named
-        if (pendingLastPlayed == null && next == current.state && !current.recovered && current.error == null && current.nameError == null && current.frequencyError == null) return true
+        if (!force && pendingLastPlayed == null && next == current.state && !current.recovered && current.error == null && current.nameError == null && current.frequencyError == null) return true
+        val selected = try {
+            if (next.selectedRegion == current.state?.selectedRegion) current.catalog else directory.catalog(next.selectedRegion)
+        } catch (_: Exception) {
+            loadFailed()
+            publish()
+            return false
+        }
+        val obsolete = next.regions.keys - directory.regions.keys
+        val regions = if (obsolete == current.state?.regions.orEmpty().keys - directory.regions.keys) current.regions
+            else sortedRegions(directory, next)
         val saved = repository.save(next)
         if (saved) pendingLastPlayed = null
-        current = if (saved) current.copy(state = next, dataIssue = null, editIssue = null, error = null, nameError = null, frequencyError = null)
+        current = if (saved) current.copy(state = next, catalog = selected, regions = regions, dataIssue = null, editIssue = null, error = null, nameError = null, frequencyError = null)
         else current.copy(dataIssue = DataIssue.SaveFailed, error = "Не удалось сохранить состояние")
         publish()
         return saved

@@ -8,6 +8,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HttpsCatalogReaderTest {
+    @Test fun latestChangingAfterPointerCannotRetargetTheZip() {
+        val dir = java.io.File("src/test/resources/catalog-fixtures/full/control")
+        val archive = "catalog-full-2026-11-29.zip"
+        val urls = mutableListOf<String>()
+        HttpsCatalogReader { url ->
+            urls.add(url.path.substringAfter("/releases/"))
+            when (urls.last()) {
+                "latest/download/catalog-full.json" -> Response(url, 200,
+                    java.io.File(dir, "catalog-full.json").readText().replace("v2026-11-29", "v2026-11-29-2").toByteArray())
+                "download/v2026-11-29-2/$archive" -> Response(url, 200, java.io.File(dir, archive).readBytes())
+                else -> Response(url, 404)
+            }
+        }.use { assertEquals("2026-11-29", FullCatalogRelease.download(it).pointer.revision) }
+        assertEquals(listOf("latest/download/catalog-full.json", "download/v2026-11-29-2/$archive"), urls)
+    }
+
     @Test fun followsHttpsReleaseRedirectAndClosesBothConnections() {
         val connections = mutableListOf<Response>()
         val reader = HttpsCatalogReader { url ->

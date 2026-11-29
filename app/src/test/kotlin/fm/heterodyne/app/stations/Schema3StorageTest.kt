@@ -38,7 +38,7 @@ class Schema3StorageTest {
 
     @Test fun defaultsStoreNoRegions() {
         val state = StationsState.defaults()
-        assertEquals("moskva", state.selectedRegion)
+        assertNull(state.selectedRegion)
         assertTrue(state.regions.isEmpty())
         val region = state.regionSelections("new-region")
         assertEquals("Основной", region.activeName)

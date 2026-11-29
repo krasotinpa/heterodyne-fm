@@ -32,7 +32,13 @@ USB audio support не гарантирует радио passthrough на дин
 Старые assistant conclusions не приняты как доказательства.
 Локальные raw observations: [capture-analysis.md](../evidence/capture-analysis.md).
 
-## Данные станций: vcfm.ru
+## Справочник в APK
+
+Приложение включает исходные байты полного выпуска `v2026-11-29` из репозитория данных.
+Авторы данных — Heterodyne FM catalog contributors. Лицензия — CC BY 4.0.
+Каждый городской файл содержит исходную ссылку VCFM. [Выпуск каталога](https://github.com/krasotinpa/heterodyne-fm-catalog/releases/tag/v2026-11-29) · [Условия использования данных](https://github.com/krasotinpa/heterodyne-fm-catalog/blob/efee546721538ff93b65b622463c766a1b44fb87/README.md#license)
+
+## Первоначальное разрешение vcfm.ru
 
 Разрешение автора сайта получено письмом, ответ на запрос от 15 октября 2026 года ([#43](https://github.com/krasotinpa/super-radio-android/issues/43)).
 Автор — Victor Rutkovsky (© на vcfm.ru). Текст ответа, дословно: «Добрый день, используйте со ссылкой.» Подпись — «Виктор».

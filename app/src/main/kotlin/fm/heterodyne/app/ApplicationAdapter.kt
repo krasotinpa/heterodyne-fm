@@ -106,7 +106,7 @@ class ApplicationAdapter internal constructor(
                 issue = null
                 cursor = null
             }
-            val unchangedLists = screen.state?.selectedRegion == id && screen.catalogs === next.catalogs &&
+            val unchangedLists = screen.state?.selectedRegion == id && screen.directory === next.directory &&
                 screen.state?.regions === next.state?.regions && screen.state?.regionNames == next.state?.regionNames
             stations = if (unchangedLists) stations.copy(dataIssue = next.typedDataIssue, editIssue = next.editIssue,
                 catalogUpdate = next.update) else next.view()

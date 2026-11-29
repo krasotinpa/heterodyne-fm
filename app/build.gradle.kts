@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -15,6 +17,19 @@ val versionOutput = providers.exec {
 val appVersionName = versionOutput.standardOutput.asText.get().trim()
 val versionWarning = versionOutput.standardError.asText.get().trim()
 if (versionWarning.isNotEmpty()) logger.warn(versionWarning)
+
+// Verify the pinned release even when assembling an APK without running unit tests.
+val bundledCatalog = layout.projectDirectory.file("src/main/assets/catalogs/catalog-full-2026-11-29.zip")
+val verifyBundledCatalog by tasks.registering {
+    inputs.file(bundledCatalog)
+    doLast {
+        val actual = MessageDigest.getInstance("SHA-256").digest(inputs.files.singleFile.readBytes()).toHexString()
+        check(actual == "816fa1d3fea4fa8e24f822b73de621ba30208a06154e917bb701e67bba204053") {
+            "Bundled ZIP differs from catalog release v2026-11-29: $actual"
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(verifyBundledCatalog) }
 
 android {
     namespace = "fm.heterodyne.app"

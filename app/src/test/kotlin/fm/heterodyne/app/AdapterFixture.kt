@@ -84,6 +84,12 @@ open class AdapterFixture(
         adapter.foreground(true)
         session.load {}
         drainStorage()
+        if (session.screen.state?.selectedRegion == null) {
+            send(RadioAction.EnterParking)
+            send(RadioAction.SelectRegion("moskva"))
+            drainStorage()
+            send(RadioAction.ExitParking)
+        }
         module.usb.start()
         drainWorker()
         shadowOf(main.looper).idle()

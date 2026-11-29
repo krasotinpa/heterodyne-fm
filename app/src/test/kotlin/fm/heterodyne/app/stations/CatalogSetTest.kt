@@ -65,8 +65,19 @@ class CatalogSetTest {
             assertTrue(file, runCatching { loadCatalogSet(DirectoryCatalogReader(dir)) }.isFailure)
         }
     }
-    @Test fun builtinAssetsPass() {
-        val set = loadCatalogSet(DirectoryCatalogReader(File("src/main/assets/catalogs")))
+    @Test fun legacyCityNamedCatalogFullKeepsItsCityLimitAndZipMembersStayBounded() {
+        val city = String(fixture()).replace("test", "catalog-full").trimEnd() + " ".repeat(5000) + "\n"
+        val dir = bundle(city.toByteArray())
+        val file = File(dir, "index.json")
+        file.writeText(file.readText().replace("test.json", "catalog-full.json").replace("\"test\"", "\"catalog-full\""))
+        assertTrue(File(dir, "test.json").renameTo(File(dir, "catalog-full.json")))
+        assertEquals("Тест", loadCatalogSet(DirectoryCatalogReader(dir)).catalog("catalog-full")!!.region.name)
+        val extra = zip(listOf("index.json" to file.readBytes(), "catalog-full-unused.zip" to ByteArray(65537)))
+        assertTrue(runCatching { ZipCatalogReader(extra.inputStream()) }.isFailure)
+    }
+
+    @Test fun previousApkAssetsPass() {
+        val set = loadCatalogSet(DirectoryCatalogReader(File("src/test/resources/catalog-fixtures/legacy-builtin")))
         assertEquals("2026-10-29", set.revision)
         assertEquals(setOf("moskva", "yaroslavl"), set.catalogs.map { it.region.id }.toSet())
     }

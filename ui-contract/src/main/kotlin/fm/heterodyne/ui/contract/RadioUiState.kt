@@ -61,7 +61,7 @@ data class StationsView(
     val editIssue: EditIssue?,
     val catalogUpdate: CatalogUpdate
 )
-data class RegionView(val id: String, val name: String, val obsolete: Boolean)
+data class RegionView(val id: String, val name: String, val obsolete: Boolean, val areaName: String? = null)
 data class SelectionView(val name: String, val entries: List<StationView>)
 data class CatalogStationView(val id: String, val frequencyKhz: Int, val name: String)
 data class CatalogSourceView(val name: String, val url: String)
@@ -106,6 +106,7 @@ enum class EditIssue { InvalidName, DuplicateName, InvalidFrequency, DuplicateFr
 sealed interface CatalogUpdate {
     data object Idle : CatalogUpdate
     data object InProgress : CatalogUpdate
+    data object AppUpdateRequired : CatalogUpdate
     data object NoUpdate : CatalogUpdate
     data class Updated(val revision: String) : CatalogUpdate
     data object Failed : CatalogUpdate

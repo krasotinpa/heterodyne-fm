@@ -22,11 +22,10 @@ internal fun AboutScreen(version: String, source: CatalogSourceView?) {
         }
         ParkingCard(Modifier.fillMaxWidth()) {
             Label("Справочник Станций", 18)
-            source?.let {
-                Control("Источник: ${it.name}", true, {
-                    try { uri.openUri(it.url) } catch (_: Exception) { error = true }
-                })
-            }
+            val link = source ?: CatalogSourceView("vcfm.ru", "https://vcfm.ru/")
+            Control("Источник: ${link.name}", true, {
+                try { uri.openUri(link.url) } catch (_: Exception) { error = true }
+            })
             if (error) Label("Нет приложения для открытия ссылки", 18)
         }
     }

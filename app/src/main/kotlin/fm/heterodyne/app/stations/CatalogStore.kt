@@ -9,6 +9,7 @@ import java.nio.file.StandardCopyOption
 class CatalogStore(
     private val dir: File,
     private val builtin: CatalogReader,
+    private val areaLabel: ((String) -> String?)? = null,
     private val move: (File, File) -> Unit = { from, to ->
         Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     },
@@ -18,30 +19,77 @@ class CatalogStore(
 ) {
     fun active(): CatalogSet = synchronized(ioLock) {
         val pointed = pointedDirectory()
-        val bundled = loadCatalogSet(builtin)
+        val bundled = areaLabel?.let { bundledFull(it) } ?: loadCatalogSet(builtin)
         if (pointed != null) {
             cleanup(pointed)
-            val installed = try { loadCatalogSet(DirectoryCatalogReader(pointed)) } catch (_: Exception) { null }
+            val installed = runCatching {
+                val reader = DirectoryCatalogReader(pointed)
+                if (areaLabel == null) loadCatalogSet(reader) else {
+                    val pointer = FullCatalogPointer.parse(reader.readPointer())
+                    pointer.open(File(pointed, pointer.file), areaLabel, verifyCities = false)
+                }
+            }.getOrNull()
             if (installed != null && installed.revision > bundled.revision) return@synchronized installed
         }
         bundled
     }
 
-    /** publish ограждает только атомарную смену указателя; подготовка и fsync идут до него. */
-    fun install(reader: CatalogReader, publish: (() -> Unit) -> Unit = { it() }): Result<CatalogSet> = synchronized(ioLock) {
+    private fun bundledFull(labels: (String) -> String?): CatalogSet {
+        val pointer = FullCatalogPointer.parse(builtin.readPointer())
+        check(dir.isDirectory || dir.mkdirs())
+        val tmp = File(dir, "builtin.tmp")
+        dir.listFiles()?.filter { it == tmp || oldBuiltinTemporary.matches(it.name) }?.forEach { it.delete() }
+        val cached = File(dir, "builtin-${pointer.hash}.zip")
+        if (cached.isFile) {
+            runCatching { pointer.open(cached, labels, verifyCities = false) }.getOrNull()?.let { return it }
+        }
+        val raw = builtin.readZip(pointer.tag, pointer.file)
+        pointer.verify(raw)
+        try {
+            writer(tmp, raw)
+            pointer.open(tmp, labels, verifyCities = true)
+            Files.move(tmp.toPath(), cached.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
+        removeBuiltinCopies(keep = cached)
+        return pointer.open(cached, labels, verifyCities = false)
+    }
+
+    internal fun install(release: FullCatalogRelease, publish: (() -> Unit) -> Unit = { it() }): Result<CatalogSet> =
+        installRevision(release.pointer.revision, publish) { next ->
+            val pointer = release.pointer
+            writer(File(next, FULL_POINTER), release.rawPointer)
+            require(FullCatalogPointer.parse(DirectoryCatalogReader(next).readPointer()) == pointer)
+            val archive = File(next, pointer.file)
+            writer(archive, release.archive)
+            pointer.open(archive, requireNotNull(areaLabel), verifyCities = true)
+        }
+
+    fun install(reader: CatalogReader, publish: (() -> Unit) -> Unit = { it() }): Result<CatalogSet> = runCatching {
+        if (areaLabel != null) {
+            val revision = active().revision
+            val release = requireNotNull(FullCatalogRelease.downloadIfNewer(reader, revision)) { "Revision must be newer than $revision" }
+            return install(release, publish)
+        }
+        // Keep the exact bytes validated by the schema-1 loader for existing flat-set callers.
+        val bytes = linkedMapOf<String, ByteArray>()
+        val candidate = loadCatalogSet(CatalogReader { name -> reader.read(name).copyOf().also { bytes[name] = it } })
+        installRevision(candidate.revision, publish) { next ->
+            for ((name, raw) in bytes) writer(File(next, name), raw)
+            require(loadCatalogSet(DirectoryCatalogReader(next)) == candidate) { "Written catalog differs" }
+            candidate
+        }.getOrThrow()
+    }
+
+    /** Only the pointer swap is inside the caller's parking guard. */
+    private fun installRevision(revision: String, publish: (() -> Unit) -> Unit,
+        prepare: (File) -> CatalogSet): Result<CatalogSet> = synchronized(ioLock) {
         runCatching {
             val current = active()
-            // Сохраняем именно проверенные байты, даже если источник меняется между чтениями.
-            val bytes = linkedMapOf<String, ByteArray>()
-            val candidate = loadCatalogSet(CatalogReader { name -> reader.read(name).copyOf().also { bytes[name] = it } })
-            require(candidate.revision > current.revision) { "Revision ${candidate.revision} must be newer than ${current.revision}" }
+            require(revision > current.revision) { "Revision $revision must be newer than ${current.revision}" }
             check(dir.isDirectory || dir.mkdirs()) { "Cannot create catalog directory" }
-            val next = Files.createTempDirectory(dir.toPath(), "rev-${candidate.revision}-").toFile()
-            try {
-                for ((name, raw) in bytes) writer(File(next, name), raw)
-                // Проверяем результат записи до публикации.
-                require(loadCatalogSet(DirectoryCatalogReader(next)) == candidate) { "Written catalog differs" }
-                pointTo(next.name, publish)
+            val next = Files.createTempDirectory(dir.toPath(), "rev-$revision-").toFile()
+            val candidate = try {
+                prepare(next).also { pointTo(next.name, publish) }
             } catch (failure: Exception) {
                 runCatching { next.deleteRecursively() }
                 throw failure
@@ -55,13 +103,29 @@ class CatalogStore(
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create catalog directory" }
         pointTo("")
         cleanup(null)
+        removeBuiltinCopies(keep = null)
+    }
+
+    private fun removeBuiltinCopies(keep: File?) {
+        dir.listFiles()?.filter { it != keep && it.name.matches(Regex("builtin-[0-9a-f]{64}\\.zip")) }
+            ?.forEach { it.delete() }
     }
 
     private fun pointTo(name: String, publish: (() -> Unit) -> Unit = { it() }) {
         val temporary = File(dir, "active.tmp")
         try {
             writer(temporary, name.toByteArray(Charsets.UTF_8))
-            publish { move(temporary, File(dir, "active")) }
+            check(temporary.readText(Charsets.UTF_8) == name) { "Written catalog pointer differs" }
+            var swapped = false
+            try {
+                publish {
+                    move(temporary, File(dir, "active"))
+                    swapped = true
+                }
+            } catch (failure: Exception) {
+                if (!swapped) throw failure
+            }
+            check(swapped) { "Catalog publication cancelled" }
         } finally { temporary.delete() }
     }
 
@@ -85,6 +149,7 @@ class CatalogStore(
 
     private companion object {
         val ioLock = Any()
+        val oldBuiltinTemporary = Regex("builtin-[0-9]+\\.tmp")
         val revisionDirectory = Regex("rev-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]+")
     }
 }

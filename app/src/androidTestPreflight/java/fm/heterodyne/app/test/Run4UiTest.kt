@@ -3,6 +3,13 @@ package fm.heterodyne.app.test
 import android.content.ContentUris
 import android.os.Bundle
 import android.provider.MediaStore
+import android.os.SystemClock
+import android.view.ViewTreeObserver
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import java.util.concurrent.atomic.AtomicLong
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -36,6 +43,91 @@ class Run4UiTest {
         waitFor { app.session.screen.state != null }
         compose.onNodeWithContentDescription("Стоянка").performClick()
     }
+    private val moscow = "Москва / Москва"
+    private val yaroslavl = "Ярославская область / Ярославль"
+
+    private fun regionButton(): SemanticsNodeInteraction {
+        val selected = app.radio.state.value.stations
+        val city = selected.regions.firstOrNull { it.id == selected.activeRegionId }
+        val label = city?.let { "${it.areaName} / ${it.name}" } ?: "Выбрать город"
+        return setting("Регион: $label ›")
+    }
+
+    private fun openCities() { regionButton().performClick() }
+
+    private fun cityRow(id: String, label: String): SemanticsNodeInteraction {
+        compose.onNodeWithTag("settings-regions").performScrollToKey(id)
+        return compose.onNodeWithText(label)
+    }
+
+    private fun selectCity(id: String, label: String) {
+        openCities()
+        cityRow(id, label).performClick()
+        waitFor { app.radio.state.value.stations.activeRegionId == id }
+    }
+
+    private fun SemanticsNode.containsNode(matches: (SemanticsNode) -> Boolean): Boolean =
+        matches(this) || children.any { it.containsNode(matches) }
+
+    /** Time the actual action and draw passes; instrumentation lookup, scroll, idle and assertions are outside. */
+    private fun drawTimes(button: SemanticsNodeInteraction, visibleResponse: (SemanticsNode) -> Boolean,
+        dataShown: (SemanticsNode) -> Boolean = visibleResponse): Pair<Long, Long> {
+        val root = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()
+        val observer = compose.activity.window.decorView.viewTreeObserver
+        val response = AtomicLong()
+        val data = AtomicLong()
+        var start = 0L
+        val draw = ViewTreeObserver.OnDrawListener {
+            val now = SystemClock.elapsedRealtimeNanos()
+            if (start > 0 && data.get() == 0L && visibleResponse(root)) {
+                response.compareAndSet(0, now)
+                if (dataShown(root)) data.compareAndSet(0, now)
+            }
+        }
+        try {
+            button.performSemanticsAction(SemanticsActions.OnClick) { action ->
+                observer.addOnDrawListener(draw)
+                start = SystemClock.elapsedRealtimeNanos()
+                action()
+            }
+            compose.waitUntil(10000) { data.get() > 0 }
+        } finally {
+            instrumentation.runOnMainSync { observer.removeOnDrawListener(draw) }
+        }
+        return (response.get() - start) / 1_000_000 to (data.get() - start) / 1_000_000
+    }
+
+    @Test fun offlineFullCatalog() {
+        parked()
+        assertNull(app.session.screen.state!!.selectedRegion)
+        assertEquals(2506, app.radio.state.value.stations.regions.size)
+        click("Настройки")
+        fun listVisible(root: SemanticsNode) = root.containsNode {
+            it.config.getOrNull(SemanticsProperties.TestTag) == "settings-regions" && !it.boundsInRoot.isEmpty
+        }
+        val (opened, _) = drawTimes(regionButton(), ::listVisible)
+        note("FULL_DIRECTORY_DRAW_MS=$opened")
+        val places = listOf(
+            Triple("krasnogvardeyskoe-1", "Республика Адыгея / Красногвардейское", 1),
+            Triple("krasnogvardeyskoe-29", "Ставропольский край / Красногвардейское", 3)
+        )
+        for ((index, place) in places.withIndex()) {
+            val (id, label, count) = place
+            if (index > 0) openCities()
+            val (response, data) = drawTimes(cityRow(id, label), { !listVisible(it) }) { root ->
+                app.radio.state.value.stations.activeRegionId == id && root.containsNode { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Регион: $label ›" }
+                }
+            }
+            setting("Регион: $label ›").assertIsDisplayed()
+            val screen = app.radio.state.value.stations
+            assertEquals(count, screen.catalog.size)
+            assertTrue(screen.catalog.all { it.id.startsWith("$id-") && it.name.isNotBlank() && it.frequencyKhz in 87500..108000 })
+            assertTrue(screen.catalogSource!!.url.contains("vcfm.ru"))
+            note("FULL_CITY_RESPONSE_DRAW_MS=$response FULL_CITY_DATA_DRAW_MS=$data ID=$id STATIONS=$count")
+        }
+    }
+
     private fun verifyEntry() {
         compose.onNodeWithText("Подборка: $selectionName").assertIsDisplayed()
         compose.onNodeWithTag("station:90500").assertIsDisplayed()
@@ -70,6 +162,7 @@ class Run4UiTest {
 
         parked()
         click("Настройки")
+        if (app.session.screen.state!!.selectedRegion != "moskva") selectCity("moskva", moscow)
         setting(if (theme == "Light") "Светлая" else "Тёмная").performClick().assertIsSelected()
         assertEquals(theme, app.getSharedPreferences("appearance", 0).getString("theme", null))
         click("← Эфир")
@@ -81,8 +174,8 @@ class Run4UiTest {
         click("Настройки")
         compose.onNodeWithText("Запуск").assertIsDisplayed()
         snap("settings")
-        setting("Регион: Москва ›").performClick()
-        compose.onNodeWithText("Москва ✓").assertIsDisplayed()
+        openCities()
+        cityRow("moskva", "$moscow ✓").assertIsDisplayed()
         snap("regions")
         click("Подборки")
         compose.onNodeWithText("Справочник →").assertIsDisplayed()
@@ -117,16 +210,8 @@ class Run4UiTest {
         setting("Тон").performClick()
         setting("20 с").performClick()
         setting("Играть последнюю Станцию при запуске").assertIsSelected()
-        setting("Регион: Москва ›").performClick()
-        compose.onNodeWithText("Москва ✓").assertIsDisplayed()
-        compose.onNodeWithText("Ярославль").assertIsDisplayed()
-        assertTrue(compose.onNodeWithText("Москва ✓").getUnclippedBoundsInRoot().top <
-            compose.onNodeWithText("Ярославль").getUnclippedBoundsInRoot().top)
-        click("Ярославль")
-        waitFor { app.session.screen.state?.selectedRegion == "yaroslavl" }
-        setting("Регион: Ярославль ›").performClick()
-        click("Москва")
-        waitFor { app.session.screen.state?.selectedRegion == "moskva" }
+        selectCity("yaroslavl", yaroslavl)
+        selectCity("moskva", moscow)
         click("Подборки")
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(selectionName)
         click("Создать")
@@ -172,7 +257,7 @@ class Run4UiTest {
         setting("Тон").assertIsSelected()
         setting("20 с").assertIsSelected()
         setting("Играть последнюю Станцию при запуске").assertIsSelected()
-        setting("Регион: Москва ›").assertIsDisplayed()
+        setting("Регион: $moscow ›").assertIsDisplayed()
         click("Подборки")
         verifyEntry()
         assertEquals(AudioState.Stopped, app.module.audioState)
@@ -209,10 +294,10 @@ class Run4UiTest {
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "failure").commit())
         updateCatalog()
         setting("Не удалось обновить Справочник").assertIsDisplayed()
-        setting("Регион: Москва ›").performClick()
-        compose.onNodeWithText("Москва ✓").assertIsDisplayed()
-        compose.onNodeWithText("Ярославль").assertIsDisplayed()
-        click("Москва ✓")
+        setting("Регион: $moscow ›").performClick()
+        cityRow("moskva", "$moscow ✓").assertIsDisplayed()
+        cityRow("yaroslavl", yaroslavl).assertIsDisplayed()
+        cityRow("moskva", "$moscow ✓").performClick()
         click("Подборки")
         verifyEntry()
         click("Настройки")

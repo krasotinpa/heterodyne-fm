@@ -15,16 +15,28 @@ class HttpsCatalogReader(
 
     override fun read(name: String): ByteArray {
         safeName(name)
-        var url = URL("https://github.com/krasotinpa/heterodyne-fm-catalog/releases/latest/download/$name")
+        return request("latest/download/$name", limitFor(name))
+    }
+
+    override fun readPointer() = request("latest/download/$FULL_POINTER", POINTER_LIMIT)
+
+    override fun readZip(tag: String, file: String): ByteArray {
+        safeName(tag)
+        safeName(file)
+        return request("download/$tag/$file", ZIP_LIMIT)
+    }
+
+    private fun request(path: String, limit: Int): ByteArray {
+        var url = URL("https://github.com/krasotinpa/heterodyne-fm-catalog/releases/$path")
         repeat(6) {
             checkOpen()
             require(url.protocol == "https" && url.userInfo == null) { "HTTPS required" }
             val connection = connect(url)
-            synchronized(lock) {
-                checkOpen()
-                active = connection
-            }
             try {
+                synchronized(lock) {
+                    checkOpen()
+                    active = connection
+                }
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 10_000
                 connection.instanceFollowRedirects = false
@@ -37,7 +49,7 @@ class HttpsCatalogReader(
                                 return super.read(bytes, offset, length).also { checkOpen() }
                             }
                         }
-                        guarded.boundedBytes(limitFor(name))
+                        guarded.boundedBytes(limit)
                     }
                     301, 302, 303, 307, 308 -> {
                         val location = connection.getHeaderField("Location") ?: throw IOException("Missing redirect")

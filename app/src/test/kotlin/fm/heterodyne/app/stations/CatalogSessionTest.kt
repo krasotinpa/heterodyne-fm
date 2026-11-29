@@ -3,9 +3,9 @@ package fm.heterodyne.app.stations
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import fm.heterodyne.app.androidCatalogStore
 import fm.heterodyne.app.StationsSession
 import java.io.File
-import java.security.MessageDigest
 import java.util.concurrent.Executor
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +20,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class CatalogSessionTest {
+    @Test fun manualUpdateRecoversAfterTransientStartupFailureWithoutFetchingAnUnneededZip() {
+        val context = RuntimeEnvironment.getApplication()
+        for (revision in listOf("2026-11-28", "2026-11-29", "2026-11-30")) {
+            var first = true
+            val control = DirectoryCatalogReader(File("src/test/resources/catalog-fixtures/full/control"))
+            val builtin = CatalogReader { name ->
+                if (first) { first = false; throw java.io.IOException("unavailable") }
+                control.read(name)
+            }
+            val dir = context.filesDir.resolve("recovery-$revision")
+            val store = CatalogStore(dir, builtin, areaLabel = { it })
+            val online = catalogFixtureReader(revision)
+            val requests = mutableListOf<String>()
+            val session = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
+                file = AtomicStationsFile(context.filesDir.resolve("recovery-$revision.json")),
+                network = Executor { it.run() }, onlineCatalog = {
+                    CatalogReader { name ->
+                        requests.add(name)
+                        if (name != FULL_POINTER && revision <= "2026-11-29") throw java.io.IOException("CDN offline")
+                        online.read(name)
+                    }
+                }, catalogStore = store)
+            session.load {}
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(fm.heterodyne.ui.contract.DataIssue.LoadFailed, session.screen.dataIssue)
+            session.allowCatalogUpdate(true)
+            session.updateCatalog()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(session.screen.dataIssue)
+            assertNotNull(session.screen.state)
+            if (revision <= "2026-11-29") {
+                assertEquals(listOf(FULL_POINTER), requests)
+                assertEquals("Нет обновлений", session.screen.catalogUpdateResult)
+                assertEquals(setOf("moskva", "yaroslavl"), session.screen.directory!!.regions.keys)
+            } else {
+                assertEquals(listOf(FULL_POINTER, "catalog-full-$revision.zip"), requests)
+                assertEquals("Справочник обновлён: Ревизия $revision", session.screen.catalogUpdateResult)
+                assertEquals(setOf("test"), session.screen.directory!!.regions.keys)
+            }
+        }
+    }
+
     @Test fun failedDownloadKeepsBuiltinCatalogAndSelections() {
         val context = RuntimeEnvironment.getApplication()
         val session = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
@@ -28,7 +70,7 @@ class CatalogSessionTest {
         val before = session.screen
         session.allowCatalogUpdate(true)
         session.updateCatalog(); shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(before.catalogs, session.screen.catalogs)
+        assertEquals(before.directory, session.screen.directory)
         assertEquals(before.state, session.screen.state)
         assertEquals("Не удалось обновить Справочник", session.screen.catalogUpdateResult)
         assertFalse(session.screen.catalogUpdateBusy)
@@ -45,14 +87,14 @@ class CatalogSessionTest {
             val before = session.screen.state
             session.allowCatalogUpdate(true)
             session.updateCatalog(); shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(listOf("test"), session.screen.catalogs.map { it.region.id })
+            assertEquals(listOf("test"), session.screen.directory!!.regions.keys.toList())
             assertEquals(before, session.screen.state)
-            assertEquals("Справочник обновлён: Ревизия 2026-10-30", session.screen.catalogUpdateResult)
+            assertEquals("Справочник обновлён: Ревизия 2026-11-30", session.screen.catalogUpdateResult)
             session.updateCatalog(); shadowOf(Looper.getMainLooper()).idle()
             assertEquals("Нет обновлений", session.screen.catalogUpdateResult)
             val restarted = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() })
             restarted.load {}; shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(session.screen.catalogs, restarted.screen.catalogs)
+            assertEquals(session.screen.directory, restarted.screen.directory)
         } finally { dir.deleteRecursively(); file.delete() }
     }
 
@@ -60,7 +102,7 @@ class CatalogSessionTest {
         val context = RuntimeEnvironment.getApplication()
         val dir = context.filesDir.resolve("committed-catalog")
         var allowed = true
-        val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") },
+        val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") }, areaLabel = { it },
             move = { from, to ->
                 java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
                 allowed = false
@@ -73,8 +115,8 @@ class CatalogSessionTest {
             session.allowCatalogUpdate(true)
             session.updateCatalog()
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(listOf("test"), session.screen.catalogs.map { it.region.id })
-            assertEquals(store.active().catalogs, session.screen.catalogs)
+            assertEquals(listOf("test"), session.screen.directory!!.regions.keys.toList())
+            assertEquals(store.active(), session.screen.directory)
             assertNull(session.screen.catalogUpdateResult)
         } finally { dir.deleteRecursively() }
     }
@@ -84,6 +126,7 @@ class CatalogSessionTest {
         val queued = java.util.ArrayDeque<Runnable>()
         var opened = 0
         var closed = false
+        val requests = mutableListOf<String>()
         lateinit var session: StationsSession
         session = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
             network = Executor { queued.add(it) }, onlineCatalog = {
@@ -91,15 +134,16 @@ class CatalogSessionTest {
                 val reader = catalogFixtureReader()
                 object : CatalogReader {
                     override fun read(name: String): ByteArray {
+                        requests.add(name)
                         val bytes = reader.read(name)
-                        if (name == "index.json") session.allowCatalogUpdate(false)
+                        if (name == FULL_POINTER) session.allowCatalogUpdate(false)
                         return bytes
                     }
                     override fun close() { closed = true }
                 }
             })
         session.load {}; shadowOf(Looper.getMainLooper()).idle()
-        val before = session.screen.catalogs
+        val before = session.screen.directory
         session.updateCatalog()
         assertTrue(queued.isEmpty())
         session.allowCatalogUpdate(true)
@@ -114,8 +158,9 @@ class CatalogSessionTest {
         queued.remove().run()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(closed)
+        assertEquals(listOf(FULL_POINTER), requests)
         assertEquals(1, opened)
-        assertEquals(before, session.screen.catalogs)
+        assertEquals(before, session.screen.directory)
         assertFalse(session.screen.catalogUpdateBusy)
         assertNull(session.screen.catalogUpdateResult)
         session.updateCatalog()
@@ -128,9 +173,9 @@ class CatalogSessionTest {
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         val tasks = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
-        val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") },
+        val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") }, areaLabel = { it },
             writer = { file, bytes ->
-                if (file.name == "test.json") {
+                if (file.name == "catalog-full-2026-11-30.zip") {
                     entered.countDown()
                     check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
                 }
@@ -141,7 +186,7 @@ class CatalogSessionTest {
         var worker: Thread? = null
         try {
             session.load {}; tasks.remove().run(); shadowOf(Looper.getMainLooper()).idle()
-            val before = session.screen.catalogs
+            val before = session.screen.directory
             session.allowCatalogUpdate(true)
             session.updateCatalog()
             tasks.remove().run() // busy
@@ -156,8 +201,8 @@ class CatalogSessionTest {
             assertFalse(worker.isAlive)
             while (tasks.isNotEmpty()) tasks.remove().run()
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(before, session.screen.catalogs)
-            assertEquals("2026-10-29", store.active().revision)
+            assertEquals(before, session.screen.directory)
+            assertEquals("2026-11-29", store.active().revision)
             assertFalse(session.screen.catalogUpdateBusy)
             assertNull(session.screen.catalogUpdateResult)
         } finally { release.countDown(); worker?.join(5000); dir.deleteRecursively() }
@@ -171,22 +216,33 @@ class CatalogSessionTest {
         fun load(session: StationsSession) { session.load {}; shadowOf(Looper.getMainLooper()).idle() }
         try {
             file.delete()
-            val original = session()
+            val store = androidCatalogStore(context)
+            val original = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
+                network = Executor { it.run() }, onlineCatalog = { catalogFixtureReader() }, catalogStore = store)
             load(original)
+            original.selectRegion("moskva")
+            shadowOf(Looper.getMainLooper()).idle()
             val selections = original.screen.state!!.regions
-            val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") })
-            assertTrue(store.install(catalogFixtureReader()).isSuccess)
+            original.allowCatalogUpdate(true)
+            original.updateCatalog()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("moskva", original.screen.state!!.selectedRegion)
+            assertTrue(original.screen.regions.single { it.id == "moskva" }.obsolete)
+            assertNull(original.screen.catalog)
             val updated = session()
             load(updated)
             assertEquals(listOf("Москва", "Тест", "Ярославль"), updated.screen.regions.map { it.name })
             assertEquals(selections, updated.screen.state!!.regions)
-            updated.selectRegion("moskva")
-            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("moskva", updated.screen.state!!.selectedRegion)
+            val retired = updated.screen.regions.single { it.id == "moskva" }
+            assertTrue(retired.obsolete)
+            assertEquals("Москва", retired.areaName)
             assertEquals(selections.getValue("moskva").active.entries, updated.activeEntries)
             store.reset()
             val restored = session()
             load(restored)
-            assertEquals(listOf("Москва", "Ярославль"), restored.screen.regions.map { it.name })
+            assertEquals(2506, restored.screen.regions.size)
+            assertEquals("moskva", restored.screen.state!!.selectedRegion)
             assertEquals(selections, restored.screen.state!!.regions)
         } finally { dir.deleteRecursively(); file.delete() }
     }
@@ -216,7 +272,7 @@ class CatalogSessionTest {
         session.deleteObsoleteRegion("moskva"); idle()
         assertEquals("retired", session.screen.state!!.selectedRegion)
         session.deleteObsoleteRegion("retired"); idle()
-        assertEquals("moskva", session.screen.state!!.selectedRegion)
+        assertNull(session.screen.state!!.selectedRegion)
         assertFalse("retired" in session.screen.state!!.regions)
         val restarted = session()
         restarted.load {}; idle()
@@ -241,7 +297,7 @@ class CatalogSessionTest {
             assertEquals(selections.active.entries, first.activeEntries)
             val restarted = session()
             load(restarted)
-            assertEquals("moskva", restarted.screen.state!!.selectedRegion)
+            assertEquals("retired", restarted.screen.state!!.selectedRegion)
             restarted.selectRegion("retired")
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(selections.active.entries, restarted.activeEntries)
@@ -255,8 +311,8 @@ class CatalogSessionTest {
         val dir = File(context.filesDir, "catalog")
         val file = File(context.filesDir, "stations.json")
         try {
-            val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") })
-            assertTrue(store.install(reader).isSuccess)
+            val store = androidCatalogStore(context)
+            assertTrue(store.install(FullCatalogRelease.download(reader)).isSuccess)
             for (saved in listOf(false, true)) {
                 val initial = StationsState.defaults().copy(selectedRegion = "unknown")
                 if (saved) file.writeText(StationsJson.encode(initial)) else file.delete()
@@ -264,8 +320,8 @@ class CatalogSessionTest {
                 session.load {}
                 shadowOf(Looper.getMainLooper()).idle()
                 assertNull(session.screen.error)
-                assertEquals(listOf("test"), session.screen.catalogs.map { it.region.id })
-                assertEquals("test", session.screen.state!!.selectedRegion)
+                assertEquals(listOf("test"), session.screen.directory!!.regions.keys.toList())
+                assertNull(session.screen.state!!.selectedRegion)
                 assertEquals(initial.regions, session.screen.state!!.regions)
             }
         } finally {
@@ -275,11 +331,25 @@ class CatalogSessionTest {
     }
 }
 
-internal fun catalogFixtureReader(): CatalogReader {
-    val raw = CatalogReader::class.java.getResourceAsStream("/catalog-fixtures/valid/test.json")!!.use { it.readBytes() }
-    val hash = MessageDigest.getInstance("SHA-256").digest(raw).joinToString("") { "%02x".format(it) }
-    val index = JSONObject().put("schema", 1).put("revision", "2026-10-30")
-        .put("regions", JSONArray().put(JSONObject().put("id", "test").put("name", "Тест")
-            .put("file", "test.json").put("sha256", hash).put("revision", "2026-01-01")))
-    return CatalogReader { if (it == "index.json") index.toString().toByteArray() else raw }
+internal fun catalogFixtureReader(revision: String = "2026-11-30",
+    editDirectory: (JSONObject) -> Unit = {}): CatalogReader {
+    val city = File("src/test/resources/catalog-fixtures/valid/test.json").readBytes()
+    val path = "regions/moskva/test.json"
+    val row = JSONObject().put("id", "test").put("areaId", "moskva").put("name", "Тест").put("file", path)
+        .put("revision", "2026-01-01").put("sha256", sha256(city))
+    val directory = JSONObject().put("schema", 2).put("revision", revision).put("areas", JSONArray(listOf("moskva")))
+        .put("regions", JSONArray().put(row)).apply(editDirectory)
+    val output = java.io.ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        for ((name, bytes) in mapOf("directory.json" to directory.toString().toByteArray(), path to city)) {
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(bytes)
+            zip.closeEntry()
+        }
+    }
+    val archive = output.toByteArray()
+    val filename = "catalog-full-$revision.zip"
+    val pointer = JSONObject().put("schema", 2).put("revision", revision).put("tag", "v$revision")
+        .put("file", filename).put("size", archive.size).put("sha256", sha256(archive)).toString().toByteArray()
+    return CatalogReader { mapOf(FULL_POINTER to pointer, filename to archive).getValue(it) }
 }

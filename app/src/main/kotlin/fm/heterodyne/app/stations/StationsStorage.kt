@@ -9,9 +9,10 @@ import org.json.JSONObject
 
 object StationsJson {
     fun encode(state: StationsState): String = JSONObject().put("schema", 3)
-        .put("selectedRegion", state.selectedRegion)
+        .put("selectedRegion", state.selectedRegion ?: JSONObject.NULL)
         .put("band", "FM")
         .put("regionNames", JSONObject(state.regionNames))
+        .put("regionAreaNames", JSONObject(state.regionAreaNames))
         .put("lastPlayed", state.lastPlayed)
         .put("lastStation", state.lastStation?.let {
             JSONObject().put("band", "FM").put("frequencyKhz", it.frequencyKhz)
@@ -77,12 +78,14 @@ object StationsJson {
             require(value is Boolean)
             value
         }
-        val regionNames = root.optJSONObject("regionNames")?.let { names ->
+        fun savedNames(key: String) = root.optJSONObject(key)?.let { names ->
             names.keys().asSequence().filter { it in regions }.associateWith { names.getString(it) }
         }.orEmpty()
-        return StationsState(root.getString("selectedRegion"), regions, lastStation,
+        val selected = root.get("selectedRegion")
+        require(selected is String || selected == JSONObject.NULL)
+        return StationsState(selected as? String, regions, lastStation,
             lastPlayed = lastPlayed && !(schema >= 2 && !root.isNull("lastStation") && lastStation == null),
-            regionNames = regionNames)
+            regionNames = savedNames("regionNames"), regionAreaNames = savedNames("regionAreaNames"))
     }
 }
 

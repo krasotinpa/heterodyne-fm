@@ -17,7 +17,7 @@ class InitialSelectionTest {
     )
 
     private val catalogs = expected.keys.map { id ->
-        Catalog.parse(File("src/main/assets/catalogs/$id.json").readText())
+        Catalog.parse(File("src/test/resources/catalog-fixtures/legacy-builtin/$id.json").readText())
     }
 
     @Test fun missingSeedsExactlyTheChosenStationsInFrequencyOrder() {
