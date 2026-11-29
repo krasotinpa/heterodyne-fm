@@ -37,6 +37,11 @@ class AudioPlaybackTest {
         assertEquals(2, contexts.size)
     }
 
+    private fun prefill(playback: AudioPlayback) {
+        repeat(40) { playback.receive() } // 40 full fake reads exceed the 96,000-byte prefill.
+        assertEquals(AudioState.Playing, playback.snapshot.state)
+    }
+
     @Test fun pauseReportsReadWriteAndRemainingTimeFromTheCompletedInterval() {
         val calls = mutableListOf<String>()
         var now = 0L
@@ -46,7 +51,7 @@ class AudioPlaybackTest {
         val playback = AudioPlayback({ true }, source, sink, FakePort(calls), log, nanoTime = { now })
         assertTrue(playback.play())
         try {
-            while (playback.snapshot.state != AudioState.Playing) playback.receive()
+            prefill(playback)
             source.afterRead = { now += 8_750_000 }
             sink.onWrite = { now += 475_500_000 }
             sink.buffered = 48000
@@ -73,7 +78,7 @@ class AudioPlaybackTest {
         val playback = AudioPlayback({ true }, source, sink, FakePort(calls), log, nanoTime = { now })
         assertTrue(playback.play())
         try {
-            while (playback.snapshot.state != AudioState.Playing) playback.receive()
+            prefill(playback)
             sink.onWrite = { now += 20_000_000 }
             playback.receive()
             source.empty = true
