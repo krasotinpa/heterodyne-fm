@@ -1,5 +1,7 @@
 package fm.heterodyne.app.audio;
 
+import java.util.function.LongSupplier;
+
 /**
  * G2 receive loop. The audio thread reads one URB per call.
  * Frame alignment and byte handling follow G2; no drift compensation.
@@ -19,13 +21,21 @@ final class AudioTest {
     long bytes = 0, written = 0, sumSq = 0, samples = 0;
     long minBufferedFrames = Long.MAX_VALUE;
 
-    AudioTest(AudioSource source, AudioSink sink) {
+    private final LongSupplier nanoTime;
+    long readNs, writeNs, framesBeforeWrite;
+
+    AudioTest(AudioSource source, AudioSink sink, LongSupplier nanoTime) {
         this.source = source; this.sink = sink;
+        this.nanoTime = nanoTime;
     }
 
     int receive() {
+        writeNs = 0;
+        framesBeforeWrite = -1;
         if (stop) return 0;
+        long readStart = nanoTime.getAsLong();
         int n = source.read(urb);
+        readNs = nanoTime.getAsLong() - readStart;
         if (n <= 0) return n;
         bytes += n;
         long bad = source.badPackets();
@@ -41,8 +51,13 @@ final class AudioTest {
         }
         int whole = have / BYTES_PER_FRAME * BYTES_PER_FRAME;
         for (int i = 0; i + 1 < whole; i += 2) { long v = Frames.s16(pending, i); sumSq += v * v; samples++; }
-        if (playing) minBufferedFrames = Math.min(minBufferedFrames, sink.bufferedFrames());
+        if (playing) {
+            framesBeforeWrite = sink.bufferedFrames();
+            minBufferedFrames = Math.min(minBufferedFrames, framesBeforeWrite);
+        }
+        long writeStart = nanoTime.getAsLong();
         sink.write(pending, 0, whole);
+        writeNs = nanoTime.getAsLong() - writeStart;
         written += whole;
         if (!playing && written >= RATE * BYTES_PER_FRAME / 2) { sink.play(); playing = true; }   // 0.5 s prefilled, buffer holds 1 s
         System.arraycopy(pending, whole, pending, 0, have - whole);

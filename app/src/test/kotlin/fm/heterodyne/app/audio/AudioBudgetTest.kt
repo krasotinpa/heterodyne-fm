@@ -20,7 +20,7 @@ class AudioBudgetTest {
             override fun underruns() = 0
             override fun release() {}
         }
-        val loop = AudioTest(source, sink)
+        val loop = AudioTest(source, sink, System::nanoTime)
         repeat(38) { loop.receive() }
         assertFalse("Less than 0.5 seconds must remain buffered", playing)
         repeat(2) { loop.receive() }
