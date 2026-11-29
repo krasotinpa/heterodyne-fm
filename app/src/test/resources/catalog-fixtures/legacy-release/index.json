@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "revision": "2026-11-29",
+  "regions": [
+    {
+      "id": "moskva",
+      "name": "Москва",
+      "file": "moskva.json",
+      "sha256": "793fa990ef3de9c31ab56458648f0ac48dcaf8daf34b94b50acf7abea7ac0fbc",
+      "revision": "2026-11-29"
+    },
+    {
+      "id": "yaroslavl",
+      "name": "Ярославль",
+      "file": "yaroslavl.json",
+      "sha256": "a02952d5b24558474ab0df081fc4dbdffc1099367240d0a5e4810977ecb117f5",
+      "revision": "2026-11-29"
+    }
+  ]
+}
