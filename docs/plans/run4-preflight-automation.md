@@ -17,7 +17,7 @@
 3. Аварийное завершение Emulator требует отдельного разрешения.
 4. Установка и обновление программ требуют отдельного согласования.
 5. EEPROM, firmware и bias tee operations запрещены.
-6. Аппаратные проверки идут последовательно: Super Radio, затем RTL-SDR V4.
+6. На штатном ГУ сначала принимают Модуль, затем RTL-SDR. С 29.11.2026 стенд RTL-SDR на ноутбуке может работать параллельно с приёмкой Модуля. [Спецификация RTL-SDR](../architecture/rtl-sdr-v4-spec.md)
 7. Android-драйвер RTL-SDR и FM DSP остаются открытыми задачами [#159](https://github.com/krasotinpa/heterodyne-fm/issues/159)/[#160](https://github.com/krasotinpa/heterodyne-fm/issues/160).
 
 ## Последовательность блоков
@@ -76,7 +76,7 @@
 | `emulator-reboot` | Обычный reboot собственного стенда |
 | `emulator-power-loss` | Проверка потери питания; требует отдельного разрешения на аварийное завершение |
 | `super-radio-hardware` | Super Radio; требует отдельного разрешения на активный USB-сеанс |
-| `rtl-sdr-hardware` | RTL-SDR V4 после Super Radio; требует разрешения и готового драйвера/DSP |
+| `rtl-sdr-hardware` | RTL-SDR на штатном ГУ после приёмки Модуля. Требует разрешения и готового драйвера с обработкой FM |
 | `preflight-all-safe` | Offline, A/B/C/X, Visual, F, G и D/E. Свежий AVD на каждую Android-фазу |
 
 Нереализованные и недопущенные режимы отказывают до воздействия.

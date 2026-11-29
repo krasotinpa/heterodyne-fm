@@ -1,6 +1,7 @@
 # Локальный Emulator и instrumented smoke
 
-Используй WSL2 `Ubuntu` и только собственный AVD без USB forwarding.
+Для автоматических тестов используй WSL2 `Ubuntu` и собственный AVD без USB forwarding.
+Стенд RTL-SDR использует отдельный AVD Android 11. Порядок подключения и приёмки описан в [спецификации RTL-SDR](../architecture/rtl-sdr-v4-spec.md).
 Проверенная среда: Emulator 37.2.13, `system-images;android-30;default;x86_64`, image source.properties revision 10.
 AVD `heterodyne-api30-x86_64`: 1280×720, density 160, 2048 МБ RAM, KVM, software GPU, без camera/audio.
 Существующий AVD `h30` сохранён. SDKmanager устанавливает именованные пакеты, но будущая revision может отличаться: сверяй версии перед повторением.
