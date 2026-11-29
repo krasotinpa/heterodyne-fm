@@ -28,9 +28,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+
+private val StationInputTop = HorizontalAlignmentLine(::minOf)
+private val stationInput = Modifier.fillMaxWidth().layout { measurable, constraints ->
+    val field = measurable.measure(constraints)
+    layout(field.width, field.height, mapOf(StationInputTop to 0)) { field.placeRelative(0, 0) }
+}
 
 internal fun dragTargetIndex(from: Int, distance: Float, rowHeight: Float, count: Int): Int {
     require(count > 0 && from in 0 until count && rowHeight > 0)
@@ -260,20 +268,22 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     if (formOpen) {
                         BackHandler { formOpen = false; clearIssue() }
                         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
-                            Column(Modifier.weight(1f)) {
+                            val fieldColumn = Modifier.weight(1f).alignBy(StationInputTop)
+                            val button = Modifier.alignBy { 0 }
+                            Column(fieldColumn) {
                                 Label("Имя Станции", 18)
                                 BasicTextField(stationName, {
                                     stationName = it; localNameError = null; clearIssue()
-                                }, Modifier.fillMaxWidth().testTag("station-name").background(colors["surface2"])
+                                }, stationInput.testTag("station-name").background(colors["surface2"])
                                     .padding(DesignTokens.number("space.section").dp),
                                     textStyle = designTextStyle("body", colors["text"]), singleLine = true)
                                 (localNameError ?: screen.editIssue.nameMessage(formOpen))?.let { Label(it, 18, colors["danger"]) }
                             }
-                            Column(Modifier.weight(1f)) {
+                            Column(fieldColumn) {
                                 Label("Частота, МГц", 18)
                                 BasicTextField(frequencyText, {
                                     frequencyText = it; localFrequencyError = null; clearIssue()
-                                }, Modifier.fillMaxWidth().testTag("station-frequency").background(colors["surface2"])
+                                }, stationInput.testTag("station-frequency").background(colors["surface2"])
                                     .padding(DesignTokens.number("space.section").dp), enabled = stationFrequency == null,
                                     textStyle = designTextStyle("body", colors["text"]), singleLine = true)
                                 (localFrequencyError ?: screen.editIssue.frequencyMessage())?.let {
@@ -291,8 +301,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                     if (stationFrequency != null) edit(SelectionEdit.EditName(SelectionRef(regionId, targetSelection), frequency, trimmed))
                                     else edit(SelectionEdit.Add(SelectionRef(regionId, targetSelection), StationView(frequency, trimmed)))
                                 }
-                            })
-                            Control("Отмена", true, { formOpen = false; clearIssue() })
+                            }, button)
+                            Control("Отмена", true, { formOpen = false; clearIssue() }, button)
                         }
                     } else screen.editIssue.frequencyMessage()?.let { Label(it, 18, colors["danger"]) }
                     Label("Активная Подборка: ${active.name}. Для порядка удерживайте Станцию и перетащите её.", 18)
