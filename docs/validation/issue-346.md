@@ -89,3 +89,8 @@ WSL2 `Ubuntu` 26.04.1 LTS. Android Emulator 37.2.13, API 30, x86_64, образ 
 2. `./gradlew -Pheterodyne.testBuildType=preflight assemblePreflight assemblePreflightAndroidTest` вывел `BUILD SUCCESSFUL` для обеих сборок, код 0. Команды preflight `prepare`, `passport` и `check` вернули 0.
 3. В каждой серии `am instrument -w -r` вернул 0 и `OK (1 test)`. Каждый `am start -W` вернул 0, `Status: ok` и `LaunchState: COLD`. В обоих отчётах runner указан статус `passed`, код 0. Оба процесса QEMU завершились с кодом 0. Оба частных ADB остановились.
 4. `./build-support/validate.sh` вернул 0. Python выполнил 90 тестов, Gradle — 861. Lint прошёл, Sandbox вывел `Sandbox isolation OK`. SHA-256 штатного debug APK — `d2aba33920587c000931cd160574692d515b3c1702015a954961eac7cee91259`.
+
+Независимый проверяющий требований сверил десять строк таблицы с исходными Журналами и AudioFlinger. Проверяющий правил проекта указал на ожидание Playing без предела в двух новых тестах.
+Коммит `d2fa9ef6c99fd411dd4bff6c1bb51a2fa9d01ed6` ограничил предзаполнение в тестах сорока чтениями. Исходники приложения совпадают со сборкой второй серии.
+Повторный `./build-support/validate.sh` вернул 0, Gradle вывел `BUILD SUCCESSFUL`.
+SHA-256 штатного debug APK `0.1.0+d2fa9ef` для проверки на ГУ — `cce9c07556167add980ea7ce015713a5bb650d56564b9e54ccb7a635fe81840f`.
