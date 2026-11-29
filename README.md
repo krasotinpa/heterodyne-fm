@@ -1,78 +1,63 @@
-# Heterodyne FM для Toyota Highlander
+# Heterodyne FM for Toyota Highlander
 
-Heterodyne FM — Android-приложение для USB FM-приёмника на штатном ГУ Toyota Highlander 2026 2.0T.
-Репозиторий содержит приложение, тесты, исследования протокола и отчёты испытаний.
-Разработка выполняется только с Codex. Merge и испытания на ГУ выполняет владелец.
+**English** · [Русский](README.ru.md)
 
-## Начало работы
+Heterodyne FM is an Android app for listening to FM radio through a USB receiver. It targets the factory head unit in the Chinese-market 2026 Toyota Highlander 2.0T.
+In driving mode, you can select stations on the radio screen or use the steering wheel controls. In parking mode, you can organize stations into named collections, change settings and run diagnostics.
 
-1. Прочитай [AGENTS.md](AGENTS.md) и [точку входа](docs/agents/handoff.md).
-2. Прочитай [процесс Codex](docs/agents/codex-implementation.md), затем требования и архитектуру нужной задачи.
-3. Проверь открытые Issues и PR в `krasotinpa/heterodyne-fm`.
-4. Выполняй изменения в отдельном WSL worktree. Перед кодом примени Ponytail; для поиска используй Graphify.
-5. Выполни проверки по [test-plan.md](docs/test-plan.md) и независимое review перед PR.
+**The first release is undergoing acceptance testing** on the factory head unit with the Super Radio USB receiver. On 28 November 2026, the owner tested build `0.1.0+fc0e47e`. They heard FM audio, used the steering wheel controls to seek stations, and confirmed that playback resumed after a call and after navigation prompts.
+To complete acceptance, the owner still needs to record audio counters during 30 minutes of continuous playback and confirm a cold boot of the head unit. Four USB disconnect/reconnect cycles also remain. Each cycle starts with the radio playing. [Acceptance checklist and results (#89)](https://github.com/krasotinpa/heterodyne-fm/issues/89)
 
-```text
-Issue → worktree → тест и код → проверки → review Codex → PR → merge владельцем
+## Getting started
+
+### For vehicle owners
+
+1. Start with the [in-vehicle test plan (in Russian)](docs/acceptance/test-plan-current-head-unit.md). Get the standard app APK and verify its SHA-256 checksum against the build record.
+2. Park the vehicle, apply the parking brake and turn the volume down.
+3. Before updating, record your current settings as described in step A1. Install the APK from an SSD, open Heterodyne FM and follow the test plan.
+
+### For Codex contributors
+
+1. Read the [project rules](AGENTS.md) and the [Codex getting started guide](docs/agents/handoff.md). The repository keeps [CLAUDE.md](CLAUDE.md) for compatibility with earlier sessions.
+2. Check the issue against the requirements and architecture. Follow the [Codex workflow](docs/agents/codex-implementation.md) through pull request submission. See the [agent guides](docs/agents/) for task-specific instructions.
+
+## Build and test
+
+The project builds on WSL2 with the `Ubuntu` 26.04 LTS distribution. Install JDK 17, Android SDK Platform 35, Android SDK Build Tools 36.0.0 and NDK 28.2.13676358. Set `ANDROID_HOME` to your SDK directory. [Pinned tool versions](gradle/libs.versions.toml) · [Android SDK setup for WSL](docs/agents/android-environment.md)
+
+From the repository root, run the unit tests, check the code with Android Lint and build the debug APK.
+
+```sh
+./gradlew test lint assembleDebug
 ```
 
-Приёмка пока завершена частично: [прогон 3](docs/acceptance/report-run3.md).
-Его результаты относятся к сборке, указанной в отчёте.
+Gradle writes the app to `app/build/outputs/apk/debug/app-debug.apk`.
+To test the research tools, run the following command with Ubuntu’s system Python 3.14.
 
-## Содержание
+```sh
+python3 -m unittest discover -s tests/research
+```
 
-| Файл | Назначение |
-|---|---|
-| [brief.md](docs/brief.md) | Цель, границы, варианты решения |
-| [requirements.md](docs/requirements.md) | Проверяемые требования и MVP |
-| [hardware-protocol-notes.md](docs/research/hardware-protocol-notes.md) | Факты об устройстве и гипотезы |
-| [research-plan.md](docs/plans/research-plan.md) | Исследования и контрольные точки |
-| [implementation-plan.md](docs/plans/implementation-plan.md) | Порядок реализации и test-first проверки |
-| [handoff.md](docs/agents/handoff.md) | Готовое задание первому coding-агенту |
-| [AGENTS.md](AGENTS.md) | Правила работы и независимого ревью |
-| [safe-capture-guide.md](docs/safe-capture-guide.md) | Безопасный сбор дескрипторов и трасс |
-| [architecture.md](docs/architecture.md) | Модули, контракты и состояния |
-| [test-plan.md](docs/test-plan.md) | Автоматические и аппаратные проверки |
-| [risks-and-questions.md](docs/risks-and-questions.md) | Риски и вопросы продавцу |
-| [transfer-guide.md](docs/handoff/transfer-guide.md) | Перенос в будущий каталог |
-| [sources.md](docs/sources.md) | Первичные технические источники |
-| [capture-analysis.md](evidence/capture-analysis.md) | Независимые измерения |
-| [g0-capture-report.md](docs/research/g0-capture-report.md) | Отчёт G0: воспроизведение, наблюдения, H01–H07 |
-| [capture-analysis.json](evidence/capture-analysis.json) | Смещения и байты кандидатов |
-| [super-radio-com5.bin](evidence/super-radio-com5.bin) | Неизменённый исходный захват |
-| [provenance.md](evidence/provenance.md) | Происхождение доказательств |
-| [capture-method.md](evidence/capture-method.md) | Как владелец записал исходный захват |
-| [g1-windows-plan.md](docs/plans/g1-windows-plan.md) | План G1 для Windows-агента |
-| [g1b-windows-plan.md](docs/plans/g1b-windows-plan.md) | План G1b: пассивный приём и USB-трасса |
-| [vendor-apk-analysis.md](docs/research/vendor-apk-analysis.md) | Статический анализ Приложения производителя |
-| [descriptor-map.md](docs/research/descriptor-map.md) | G1: карта USB-дескрипторов Модуля |
-| [g1b-report.md](docs/research/g1b-report.md) | G1b: пассивный приём и USB-трасса |
-| [command-catalog.md](docs/research/command-catalog.md) | Каталог команд и whitelist |
-| [g4-windows-plan.md](docs/plans/g4-windows-plan.md) | План G4-1: одна отправка requestAllInfo |
-| [g4-1-report.md](docs/research/g4-1-report.md) | G4-1: ответ Модуля на requestAllInfo |
-| [g4-2-windows-plan.md](docs/plans/g4-2-windows-plan.md) | План G4-2: одна отправка TUNEUP |
-| [g4-2-report.md](docs/research/g4-2-report.md) | G4-2: TUNEUP понизил частоту 1044 → 1035 кГц |
-| [g4-3-windows-plan.md](docs/plans/g4-3-windows-plan.md) | План G4-3: одна отправка TUNEDOWN |
-| [g4-3-report.md](docs/research/g4-3-report.md) | G4-3: TUNEDOWN вернул частоту 1035 → 1044 кГц |
-| [g4-4-windows-plan.md](docs/plans/g4-4-windows-plan.md) | План G4-4: две отправки BAND |
-| [g4-4-report.md](docs/research/g4-4-report.md) | G4-4: BAND переключил AM → FM 90.5 МГц → AM |
-| [g4-5-windows-plan.md](docs/plans/g4-5-windows-plan.md) | План G4-5: шаг частоты в FM |
-| [g4-5-report.md](docs/research/g4-5-report.md) | G4-5: шаг в FM 90.5 ↔ 90.6 МГц |
-| [g2-head-unit.md](docs/research/g2-head-unit.md) | G2, часть 1: ГУ G7PH-23MM, Android 11 userdebug, разъёмы USB-C |
-| [g2-probe-plan.md](docs/plans/g2-probe-plan.md) | G2, часть 2: диагностическое приложение на ГУ |
-| [g6a-wsl-audio-plan.md](docs/plans/g6a-wsl-audio-plan.md) | План G6a: звук Модуля через WSL и USB/IP |
-| [g6a-report.md](docs/research/g6a-report.md) | G6a: звук Модуля получен через libusb; snd-usb-audio его не принимает |
-| [0001-audio-path.md](docs/adr/0001-audio-path.md) | ADR 0001: звук — свой изохронный приём через usbfs |
-| [0006-project-license.md](docs/adr/0006-project-license.md) | ADR 0006: лицензия GPL-3.0-or-later, librtlsdr, вендорский APK |
-| [CONTEXT.md](CONTEXT.md) | Глоссарий проекта |
-| [validation-report.md](docs/handoff/validation-report.md) | Проверка пакета и независимое ревью |
+The [test plan](docs/test-plan.md) lists all local checks for a pull request.
 
-## Ограничения
+## Hardware and limitations
 
-Whitelist и доказательства протокола находятся в [command-catalog.md](docs/research/command-catalog.md).
-VID:PID сам по себе не устанавливает протокол. Codex проверяет код без доступа к оборудованию.
-Неподтверждённые возможности остаются выключенными. Синтетические тесты не заменяют испытания на ГУ.
+The tested Desay SV G7PH-23MM head unit runs Android 11 (API 30, `arm64-v8a`). It detected the Super Radio receiver on the USB port used for testing and gave the app access to it. [Head unit test report (G2)](docs/research/g2-probe-report.md)
 
-Версии инструментов закреплены в `gradle/libs.versions.toml` и Gradle wrapper.
-Для сборки и проверок в WSL2 `Ubuntu` 26.04 LTS используй штатный `python3` (Python 3.14).
-Локальные пути SDK и ключи подписи не входят в Git.
+On the WSL test bench, libusb captured audio from the receiver. On the head unit, Android did not expose the receiver as a system audio input. The app reads audio directly through the kernel’s USB interface (usbfs) and plays it through Android’s `AudioTrack`. [Bench test report (G6a)](docs/research/g6a-report.md) · [Audio design decision](docs/adr/0001-audio-path.md)
+
+The app tunes from 87.5 to 108.0 MHz in 100 kHz steps. When controlling the Super Radio receiver, the app sends only radio commands that the project owner has approved. [Requirements](docs/requirements.md) · [Receiver command catalog](docs/research/command-catalog.md)
+
+## Documentation
+
+Most project guides and test reports are in Russian.
+
+| Topic | Resources |
+| --- | --- |
+| Project rules and requirements | [Project rules](AGENTS.md), [app requirements](docs/requirements.md), [glossary](CONTEXT.md) |
+| Architecture | [App modules](docs/architecture.md), [architecture decision records](docs/adr/) |
+| Research and evidence | [Hardware and protocol reports](docs/research/), [measurements](evidence/), [data provenance](evidence/provenance.md) |
+| Development and testing | [Implementation plan](docs/plans/implementation-plan.md), [test plan](docs/test-plan.md) |
+| Project history | [Research plans for G1–G6a](docs/plans/), [archived project materials](docs/handoff/) |
+
+Heterodyne FM is licensed under [GPL-3.0-or-later](LICENSE).
