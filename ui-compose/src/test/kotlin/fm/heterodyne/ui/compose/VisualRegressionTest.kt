@@ -90,10 +90,16 @@ class VisualRegressionTest {
     fun compactDarkParking() = parkingMenu(ResolvedTheme.Dark, 1f)
 
     @Test @Config(qualifiers = COMPACT)
-    fun compactLightFrequencyErrorMatchesReference() = frequencyError(ResolvedTheme.Light)
+    fun compactLightFrequencyErrorMatchesReference() = frequencyError(ResolvedTheme.Light, 1.3f)
 
     @Test @Config(qualifiers = COMPACT)
-    fun compactDarkFrequencyErrorMatchesReference() = frequencyError(ResolvedTheme.Dark)
+    fun compactLightDefaultFontFrequencyError() = frequencyError(ResolvedTheme.Light, 1f)
+
+    @Test @Config(qualifiers = COMPACT)
+    fun compactDarkFrequencyErrorMatchesReference() = frequencyError(ResolvedTheme.Dark, 1.3f)
+
+    @Test @Config(qualifiers = COMPACT)
+    fun compactDarkDefaultFontFrequencyError() = frequencyError(ResolvedTheme.Dark, 1f)
 
     @Test fun standardDarkLargeFontEfir() = efir(ResolvedTheme.Dark, 1.3f)
     @Test fun standardLightLargeFontDiagnostics() = diagnostics(ResolvedTheme.Light, 1.3f)
@@ -156,20 +162,41 @@ class VisualRegressionTest {
         compose.onNodeWithText("Справочник →").assertExists()
     }
 
-    private fun frequencyError(theme: ResolvedTheme) {
-        render(parkedState(), theme, 1.3f)
+    private fun frequencyError(theme: ResolvedTheme, fontScale: Float) {
+        render(parkedState(), theme, fontScale)
         checkReference("frequency-error", theme) {
             openEditor()
             compose.onNodeWithText("Добавить Станцию").performClick()
+            assertStationEditorRow()
             compose.onNodeWithTag("station-name").performTextReplacement("Новая")
             compose.onNodeWithTag("station-frequency").performTextReplacement("200,0")
             compose.onNodeWithText("Сохранить Станцию").performClick()
             compose.runOnIdle { focusManager.clearFocus() }
+            assertStationEditorRow()
             val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
+            val hint = compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
+            hint
                 .assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val field = compose.onNodeWithTag("station-frequency").fetchSemanticsNode().boundsInRoot
+            assertTrue("Frequency hint must be below the field", hint.fetchSemanticsNode().boundsInRoot.top >= field.bottom)
             assertFalse("Frequency hint must be fully visible", layouts.single().hasVisualOverflow)
+        }
+    }
+
+    private fun assertStationEditorRow() {
+        val name = compose.onNodeWithTag("station-name").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val frequency = compose.onNodeWithTag("station-frequency").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("Fields must share their top edge", name.top, frequency.top, 0f)
+        val labelsBottom = listOf("Имя Станции", "Частота, МГц").maxOf {
+            compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.bottom
+        }
+        assertTrue("Labels must be above both inputs", labelsBottom <= name.top)
+        for (action in listOf("Сохранить Станцию", "Отмена")) {
+            val button = compose.onNodeWithText(action).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$action must be below the labels", labelsBottom <= button.top)
+            assertTrue("$action must be in the input row",
+                button.top <= name.top && button.bottom >= maxOf(name.bottom, frequency.bottom))
         }
     }
 
