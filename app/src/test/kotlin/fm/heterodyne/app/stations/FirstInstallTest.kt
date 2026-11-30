@@ -3,6 +3,7 @@ package fm.heterodyne.app.stations
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import fm.heterodyne.app.view
 import fm.heterodyne.app.StationsSession
 import java.io.File
 import java.util.concurrent.Executor
@@ -21,12 +22,28 @@ class FirstInstallTest {
         "moskva" to listOf(
             "moskva-biznes-fm", "moskva-radio-rekord", "moskva-moskva-fm",
             "moskva-pervoe-sportivnoe-radio", "moskva-detskoe-radio", "moskva-radio-romantika",
-            "moskva-dfm", "moskva-mayak", "moskva-capital-fm", "moskva-militseyskaya-volna"),
+            "moskva-dfm", "moskva-mayak", "moskva-militseyskaya-volna"),
         "yaroslavl" to listOf(
             "yaroslavl-radio-rodnyh-dorog", "yaroslavl-radio-iskatel", "yaroslavl-radio-vera",
             "yaroslavl-radio-rossii", "yaroslavl-love-radio", "yaroslavl-radio-7",
             "yaroslavl-radio-dacha", "yaroslavl-avtoradio", "yaroslavl-marusya-fm", "yaroslavl-mayak"),
     )
+
+    @Test fun cleanOfflineStartupUsesFullDirectoryAndNoSelectedCity() {
+        file().delete()
+        val session = load()
+        assertNull(session.screen.state!!.selectedRegion)
+        assertEquals(2506, session.screen.regions.size)
+        for ((id, count) in mapOf("krasnogvardeyskoe-1" to 1, "krasnogvardeyskoe-29" to 3)) {
+            session.selectRegion(id)
+            shadowOf(Looper.getMainLooper()).idle()
+            val view = session.screen.view()
+            assertEquals(id, view.activeRegionId)
+            assertEquals(count, view.catalog.size)
+            assertTrue(view.catalogSource!!.url.contains("vcfm.ru"))
+            assertTrue(session.activeEntries.isEmpty())
+        }
+    }
 
     @Test fun missingFileSeedsBothRegionsAndPersistsBeforeAnyEdit() {
         file().delete()
@@ -37,7 +54,7 @@ class FirstInstallTest {
             assertEquals(ids, region.active.entries.map { it.catalogId })
             val frequencies = region.active.entries.map { it.frequencyKhz }
             assertEquals(frequencies.sorted(), frequencies)
-            val catalog = session.screen.catalogs.first { it.region.id == regionId }
+            val catalog = session.screen.directory!!.catalog(regionId)!!
             assertEquals(ids.map { id -> catalog.stations.single { it.id == id }.copyEntry() }, region.active.entries)
         }
         assertEquals(LoadStatus.LOADED, StationsRepository(AtomicStationsFile(file())).load().status)
@@ -45,10 +62,9 @@ class FirstInstallTest {
     }
 
     @Test fun everySelectedIdExistsInItsAssetCatalog() {
-        val context = RuntimeEnvironment.getApplication()
+        val directory = load().screen.directory!!
         for ((regionId, ids) in expected) {
-            val catalog = context.assets.open("catalogs/$regionId.json").bufferedReader().use { Catalog.parse(it.readText()) }
-            assertEquals(10, ids.size)
+            val catalog = directory.catalog(regionId)!!
             ids.forEach { id -> assertTrue(id, catalog.stations.any { it.id == id }) }
         }
     }
@@ -68,7 +84,8 @@ class FirstInstallTest {
         }
         val state = StationsState.defaults().copy(regions = StationsState.defaults().regions + ("moskva" to region))
         file().writeText(StationsJson.encode(state))
-        assertEquals(state.copy(regionNames = mapOf("moskva" to "Москва")), load().screen.state)
+        assertEquals(state.copy(regionNames = mapOf("moskva" to "Москва"),
+            regionAreaNames = mapOf("moskva" to "Москва")), load().screen.state)
     }
 
     private fun file() = File(RuntimeEnvironment.getApplication().filesDir, "stations.json")

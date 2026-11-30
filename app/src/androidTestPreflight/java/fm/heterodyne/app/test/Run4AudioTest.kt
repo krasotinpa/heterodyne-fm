@@ -122,10 +122,11 @@ class Run4AudioTest {
 
     private fun seededSelection(name: String) {
         startPlayback()
-        val region = checkNotNull(app.session.screen.state).selectedRegion
+        val region = "moskva"
         val stations = listOf(StationEntry(97700, "E FM 1"), StationEntry(99100, "E FM 2"))
         compose.runOnIdle {
             app.radio.submit(RadioAction.EnterParking)
+            app.session.selectRegion(region)
             app.session.createSelection(region, name)
             stations.forEach { app.session.addStation(region, name, it) }
             app.session.activateSelection(name)

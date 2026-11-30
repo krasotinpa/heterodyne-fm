@@ -122,7 +122,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 val selected = option.id == regionId
                                 val obsolete = option.obsolete
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                    Control(option.name + (if (obsolete) " · устарел" else "") + if (selected) " ✓" else "", Control.SelectRegion in state.enabled, {
+                                    Control(option.displayName + (if (obsolete) " · устарел" else "") + if (selected) " ✓" else "", Control.SelectRegion in state.enabled, {
                                         send(RadioAction.SelectRegion(option.id))
                                         deletingRegion = null
                                         regionsOpen = false
@@ -202,12 +202,13 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
                             when (val update = screen.catalogUpdate) {
                                 CatalogUpdate.NoUpdate -> SettingsText("Нет обновлений")
+                                CatalogUpdate.AppUpdateRequired -> SettingsText("Для новой территории обновите приложение")
                                 CatalogUpdate.Failed -> SettingsText("Не удалось обновить Справочник")
                                 is CatalogUpdate.Updated -> SettingsText("Справочник обновлён: Ревизия ${update.revision}")
                                 else -> Unit
                             }
                             SettingsGroup("Регион")
-                            Control("Регион: ${screen.regions.firstOrNull { it.id == regionId }?.name.orEmpty()} ›", true, { regionsOpen = true },
+                            Control("Регион: ${screen.regions.firstOrNull { it.id == regionId }?.displayName ?: "Выбрать город"} ›", true, { regionsOpen = true },
                                 Modifier.fillMaxWidth(), settings = true)
                         }
                     }
@@ -221,6 +222,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     var name by rememberSaveable(regionId, selection.name) { mutableStateOf(selection.name) }
                     var formOpen by rememberSaveable(regionId, selection.name) { mutableStateOf(false) }
                     var stationFrequency by rememberSaveable(regionId, selection.name) { mutableStateOf<Int?>(null) }
+                    var sourceId by rememberSaveable(regionId, selection.name) { mutableStateOf<String?>(null) }
                     var stationName by rememberSaveable(regionId, selection.name) { mutableStateOf("") }
                     var frequencyText by rememberSaveable(regionId, selection.name) { mutableStateOf("") }
                     var targetSelection by rememberSaveable(regionId, selection.name) { mutableStateOf(selection.name) }
@@ -250,11 +252,12 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         Control("Удалить Подборку", canEdit && screen.selections.size > 1, { formOpen = false; renamedTo = null; edit(SelectionEdit.Delete(ref)) })
                         Control("Сделать активной", Control.ActivateSelection in state.enabled && selection.name != active.name, { send(RadioAction.ActivateSelection(regionId, selection.name)) })
                     }
-                    fun openForm(entry: StationView?, target: String, edit: Boolean) {
+                    fun openForm(entry: StationView?, target: String, edit: Boolean, catalogId: String? = null) {
                         clearIssue()
                         localNameError = null; localFrequencyError = null
-                        stationFrequency = if (edit) entry?.frequencyKhz else null
-                        stationName = if (edit) entry?.name.orEmpty() else ""
+                        sourceId = catalogId
+                        stationFrequency = if (edit || catalogId != null) entry?.frequencyKhz else null
+                        stationName = if (edit || catalogId != null) entry?.name.orEmpty() else ""
                         frequencyText = entry?.let { formatStationFrequency(it.frequencyKhz) }.orEmpty()
                         targetSelection = target
                         formOpen = true
@@ -298,8 +301,9 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 localFrequencyError = if (frequency == null)
                                     "Введите FM-частоту 87,5–108,0 МГц с шагом 0,1" else null
                                 if (localNameError == null && frequency != null) {
-                                    if (stationFrequency != null) edit(SelectionEdit.EditName(SelectionRef(regionId, targetSelection), frequency, trimmed))
-                                    else edit(SelectionEdit.Add(SelectionRef(regionId, targetSelection), StationView(frequency, trimmed)))
+                                    val target = SelectionRef(regionId, targetSelection)
+                                    if (stationFrequency != null && sourceId == null) edit(SelectionEdit.EditName(target, frequency, trimmed))
+                                    else edit(SelectionEdit.Add(target, StationView(frequency, trimmed), sourceId))
                                 }
                             }, button)
                             Control("Отмена", true, { formOpen = false; clearIssue() }, button)
@@ -315,7 +319,9 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                         .background(colors["surface2"]), verticalAlignment = Alignment.CenterVertically) {
                                         Label("${station.name} · ${station.frequencyKhz} кГц", 16, modifier = Modifier.weight(1f))
                                         EditorIcon("+", "Добавить ${station.name}", canEdit) {
-                                            edit(SelectionEdit.Add(ref, StationView(station.frequencyKhz, station.name), station.id))
+                                            val copy = StationView(station.frequencyKhz, station.name)
+                                            if (station.name.trim().length > 32) openForm(copy, selection.name, false, station.id)
+                                            else edit(SelectionEdit.Add(ref, copy, station.id))
                                         }
                                     }
                                 }
@@ -457,3 +463,5 @@ private fun EditIssue?.frequencyMessage() = when (this) {
     EditIssue.DuplicateFrequency -> "Частота уже есть в Подборке"
     else -> null
 }
+
+private val RegionView.displayName get() = areaName?.let { "$it / $name" } ?: name

@@ -61,7 +61,7 @@ class SettingsScreenTest {
         val targets = listOf("Играть последнюю Станцию при запуске", "Выключено", "Тон", "Звук клавиши", "Тишина") +
             (10..60 step 5).map { "$it с" } + ThemeChoice.entries.map { it.title } +
             Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
-            listOf("Вкл", "Выкл", "Обычный", "Крупный", "Регион:  ›")
+            listOf("Вкл", "Выкл", "Обычный", "Крупный", "Регион: Выбрать город ›")
         targets.forEach { title ->
             compose.onNodeWithText(title).performScrollTo().assertHeightIsAtLeast(64.dp).assertWidthIsAtLeast(64.dp)
         }
@@ -168,7 +168,7 @@ class SettingsScreenTest {
             ParkingScreen(parking(stationsView().copy(regions = catalogs))) {}
         }
         compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион:  ›").performScrollTo().performClick()
+        compose.onNodeWithText("Регион: Выбрать город ›").performScrollTo().performClick()
         val positions = listOf("Ель", "ель", "ёлка", "Ёлка", "Жуков").map {
             compose.onNodeWithText(it).getUnclippedBoundsInRoot().top.value
         }

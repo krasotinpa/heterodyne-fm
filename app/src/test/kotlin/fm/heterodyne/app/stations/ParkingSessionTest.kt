@@ -24,14 +24,15 @@ class ParkingSessionTest {
         val queued = java.util.ArrayDeque<Runnable>()
         val session = StationsSession(context, Handler(Looper.getMainLooper()), java.util.concurrent.Executor { queued.add(it) })
         session.load {}
+        session.selectRegion("moskva")
         drain(queued)
         val original = session.activeEntries.first()
-        val catalog = session.screen.catalogs.first { it.region.id == "moskva" }
+        val catalog = session.screen.catalog!!
         session.editStation("moskva", "Основной", original, "  Моё имя  ")
         assertEquals(original, session.activeEntries.first())
         drain(queued)
         assertEquals(original.copy(name = "Моё имя"), session.activeEntries.first())
-        assertEquals(catalog, session.screen.catalogs.first { it.region.id == "moskva" })
+        assertEquals(catalog, session.screen.catalog!!)
         for (invalid in listOf(" ", "я".repeat(33))) {
             session.editStation("moskva", "Основной", original, invalid)
             drain(queued)
@@ -56,6 +57,7 @@ class ParkingSessionTest {
         val queued = java.util.ArrayDeque<Runnable>()
         val session = StationsSession(context, Handler(Looper.getMainLooper()), java.util.concurrent.Executor { queued.add(it) })
         session.load {}
+        session.selectRegion("moskva")
         drain(queued)
         session.createSelection("moskva", "Дорога")
         drain(queued)
@@ -100,6 +102,7 @@ class ParkingSessionTest {
         val queued = java.util.ArrayDeque<Runnable>()
         val session = StationsSession(context, Handler(Looper.getMainLooper()), java.util.concurrent.Executor { queued.add(it) })
         session.load {}
+        session.selectRegion("moskva")
         drain(queued)
         session.createSelection("moskva", "Новая")
         drain(queued)
@@ -220,7 +223,7 @@ class ParkingSessionTest {
         assertEquals("yaroslavl", state.selectedRegion)
         assertEquals("Поездка", state.regionSelections(state.selectedRegion).activeName)
         assertEquals(listOf(StationEntry(90300, "Моя")), state.regionSelections(state.selectedRegion).active.entries)
-        assertEquals("Ярославль", restarted.screen.catalogs.first { it.region.id == state.selectedRegion }.region.name)
+        assertEquals("Ярославль", restarted.screen.catalog!!.region.name)
     }
 
     @Test fun delayedEditFromOldRegionDoesNotChangeNewRegion() {
@@ -233,7 +236,7 @@ class ParkingSessionTest {
         val session = StationsSession(context, Handler(Looper.getMainLooper()), java.util.concurrent.Executor { queued.add(it) })
         session.load {}
         drain(queued)
-        val oldRegionId = session.screen.state!!.selectedRegion
+        val oldRegionId = requireNotNull(session.screen.state!!.selectedRegion)
         assertEquals("moskva", oldRegionId)
         session.selectRegion("yaroslavl")
         session.removeStation(oldRegionId, "Основной", entry)
@@ -241,7 +244,8 @@ class ParkingSessionTest {
         assertEquals("moskva", session.screen.state!!.selectedRegion)
         drain(queued)
         assertEquals(initial.copy(selectedRegion = "yaroslavl",
-            regionNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославль")), session.screen.state)
+            regionNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославль"),
+            regionAreaNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославская область")), session.screen.state)
     }
 
     @Test fun delayedMoveDoesNotMoveAnotherStationAfterRemoval() {
@@ -252,7 +256,7 @@ class ParkingSessionTest {
         val region = RegionSelections.defaults().let {
             it.replaceActive(it.active.add(first).value!!.add(second).value!!.add(third).value!!)
         }
-        val initial = StationsState.defaults().copy(regions = StationsState.defaults().regions + ("moskva" to region))
+        val initial = StationsState.defaults().copy(selectedRegion = "moskva", regions = StationsState.defaults().regions + ("moskva" to region))
         assertTrue(StationsRepository(AtomicStationsFile(File(context.filesDir, "stations.json"))).save(initial))
         val queued = java.util.ArrayDeque<Runnable>()
         val session = StationsSession(context, Handler(Looper.getMainLooper()), java.util.concurrent.Executor { queued.add(it) })
@@ -264,7 +268,7 @@ class ParkingSessionTest {
         assertEquals(listOf(second, third), session.screen.state!!.regions.getValue("moskva").active.entries)
     }
 
-    @Test fun unknownSelectedRegionFallsBackWithoutLosingItsSelections() {
+    @Test fun unknownSelectedRegionStaysActiveWithItsSelections() {
         for (schema in listOf(1, 2, 3)) {
             val context = RuntimeEnvironment.getApplication()
             val region = RegionSelections.defaults().createSelection("Дорога").value!!
@@ -280,7 +284,7 @@ class ParkingSessionTest {
             session.load {}
             drain(queued)
             assertFalse(session.screen.recovered)
-            assertEquals("moskva", session.screen.state!!.selectedRegion)
+            assertEquals("unknown-region", session.screen.state!!.selectedRegion)
             assertEquals(initial.regions, session.screen.state!!.regions)
             assertTrue(session.activeEntries.isEmpty())
             session.selectRegion("yaroslavl")

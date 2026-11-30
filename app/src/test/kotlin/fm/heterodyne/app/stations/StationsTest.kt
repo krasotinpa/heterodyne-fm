@@ -8,7 +8,7 @@ import org.junit.Test
 class StationsTest {
     @Test fun catalogsRespectSchemaAndFrequencyGrid() {
         for (id in listOf("moskva", "yaroslavl")) {
-            val file = File("src/main/assets/catalogs/$id.json")
+            val file = File("src/test/resources/catalog-fixtures/legacy-builtin/$id.json")
             val raw = file.readText()
             assertFalse(raw.contains("\"cid\""))
             val catalog = Catalog.parse(raw)
@@ -45,7 +45,7 @@ class StationSelectionsTest {
 
     @Test fun defaultsAndRegionInvariants() {
         val state = StationsState.defaults()
-        assertEquals("moskva", state.selectedRegion)
+        assertNull(state.selectedRegion)
         val region = state.regionSelections("moskva")
         assertEquals("Основной", region.active.name)
         val added = region.createSelection("Дорога").value!!
@@ -58,7 +58,7 @@ class StationSelectionsTest {
     }
 
     @Test fun entriesAreIndependentOrderedCopiesAndRejectDuplicatePairs() {
-        val station = Catalog.parse(File("src/main/assets/catalogs/moskva.json").readText()).stations.first()
+        val station = Catalog.parse(File("src/test/resources/catalog-fixtures/legacy-builtin/moskva.json").readText()).stations.first()
         val first = StationSelection.empty("Основной").add(station.copyEntry()).value!!
         assertNotSame(station, first.entries.first())
         assertEquals(station.id, first.entries.first().catalogId)

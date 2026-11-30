@@ -140,7 +140,7 @@ class AdapterContractTest : RadioUiContractTest() {
         assertEquals(Admission.Accepted, send(RadioAction.UpdateCatalog))
         network.removeFirst().run()
         settle()
-        assertEquals(CatalogUpdate.Updated("2026-10-30"), radio.state.value.stations.catalogUpdate)
+        assertEquals(CatalogUpdate.Updated("2026-11-30"), radio.state.value.stations.catalogUpdate)
     }
 
     @Test fun r26LimitsManualLinkChecksAndNeverRetriesOnTimeout() = with(fixture) {

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -473,6 +474,36 @@ class ParkingScreenTest {
         assertEquals(0, dragTargetIndex(2, -500f, 72f, 3))
         assertEquals(2, dragTargetIndex(0, 500f, 72f, 3))
         assertEquals(1, dragTargetIndex(1, 20f, 72f, 3))
+    }
+
+    @Test fun longCatalogNameCanBeShortenedWithoutChangingTheStationOrFrequency() {
+        val title = "Национальное радио Чувашии - Чăваш Ен"
+        val source = CatalogStationView("city-ch", 92000, title)
+        val changes = mutableListOf<SelectionEdit>()
+        compose.setContent {
+            ParkingScreen(parking(stationsView(catalog = listOf(source)))) {
+                if (it is RadioAction.Edit && it.change != SelectionEdit.ClearIssue) changes.add(it.change)
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithContentDescription("Добавить $title").performClick()
+        assertTrue(changes.isEmpty())
+        compose.onNodeWithTag("station-frequency").assertIsNotEnabled()
+        compose.onNodeWithTag("station-name").assertTextContains(title).performTextReplacement("Чăваш Ен")
+        compose.onNodeWithText("Сохранить Станцию").performClick()
+        assertEquals(SelectionEdit.Add(SelectionRef("moskva", "Основной"), station(92000, "Чăваш Ен"), "city-ch"), changes.single())
+        compose.onNodeWithText("$title · 92000 кГц").assertExists()
+    }
+
+    @Test fun aboutOpensTheReleaseSourceWhenNoCitySuppliesASource() {
+        val urls = mutableListOf<String>()
+        compose.setContent {
+            CompositionLocalProvider(LocalUriHandler provides object : UriHandler {
+                override fun openUri(uri: String) { urls.add(uri) }
+            }) { AboutScreen("test", null) }
+        }
+        compose.onNodeWithText("Источник: vcfm.ru").performClick()
+        assertEquals(listOf("https://vcfm.ru/"), urls)
     }
 
     @Test fun editorAddsCatalogCopyAndLongDragRequestsNewOrder() {

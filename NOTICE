@@ -6,4 +6,5 @@ Copyright (C) 2026 Pavel Krasotin
 - librtlsdr, GPL-2.0-or-later (osmocom/rtl-sdr). Версия и SHA — при подключении.
 - libusb, LGPL-2.1. Динамическая .so. Версия и SHA — при подключении.
 
-Пока эти компоненты не подключены, сборка содержит только код проекта и зависимости из gradle/libs.versions.toml.
+Данные радиостанций: Heterodyne FM catalog contributors, CC BY 4.0.
+Источник и лицензия встроенного выпуска указаны в app/src/main/assets/catalog-NOTICE.txt.

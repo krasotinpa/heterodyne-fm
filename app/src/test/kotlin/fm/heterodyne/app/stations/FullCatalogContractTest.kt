@@ -4,13 +4,14 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Только малые примеры контракта. Городские байты проверяет действующий читатель schema 1. */
+/** Published bytes and shared contract fixtures exercise the same loader as the APK. */
 class FullCatalogContractTest {
     @get:Rule val temp = TemporaryFolder()
     private val fixtures = File("src/test/resources/catalog-fixtures/full")
@@ -26,60 +27,19 @@ class FullCatalogContractTest {
     private fun sha256(bytes: ByteArray) =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    // В тесте плоское представление соединяет городской файл с настоящими loadCatalogSet и CatalogStore.
-    private fun reader(folder: File, dictionary: Map<String, String> = labels): CatalogReader {
-        val files by lazy { flatFiles(folder, dictionary) }
-        return CatalogReader { name -> files.getValue(name) }
+    private fun reader(example: String) = DirectoryCatalogReader(File(fixtures, example))
+    private fun store(example: String) = CatalogStore(temp.newFolder(), reader(example), areaLabel = labels::get)
+
+    @Test fun sameControlZipLoadsFromApkAndManualDownload() {
+        val control = DirectoryCatalogReader(File(fixtures, "control"))
+        val bundled = CatalogStore(temp.newFolder(), control, areaLabel = labels::get).active()
+        val store = CatalogStore(temp.newFolder(), catalogFixtureReader("2026-11-28"), areaLabel = labels::get)
+        val installed = store.install(control).getOrThrow()
+        assertEquals(bundled.regions, installed.regions)
+        assertEquals("Москва", installed.regions.getValue("moskva").areaName)
+        assertEquals(52, installed.catalog("moskva")!!.stations.size)
+        assertEquals(bundled.catalog("yaroslavl"), installed.catalog("yaroslavl"))
     }
-
-    private fun flatFiles(folder: File, dictionary: Map<String, String>): Map<String, ByteArray> {
-        val pointer = JSONObject(File(folder, "catalog-full.json").readText())
-        val revision = pointer.getString("revision")
-        require(pointer.getString("tag").matches(Regex("v$revision(?:-(?:[2-9]|[1-9][0-9]+))?")))
-        require(pointer.getInt("schema") == 2 && pointer.getString("file") == "catalog-full-$revision.zip")
-        val file = File(folder, pointer.getString("file"))
-        require(file.length() == pointer.getLong("size")) { "ZIP size" }
-        require(sha256(file.readBytes()) == pointer.getString("sha256")) { "ZIP SHA-256" }
-        val files = mutableMapOf<String, ByteArray>()
-        ZipFile(file).use { zip ->
-            val directory = JSONObject(zip.getInputStream(zip.getEntry("directory.json")).reader(Charsets.UTF_8).readText())
-            require(directory.getInt("schema") == 2 && directory.getString("revision") == revision)
-            val areas = directory.getJSONArray("areas")
-            val areaIds = (0 until areas.length()).map { areas.getString(it) }
-            require(areaIds.distinct() == areaIds && areaIds.all { it.matches(Regex("[a-z0-9]+(-[a-z0-9]+)*")) })
-            val rows = directory.getJSONArray("regions")
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                val area = row.getString("areaId")
-                val id = row.getString("id")
-                require(area in areaIds) { "Unknown area" }
-                val path = "regions/$area/$id.json"
-                require(row.getString("file") == path)
-                val entry = requireNotNull(zip.getEntry(path)) { "Missing city file" }
-                files["$id.json"] = zip.getInputStream(entry).readBytes()
-                row.put("file", "$id.json")
-            }
-            val names = areaIds.map { dictionary[it] }
-            require(names.all { !it.isNullOrBlank() } && names.distinct() == names) {
-                "Для новой территории обновите приложение"
-            }
-            directory.put("schema", 1)
-            files["index.json"] = directory.toString().toByteArray()
-        }
-        return files
-    }
-
-    private fun reader(example: String, dictionary: Map<String, String> = labels) =
-        reader(File(fixtures, example), dictionary)
-
-    private fun withRevision(source: CatalogReader, revision: String) = CatalogReader { name ->
-        val bytes = source.read(name)
-        if (name == "index.json") {
-            JSONObject(bytes.toString(Charsets.UTF_8)).put("revision", revision).toString().toByteArray()
-        } else bytes
-    }
-
-    private fun olderStore() = CatalogStore(temp.newFolder(), withRevision(reader("places"), "2026-11-28"))
 
     @Test fun allRegisteredAreasHaveDistinctRussianLabels() {
         // SHA-256 всех areaId из sources/vcfm-areas.tsv в порядке ASCII, по одному ID и LF на строку.
@@ -99,22 +59,48 @@ class FullCatalogContractTest {
         val zip = File(fixtures, "control/catalog-full-2026-11-29.zip").readBytes()
         assertEquals(11_455, zip.size)
         assertEquals("1b63102dd323657dd8a32310b1b83014595217b283b0ad8ac13f9e8bd466ef14", sha256(zip))
-        val full = reader("control")
+        val set = store("control").active()
         val legacy = File(fixtures.parentFile, "legacy-release/index.json").readBytes()
-        val oldSet = loadCatalogSet(CatalogReader { if (it == "index.json") legacy else full.read(it) })
-        val set = loadCatalogSet(full)
-        assertEquals(oldSet, set)
+        ZipFile(File(fixtures, "control/catalog-full-2026-11-29.zip")).use { archive ->
+            val old = loadCatalogSet(CatalogReader { path ->
+                if (path == "index.json") legacy else {
+                    val entry = archive.entries().asSequence().single { it.name.endsWith("/$path") }
+                    archive.getInputStream(entry).use { it.readBytes() }
+                }
+            })
+            assertEquals(old.catalogs, set.catalogs)
+        }
         assertEquals(mapOf("moskva" to 52, "yaroslavl" to 23), set.catalogs.associate { it.region.id to it.stations.size })
         assertEquals(CatalogStation("moskva-radio-moskvy-1503", "Радио Москвы", 105300),
             set.catalogs.first { it.region.id == "moskva" }.stations.single { it.id == "moskva-radio-moskvy-1503" })
     }
 
+    @Test fun pinnedDeliveryMatchesReleaseAndValidatesEveryCity() {
+        val assets = File("src/main/assets/catalogs")
+        val release = FullCatalogRelease.download(DirectoryCatalogReader(assets))
+        assertEquals("v2026-11-29", release.pointer.tag)
+        assertEquals(1_419_820, release.archive.size)
+        assertEquals("816fa1d3fea4fa8e24f822b73de621ba30208a06154e917bb701e67bba204053", sha256(release.archive))
+        val zip = File(assets, release.pointer.file)
+        val start = System.nanoTime()
+        release.pointer.open(zip, labels::get, verifyCities = true)
+        val verified = System.nanoTime()
+        val set = release.pointer.open(zip, labels::get, verifyCities = false)
+        val indexed = System.nanoTime()
+        assertEquals(23, set.catalog("yaroslavl")!!.stations.size)
+        val selected = System.nanoTime()
+        println("Full release on JVM (ms): verify=${(verified - start) / 1_000_000}, " +
+            "directory=${(indexed - verified) / 1_000_000}, selected=${(selected - indexed) / 1_000_000}")
+        assertEquals(2506, set.regions.size)
+        assertEquals(85, set.regions.values.map { it.areaId }.toSet().size)
+        assertEquals("moskva", set.regions.getValue("moskva").areaId)
+        assertEquals("yaroslavskaya", set.regions.getValue("yaroslavl").areaId)
+    }
+
     @Test fun namesKeepTheirCityIdsAndOwnStationCounts() {
-        val full = reader("places")
-        val rows = JSONObject(full.read("index.json").toString(Charsets.UTF_8)).getJSONArray("regions")
-        val areas = (0 until rows.length()).map { rows.getJSONObject(it) }.associate { it.getString("id") to it.getString("areaId") }
-        val names = loadCatalogSet(full).catalogs.associate {
-            it.region.id to "${labels.getValue(areas.getValue(it.region.id))} / ${it.region.name} · ${it.stations.size}"
+        val set = store("places").active()
+        val names = set.regions.mapValues { (id, region) ->
+            "${region.areaName} / ${region.name} · ${set.catalog(id)!!.stations.size}"
         }
         assertEquals(mapOf(
             "krasnogvardeyskoe-1" to "Республика Адыгея / Красногвардейское · 1",
@@ -127,22 +113,17 @@ class FullCatalogContractTest {
     }
 
     @Test fun missingPointerAndSecondTagWithEqualDateKeepTheActiveSnapshot() {
-        val store = olderStore()
-        val installed = store.install(reader("control")).getOrThrow()
-        val oldRelease = File(fixtures.parentFile, "legacy-release")
-        assertTrue(store.install(reader(oldRelease)).exceptionOrNull() is java.io.FileNotFoundException)
+        val store = store("control")
+        val installed = store.active()
+        val oldRelease = DirectoryCatalogReader(File(fixtures.parentFile, "legacy-release"))
+        assertTrue(store.install(oldRelease).exceptionOrNull() is java.io.FileNotFoundException)
+        val places = reader("places")
+        val tag2 = CatalogReader { name ->
+            val raw = places.read(name)
+            if (name == FULL_POINTER) JSONObject(String(raw)).put("tag", "v2026-11-29-2").toString().toByteArray() else raw
+        }
+        assertTrue(store.install(tag2).exceptionOrNull()?.message.orEmpty().contains("must be newer"))
         assertEquals(installed, store.active())
-
-        val secondTag = temp.newFolder()
-        File(fixtures, "places").copyRecursively(secondTag, overwrite = true)
-        val file = File(secondTag, "catalog-full.json")
-        val pointer = JSONObject(file.readText())
-        file.writeText(pointer.put("tag", "v2026-11-29-2").toString())
-        val sameDate = store.install(reader(secondTag))
-        assertTrue(sameDate.exceptionOrNull()?.message.orEmpty().contains("must be newer"))
-        assertEquals(installed, store.active())
-        val fresh = olderStore()
-        assertEquals(loadCatalogSet(reader("places")), fresh.install(reader(secondTag)).getOrThrow())
     }
 
     @Test fun damagedZipFailsAtTheOuterPointer() {
@@ -150,30 +131,120 @@ class FullCatalogContractTest {
         File(fixtures, "control").copyRecursively(release, overwrite = true)
         val zip = File(release, "catalog-full-2026-11-29.zip")
         val original = zip.readBytes()
-        val store = olderStore()
-        val active = store.install(reader("control")).getOrThrow()
+        val store = CatalogStore(temp.newFolder(), catalogFixtureReader("2026-11-28"), areaLabel = labels::get)
+        val active = store.active()
         zip.writeBytes(original.copyOf(original.size - 1))
-        assertEquals("ZIP size", store.install(reader(release)).exceptionOrNull()?.message)
+        assertEquals("ZIP size", store.install(DirectoryCatalogReader(release)).exceptionOrNull()?.message)
         assertEquals(active, store.active())
         original[original.lastIndex] = (original.last().toInt() xor 1).toByte()
         zip.writeBytes(original)
-        assertEquals("ZIP SHA-256", store.install(reader(release)).exceptionOrNull()?.message)
+        assertEquals("ZIP SHA-256", store.install(DirectoryCatalogReader(release)).exceptionOrNull()?.message)
         assertEquals(active, store.active())
     }
 
     @Test fun resetReadsTheBundledControlArchiveAgain() {
-        val store = CatalogStore(temp.newFolder(), CatalogReader { name -> reader("control").read(name) })
-        val next = withRevision(reader("places"), "2026-11-30")
-        val installed = store.install(next).getOrThrow()
+        val control = reader("control")
+        var zipReads = 0
+        val store = CatalogStore(temp.newFolder(), CatalogReader {
+            if (it.endsWith(".zip")) zipReads++
+            control.read(it)
+        }, areaLabel = labels::get)
+        val bundled = store.active()
+        val installed = store.install(catalogFixtureReader()).getOrThrow()
         assertEquals(installed, store.active())
-        assertNotEquals(loadCatalogSet(reader("control")), installed)
         store.reset()
-        assertEquals(loadCatalogSet(reader("control")), store.active())
+        assertEquals(bundled.regions, store.active().regions)
+        assertEquals(2, zipReads)
+        assertEquals("Тест", installed.catalog("test")!!.region.name)
+    }
+
+    @Test fun failedUpgradePreservesOldInstallAndRefusesUnusedAreasOrUnsafePaths() {
+        val store = store("control")
+        val installed = store.install(catalogFixtureReader()).getOrThrow()
+        for (change in listOf<(JSONObject) -> Unit>(
+            { it.getJSONArray("areas").put("altay") },
+            { it.getJSONArray("regions").getJSONObject(0).put("file", "../test.json") },
+            { it.getJSONArray("regions").getJSONObject(0).put("revision", "2026-02-31") },
+            { it.put("areas", JSONArray((1..257).map(Int::toString))) },
+        )) {
+            assertTrue(store.install(catalogFixtureReader("2026-12-01", change)).isFailure)
+            assertEquals(installed, store.active())
+        }
+    }
+
+    @Test fun reopeningAfterInterruptedBuiltinCopyReclaimsStagingAndKeepsTheActiveZip() {
+        val dir = temp.newFolder()
+        val store = CatalogStore(dir, reader("control"), areaLabel = labels::get)
+        val old = store.active()
+        val orphan = File(dir, "builtin-123.tmp").apply { writeBytes(ByteArray(4096)) }
+        assertEquals(old.regions, store.active().regions)
+        assertFalse(orphan.exists())
+        assertEquals(52, old.catalog("moskva")!!.stations.size)
+    }
+
+    @Test fun heldSnapshotReadsItsVerifiedBytesAfterBackingFileWasTruncated() {
+        val dir = temp.newFolder()
+        val store = CatalogStore(dir, reader("control"), areaLabel = labels::get)
+        val snapshot = store.active()
+        dir.listFiles()!!.single { it.extension == "zip" }.writeText("incomplete")
+        assertEquals(23, snapshot.catalog("yaroslavl")!!.stations.size)
+    }
+
+    @Test fun malformedOrOversizePointerCannotStartAnArchiveRequest() {
+        val control = reader("control")
+        val pointer = control.read(FULL_POINTER)
+        val changes = listOf<Pair<String, Any>>("schema" to "2", "revision" to "2026-02-30",
+            "tag" to "v2026-11-29-1", "tag" to "v2026-11-30", "file" to "../catalog-full-2026-11-29.zip",
+            "size" to 0, "size" to 8_388_609, "size" to 1.5, "sha256" to "F".repeat(64))
+        val invalid = changes.map { (key, value) -> JSONObject(String(pointer)).put(key, value).toString().toByteArray() } +
+            listOf(ByteArray(4097) { 32 })
+        for (raw in invalid) {
+            val requested = mutableListOf<String>()
+            val failure = runCatching { FullCatalogRelease.download(CatalogReader { requested.add(it); raw }) }
+            assertTrue(failure.isFailure)
+            assertEquals(listOf(FULL_POINTER), requested)
+        }
+    }
+
+    @Test fun invalidExpandedSizesCannotReplaceTheActiveZip() {
+        val store = store("control")
+        val previous = store.active()
+        val cases = listOf("directory.json" to 2_097_153, "regions/moskva/test.json" to 65_537)
+        for ((path, size) in cases) {
+            val output = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(output).use { zip ->
+                for (member in listOf("directory.json", "regions/moskva/test.json")) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(member))
+                    zip.write(ByteArray(if (member == path) size else 2))
+                    zip.closeEntry()
+                }
+            }
+            val archive = output.toByteArray()
+            val next = catalogFixtureReader()
+            val pointer = JSONObject(String(next.read(FULL_POINTER))).put("size", archive.size)
+                .put("sha256", sha256(archive)).toString().toByteArray()
+            val result = store.install(CatalogReader { if (it == FULL_POINTER) pointer else archive })
+            assertTrue(result.exceptionOrNull()?.message?.contains("Oversize ZIP member") == true)
+            assertEquals(previous, store.active())
+        }
+    }
+
+    @Test fun migrationFromAnInstalledFlatReleaseOffersTheFullOfflineDirectory() {
+        val dir = temp.newFolder()
+        val legacy = DirectoryCatalogReader(File(fixtures.parentFile, "legacy-builtin"))
+        val previous = CatalogStore(dir, legacy)
+        previous.install(CatalogReader { name ->
+            val bytes = legacy.read(name)
+            if (name == "index.json") JSONObject(String(bytes)).put("revision", "2026-11-18").toString().toByteArray() else bytes
+        }).getOrThrow()
+        val migrated = CatalogStore(dir, reader("places"), areaLabel = labels::get).active()
+        assertEquals(6, migrated.regions.size)
+        assertEquals("Ставропольский край", migrated.regions.getValue("krasnogvardeyskoe-29").areaName)
     }
 
     @Test fun invalidUpdatesKeepTheInstalledSnapshot() {
-        val store = olderStore()
-        val installed = store.install(reader("control")).getOrThrow()
+        val store = CatalogStore(temp.newFolder(), catalogFixtureReader("2026-11-28"), areaLabel = labels::get)
+        val installed = store.active()
         val cases = mapOf(
             "bad-city-hash" to "SHA-256", "duplicate-city" to "duplicate region id",
             "unknown-area" to "Unknown area", "missing-file" to "Missing city file",
@@ -184,7 +255,8 @@ class FullCatalogContractTest {
             assertTrue("$case: $failure", failure?.message?.contains(reason) == true)
             assertEquals(installed, store.active())
         }
-        val unknown = store.install(reader("places", labels - "saratovskaya")).exceptionOrNull()
+        val previousApk = CatalogStore(temp.newFolder(), catalogFixtureReader("2026-11-28"), areaLabel = (labels - "saratovskaya")::get)
+        val unknown = previousApk.install(reader("places")).exceptionOrNull()
         assertEquals("Для новой территории обновите приложение", unknown?.message)
         assertEquals(installed, store.active())
     }

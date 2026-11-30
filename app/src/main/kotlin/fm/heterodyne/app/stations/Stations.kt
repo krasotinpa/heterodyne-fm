@@ -3,7 +3,7 @@ package fm.heterodyne.app.stations
 import java.util.Collections
 import org.json.JSONObject
 
-data class Region(val id: String, val name: String)
+data class Region(val id: String, val name: String, val areaName: String? = null, val areaId: String? = null)
 data class CatalogSource(val text: String, val url: String)
 data class CatalogStation(val id: String, val name: String, val frequencyKhz: Int) {
     fun copyEntry() = StationEntry(frequencyKhz, name, id)
@@ -132,15 +132,16 @@ data class SessionStation(val frequencyKhz: Int) {
 }
 
 data class StationsState(
-    val selectedRegion: String,
+    val selectedRegion: String?,
     val regions: Map<String, RegionSelections>,
     val lastStation: SessionStation? = null,
     val lastPlayed: Boolean = false,
     val regionNames: Map<String, String> = emptyMap(),
+    val regionAreaNames: Map<String, String> = emptyMap(),
 ) {
-    fun regionSelections(id: String): RegionSelections = regions[id] ?: RegionSelections.defaults()
+    fun regionSelections(id: String?): RegionSelections = regions[id] ?: RegionSelections.defaults()
 
     companion object {
-        fun defaults() = StationsState("moskva", emptyMap())
+        fun defaults() = StationsState(null, emptyMap())
     }
 }

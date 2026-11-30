@@ -1,0 +1,4 @@
+Heterodyne FM catalog contributors, CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+https://github.com/krasotinpa/heterodyne-fm-catalog/releases/tag/v2026-11-29
+The bundled catalog ZIP is unchanged. Original source links from vcfm.ru appear in each city file.

@@ -16,7 +16,8 @@ class RadioProjectionTest {
             Catalog(1, "test", Region("r$i", name), CatalogSource("test", "https://example.org"), emptyList())
         }
         assertEquals(listOf("Ель", "ель", "ёлка", "Ёлка", "Жуков"),
-            StationsScreenState(catalogs = catalogs).view().regions.map { it.name })
+            StationsScreenState(regions = sortedRegions(fm.heterodyne.app.stations.CatalogSet("test", catalogs),
+                fm.heterodyne.app.stations.StationsState.defaults())).view().regions.map { it.name })
     }
 
     @Test fun receiverProblemsOutrankAnEmptySelection() {
