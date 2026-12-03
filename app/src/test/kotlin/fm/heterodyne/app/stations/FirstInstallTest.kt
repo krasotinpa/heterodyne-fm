@@ -22,7 +22,7 @@ class FirstInstallTest {
         "moskva" to listOf(
             "moskva-biznes-fm", "moskva-radio-rekord", "moskva-moskva-fm",
             "moskva-pervoe-sportivnoe-radio", "moskva-detskoe-radio", "moskva-radio-romantika",
-            "moskva-dfm", "moskva-mayak", "moskva-militseyskaya-volna"),
+            "moskva-dfm", "moskva-mayak", "moskva-radio-moskvy-1503", "moskva-militseyskaya-volna"),
         "yaroslavl" to listOf(
             "yaroslavl-radio-rodnyh-dorog", "yaroslavl-radio-iskatel", "yaroslavl-radio-vera",
             "yaroslavl-radio-rossii", "yaroslavl-love-radio", "yaroslavl-radio-7",
@@ -34,7 +34,7 @@ class FirstInstallTest {
         val session = load()
         assertNull(session.screen.state!!.selectedRegion)
         assertEquals(2506, session.screen.regions.size)
-        for ((id, count) in mapOf("krasnogvardeyskoe-1" to 1, "krasnogvardeyskoe-29" to 3)) {
+        for ((id, count) in mapOf("krasnogvardeyskoe-1" to 1, "krasnogvardeyskoe-29" to 3, "kazan-16" to 35)) {
             session.selectRegion(id)
             shadowOf(Looper.getMainLooper()).idle()
             val view = session.screen.view()
@@ -86,6 +86,27 @@ class FirstInstallTest {
         file().writeText(StationsJson.encode(state))
         assertEquals(state.copy(regionNames = mapOf("moskva" to "Москва"),
             regionAreaNames = mapOf("moskva" to "Москва")), load().screen.state)
+    }
+
+    @Test fun oldSchemasKeepBothCityIdsAndEditedSelectionsWithTheFullDirectory() {
+        for (schema in 1..3) {
+            for (id in listOf("moskva", "yaroslavl")) {
+                val oldName = if (id == "moskva") "Capital FM" else "Мой Ярославль"
+                val catalogId = if (id == "moskva") "moskva-capital-fm" else "yaroslavl-radio-iskatel"
+                val frequency = if (id == "moskva") 105300 else 95800
+                file().writeText("""{"schema":$schema,"selectedRegion":"$id","lastStation":null,"regions":{
+                    "$id":{"activeName":"Дорога","sets":[{"name":"Основной","entries":[]},{"name":"Дорога",
+                    "entries":[{"band":"FM","frequencyKhz":$frequency,"name":"$oldName","catalogId":"$catalogId"},
+                               {"band":"FM","frequencyKhz":90100,"name":"Моя"}]}]}}}""")
+                val first = load()
+                assertEquals(id, first.screen.state!!.selectedRegion)
+                assertEquals(id, first.screen.catalog!!.region.id)
+                assertEquals("Дорога", first.screen.state!!.regionSelections(id).activeName)
+                assertEquals(listOf(StationEntry(frequency, oldName, catalogId), StationEntry(90100, "Моя")), first.activeEntries)
+                assertTrue(first.screen.state!!.regionSelections(id).selections.first().entries.isEmpty())
+                assertEquals(first.screen.state, load().screen.state)
+            }
+        }
     }
 
     private fun file() = File(RuntimeEnvironment.getApplication().filesDir, "stations.json")

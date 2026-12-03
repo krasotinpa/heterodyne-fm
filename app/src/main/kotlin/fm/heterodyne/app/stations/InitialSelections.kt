@@ -7,17 +7,19 @@ internal fun initialSelections(loaded: StationsLoad, catalogs: List<Catalog>): S
         "moskva" to listOf(
             "moskva-biznes-fm", "moskva-radio-rekord", "moskva-moskva-fm",
             "moskva-pervoe-sportivnoe-radio", "moskva-detskoe-radio", "moskva-radio-romantika",
-            "moskva-dfm", "moskva-mayak", "moskva-capital-fm", "moskva-militseyskaya-volna"),
+            "moskva-dfm", "moskva-mayak", "moskva-radio-moskvy-1503", "moskva-militseyskaya-volna"),
         "yaroslavl" to listOf(
             "yaroslavl-radio-rodnyh-dorog", "yaroslavl-radio-iskatel", "yaroslavl-radio-vera",
             "yaroslavl-radio-rossii", "yaroslavl-love-radio", "yaroslavl-radio-7",
             "yaroslavl-radio-dacha", "yaroslavl-avtoradio", "yaroslavl-marusya-fm", "yaroslavl-mayak"),
     )
-    return loaded.state.copy(regions = loaded.state.regions + ids.filterKeys { id -> catalogs.any { it.region.id == id } }.mapValues { (regionId, _) ->
-        val catalog = catalogs.single { it.region.id == regionId }
-        val selection = ids.getValue(regionId).fold(StationSelection.empty("Основной")) { selection, id ->
-            catalog.stations.firstOrNull { it.id == id }?.let { selection.add(it.copyEntry()).value } ?: selection
-        }
-        loaded.state.regionSelections(regionId).replaceActive(selection)
-    })
+    val seeded = catalogs.filter { it.region.id in ids }.associate { catalog ->
+        val chosen = ids.getValue(catalog.region.id)
+        val selection = catalog.stations.filter { it.id in chosen }.sortedBy { it.frequencyKhz }
+            .fold(StationSelection.empty("Основной")) { current, station ->
+                current.add(station.copyEntry()).value ?: current
+            }
+        catalog.region.id to loaded.state.regionSelections(catalog.region.id).replaceActive(selection)
+    }
+    return loaded.state.copy(regions = loaded.state.regions + seeded)
 }

@@ -47,6 +47,7 @@ internal fun dragTargetIndex(from: Int, distance: Float, rowHeight: Float, count
 
 @Composable
 internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, send: (RadioAction) -> Unit) {
+    if (state.moving) return
     val screen = state.stations
     val settings = state.settings
     val diagnostics = state.diagnostics
@@ -62,7 +63,9 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
     fun setting(change: SettingChange) = send(RadioAction.ChangeSetting(change))
     fun back() = send(RadioAction.ExitParking)
     var page by rememberSaveable { mutableStateOf("Меню стоянки") }
+    var offerCity by remember(screen.loaded) { mutableStateOf(screen.loaded && regionId == null) }
     fun navigate(destination: String) {
+        offerCity = false
         if (page == "Подборки" && destination != page) clearIssue()
         page = destination
     }
@@ -70,7 +73,6 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
     LaunchedEffect(toolsAvailable) {
         if (!toolsAvailable && page == "Режим разработчика") page = "Диагностика"
     }
-    if (state.moving) return
     val goBack = { if (page == "Меню стоянки") back() else navigate("Меню стоянки") }
     BackHandler { goBack() }
     val colors = LocalAppearanceColors.current
@@ -100,20 +102,25 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                 EditIssue.NotFound -> Label("Подборка или Станция не найдены", 18)
                 else -> Unit
             }
-            when (page) {
+            when (if (offerCity) "Выбор города" else page) {
                 "Меню стоянки" -> Label("Режим стоянки", 24)
                 "Диагностика" -> DiagnosticsScreen(state, send)
                 "Режим разработчика" -> if (toolsAvailable) {
                     DisposableEffect(onToolsClosed) { onDispose(onToolsClosed) }
                     DeveloperToolsScreen(diagnostics, state.enabled, send)
                 }
-                "Настройки" -> {
-                    var regionsOpen by remember { mutableStateOf(false) }
-                    var deletingRegion by remember { mutableStateOf<RegionView?>(null) }
+                "Настройки", "Выбор города" -> {
+                    var regionsOpen by remember(offerCity) { mutableStateOf(false) }
+                    var deletingRegion by remember(offerCity) { mutableStateOf<RegionView?>(null) }
                     val gap = tokenDp("size.settings.gap")
-                    if (regionsOpen) {
-                        BackHandler { if (deletingRegion != null) deletingRegion = null else regionsOpen = false }
-                        Control("← Настройки", true, { deletingRegion = null; regionsOpen = false }, Modifier.fillMaxWidth(), settings = true)
+                    if (offerCity || regionsOpen) {
+                        fun closeList() {
+                            deletingRegion = null
+                            if (offerCity) navigate("Меню стоянки") else regionsOpen = false
+                        }
+                        BackHandler { if (deletingRegion != null) deletingRegion = null else closeList() }
+                        if (offerCity) Label("Выберите город", 24)
+                        Control(if (offerCity) "Пропустить" else "← Настройки", true, ::closeList, Modifier.fillMaxWidth(), settings = true)
                         val regions = screen.regions
                         val selectedIndex = regions.indexOfFirst { it.id == regionId }.coerceAtLeast(0)
                         val listState = remember { androidx.compose.foundation.lazy.LazyListState(selectedIndex) }
@@ -124,8 +131,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                                     Control(option.displayName + (if (obsolete) " · устарел" else "") + if (selected) " ✓" else "", Control.SelectRegion in state.enabled, {
                                         send(RadioAction.SelectRegion(option.id))
-                                        deletingRegion = null
-                                        regionsOpen = false
+                                        closeList()
                                     }, Modifier.weight(1f).height(tokenDp("size.settings.regionRow")),
                                         selected = selected, settings = true)
                                     if (obsolete) Control("Удалить", Control.DeleteObsoleteRegion in state.enabled, { deletingRegion = option },

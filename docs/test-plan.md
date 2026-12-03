@@ -11,7 +11,8 @@
 | CommandPolicy | Empty whitelist, wrong band/frequency | Zero TX |
 | Session | Timeout, duplicate, lost/stale reply, pending detach | No false success, bounded retry/release |
 | Seek | No station, boundaries, cancel, max duration | Safe stop, no endless TX |
-| Presets | 12/band, delete/restart, wrong region, corrupt storage | Persistence/validation |
+| R09, R19. Справочник и Подборки | Чистая установка, схемы 1–3, повреждённый файл, смена снимка и перезапуск | Москва и Ярославль получают по десять Станций на закреплённом снимке. Остальные города получают пустой «Основной». Пользовательские копии и порядок сохраняются по городскому ID, включая одноимённые города. |
+| R19, R21, R23. Первый выбор города | Загрузка, вход на Стоянку, пропуск, «Назад», выход в движение и повторный вход | Предложение появляется один раз за вход до выбора города. Приём по частоте доступен. До выбора действия с Подборками выключены. Выбор и пропуск сохраняют частоту. |
 | RDS | Partial/stale/invalid text, station change | No stale display |
 | Экспорт Журнала | Fake DownloadStore: запись, повторный экспорт, ошибка | Путь Download, точный размер в байтах, уникальные имена; ошибка не сообщает успех |
 | Audio | Focus loss, route removed, detach | Stop/release, no unwanted restart |
