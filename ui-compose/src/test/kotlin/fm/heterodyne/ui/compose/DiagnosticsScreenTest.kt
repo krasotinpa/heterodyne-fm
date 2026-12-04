@@ -33,6 +33,17 @@ class DiagnosticsScreenTest {
     }
     @get:Rule val compose = createComposeRule()
 
+    @Test fun diagnosticsShowsOnlyTheSelectedIqReceiversMeasuredGroupRatio() {
+        val count = mutableStateOf<RdsGroupRate?>(RdsGroupRate(7, 8))
+        compose.setContent { DiagnosticsScreen(parking(diagnostics = sampleDiagnostics.copy(rdsGroups = count.value))) {} }
+        compose.onNodeWithText("Группы RDS за последние 60 с").assertExists()
+        compose.onNodeWithText("7 из 8 возможных · 88 %").assertExists()
+        compose.runOnIdle { count.value = RdsGroupRate(0, 0) }
+        compose.onNodeWithText("Нет отсчётов IQ").assertExists()
+        compose.runOnIdle { count.value = null }
+        compose.onNodeWithText("Группы RDS за последние 60 с").assertDoesNotExist()
+    }
+
     @Test fun parkedSwitchChangesModeAndExportExplainsDownloads() {
         val enabled = mutableStateOf(false)
         var exports = 0

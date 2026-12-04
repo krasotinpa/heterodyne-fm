@@ -8,3 +8,6 @@ Copyright (C) 2026 Pavel Krasotin
 
 Данные радиостанций: Heterodyne FM catalog contributors, CC BY 4.0.
 Источник и лицензия встроенного выпуска указаны в app/src/main/assets/catalog-NOTICE.txt.
+
+Таблица символов RDS G0 сверена с redsea (Oona Räisänen), лицензия ISC.
+Текст разрешения входит в APK как licenses/redsea-rds-g0.txt.

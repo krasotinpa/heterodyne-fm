@@ -75,9 +75,10 @@ data class SettingsView(
     val parkShowLabel: Boolean, val parkLargeIcon: Boolean, val scaleMarker: ScaleMarker,
     val autostart: Boolean, val seekLimitSeconds: Int?, val transitionSignal: SignalChoice?
 )
+data class RdsGroupRate(val accepted: Int, val possible: Int)
 data class DiagnosticsView(
     val buildVersion: String, val developerEnabled: Boolean,
-    val export: ExportState, val detail: DeveloperDetail?
+    val export: ExportState, val detail: DeveloperDetail?, val rdsGroups: RdsGroupRate? = null
 )
 /** The publisher exposes these details only while the diagnostics guard allows them. */
 data class DeveloperDetail(

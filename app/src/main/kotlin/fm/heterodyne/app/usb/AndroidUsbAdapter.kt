@@ -1,6 +1,7 @@
 package fm.heterodyne.app.usb
 
 import fm.heterodyne.ui.contract.RejectReason
+import fm.heterodyne.ui.contract.RdsGroupRate
 import fm.heterodyne.app.reason
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -433,7 +434,7 @@ class AndroidUsbAdapter(
         val snapshot = selected?.snapshot?.takeIf { connection == ConnectionState.Observing }
             ?: TransitionSnapshot(TransitionState.Disconnected, null, null)
         val next = ReceiverObservation(connectionGeneration, selection.selectedKind, selected?.capabilities,
-            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped)
+            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups)
         if (published == next) return
         val previous = published
         published = next
@@ -497,6 +498,7 @@ class AndroidUsbAdapter(
 /** Tuning and USB permission stay with the device-specific control backend. */
 private class MonoFmReceiver(private val control: Receiver, private val source: FmPcmSource, val playback: AudioPlayback) : Receiver by control {
     override val capabilities = fm.heterodyne.app.receiver.ReceiverCapabilities(false, false, false, false, false)
+    val rdsGroups get() = source.rds?.let { RdsGroupRate(it.accepted, it.possible) }
     override val audioCounters get() = playback.snapshot
     override fun playAudio() = !source.stopPending && playback.play()
     override fun stopAudio(): Boolean {
@@ -615,4 +617,4 @@ internal fun moduleWorker() = Executors.newSingleThreadScheduledExecutor { task 
 
 data class ReceiverObservation(val generation: Long, val kind: fm.heterodyne.app.receiver.ReceiverKind?,
     val capabilities: fm.heterodyne.app.receiver.ReceiverCapabilities?, val connection: ConnectionState,
-    val tuning: TransitionSnapshot, val audio: AudioState)
+    val tuning: TransitionSnapshot, val audio: AudioState, val rdsGroups: RdsGroupRate? = null)

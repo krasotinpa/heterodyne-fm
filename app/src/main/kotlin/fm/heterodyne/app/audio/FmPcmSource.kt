@@ -1,6 +1,8 @@
 package fm.heterodyne.app.audio
 
 import java.util.concurrent.locks.LockSupport
+import fm.heterodyne.app.rds.RdsDecoder
+import fm.heterodyne.app.rds.RdsReadout
 
 /** A receiver implementing this input delivers serial U8 I,Q blocks on its sample worker.
  * Start schedules capture. Stop returns only after release, or throws on timeout and supports retry.
@@ -11,11 +13,26 @@ interface FmIqInput {
     fun stopIq()
 }
 
+/** Tags each transfer at capture with its confirmed tuning epoch. A retune starts a new epoch,
+ * even on a return to the same frequency. A known sample discontinuity also starts a new epoch.
+ * A delayed buffer keeps its original tag.
+ */
+interface TunedFmIqInput : FmIqInput {
+    val tuningEpoch: Long
+    fun startTunedIq(sampleRate: Int, samples: (Long, ByteArray, Int) -> Unit, failed: () -> Unit)
+    override fun startIq(sampleRate: Int, samples: (ByteArray, Int) -> Unit, failed: () -> Unit) =
+        startTunedIq(sampleRate, { _, iq, length -> samples(iq, length) }, failed)
+}
+
 /** The sample worker demodulates; the AudioTrack thread only consumes completed mono frames. */
 internal class FmPcmSource(private val input: FmIqInput, private val capacityFrames: Int = 24_000) : AudioSource {
     init { require(capacityFrames > 0) }
     override val channels = 1
-    private var stream: Stream? = null
+    @Volatile private var stream: Stream? = null
+    val rds: RdsReadout? get() {
+        val tuned = input as? TunedFmIqInput ?: return null
+        return stream?.reading(tuned.tuningEpoch)
+    }
     @Volatile var stopPending = false
         private set
 
@@ -23,7 +40,11 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         check(stream == null)
         val next = Stream(capacityFrames)
         stream = next
-        input.startIq(FmMonoDemodulator.IQ_RATE, next::accept, next::end)
+        if (input is TunedFmIqInput) {
+            input.startTunedIq(FmMonoDemodulator.IQ_RATE, { epoch, iq, length ->
+                if (epoch == input.tuningEpoch) next.acceptTuned(epoch, iq, length)
+            }, next::end)
+        } else input.startIq(FmMonoDemodulator.IQ_RATE, next::accept, next::end)
     }
 
     override fun read(out: ByteArray) = checkNotNull(stream).read(out)
@@ -39,7 +60,22 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
 
     // A late callback owns only its original stream, including its filter history.
     private class Stream(capacity: Int) {
-        private val demodulator = FmMonoDemodulator()
+        private data class Epoch(val number: Long, val rds: RdsDecoder)
+        @Volatile private var epoch: Epoch? = null
+        private var demodulator = FmMonoDemodulator()
+        fun reading(currentEpoch: Long): RdsReadout? = if (ended) null
+            else epoch?.takeIf { it.number == currentEpoch }?.rds?.readout()
+
+        fun acceptTuned(number: Long, iq: ByteArray, length: Int) {
+            if (ended) return
+            if (epoch?.number != number) {
+                val next = Epoch(number, RdsDecoder())
+                demodulator = FmMonoDemodulator(next.rds)
+                epoch = next
+            }
+            accept(iq, length)
+        }
+
         private val ring = ShortArray(capacity)
         private var scratch = ShortArray(4096)
         private val reader = Thread.currentThread()

@@ -67,6 +67,9 @@ android {
         ndkBuild { path = file("src/main/jni/Android.mk") }
     }
 
+    // The recorded RDS subcarrier is packaged only in the preflight instrumentation APK.
+    sourceSets.maybeCreate("androidTestPreflight").assets.srcDir("src/test/resources/rds")
+
     buildFeatures {
         compose = true
         buildConfig = true

@@ -137,7 +137,8 @@ class ApplicationAdapter internal constructor(
             PlaybackView(enumValueOf(module.audioState.name), if (module.noFocus) FocusEffect.AutostartDenied else module.focusEffect),
             stations, settings.snapshot(isModule),
             DiagnosticsView(BuildConfig.VERSION_NAME, developer, if (parked) diagnostics.export else ExportState.Idle,
-                detail?.copy(commands = commands(), commandResult = diagnosticResult).takeIf { parked && developer }),
+                detail?.copy(commands = commands(), commandResult = diagnosticResult).takeIf { parked && developer },
+                rdsGroups = module.rdsGroups.takeIf { parked }),
             java.util.Collections.unmodifiableSet(Control.entries.filterTo(mutableSetOf()) { refusal(it) == null }), reason, issue)
     }
 
