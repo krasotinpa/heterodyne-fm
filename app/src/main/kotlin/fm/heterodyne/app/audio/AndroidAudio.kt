@@ -29,11 +29,18 @@ class UsbIsoSource(private val descriptor: () -> Int) : AudioSource {
 class AudioTrackSink : AudioSink {
     @Volatile private var track: AudioTrack? = null
     @Volatile private var volume = 1f
+    private var bytesPerFrame = 4
     private var writtenFrames = 0L
     private var headWraps = 0L
     private var lastHead = 0L
-    override fun open() {
-        val minBuffer = AudioTrack.getMinBufferSize(AudioTest.RATE, AudioFormat.CHANNEL_OUT_STEREO,
+    override fun open(channels: Int) {
+        val mask = when (channels) {
+            1 -> AudioFormat.CHANNEL_OUT_MONO
+            2 -> AudioFormat.CHANNEL_OUT_STEREO
+            else -> error("Unsupported channel count: $channels")
+        }
+        bytesPerFrame = 2 * channels
+        val minBuffer = AudioTrack.getMinBufferSize(AudioTest.RATE, mask,
             AudioFormat.ENCODING_PCM_16BIT)
         writtenFrames = 0
         headWraps = 0
@@ -42,8 +49,8 @@ class AudioTrackSink : AudioSink {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(AudioTest.RATE)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-            .setBufferSizeInBytes(maxOf(minBuffer, AudioTest.RATE * AudioTest.BYTES_PER_FRAME)) // 1 s
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(mask).build())
+            .setBufferSizeInBytes(maxOf(minBuffer, AudioTest.RATE * bytesPerFrame)) // 1 s
             .setTransferMode(AudioTrack.MODE_STREAM).build()
         checkNotNull(track).setVolume(volume)
     }
@@ -54,7 +61,7 @@ class AudioTrackSink : AudioSink {
             val count = checkNotNull(track).write(bytes, offset + sent, length - sent)
             check(count > 0) { "AudioTrack write failed" }
             sent += count
-            writtenFrames += count / AudioTest.BYTES_PER_FRAME
+            writtenFrames += count / bytesPerFrame
         }
     }
     override fun play() { checkNotNull(track).play() }

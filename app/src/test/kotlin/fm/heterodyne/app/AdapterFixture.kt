@@ -24,6 +24,7 @@ open class AdapterFixture(
     profiles: ReceiverProfiles = ReceiverProfiles.Module,
     timeSource: TimeSource = TimeSource.Monotonic,
     private val otherDevice: DeviceProfile? = null,
+    otherReceiver: fm.heterodyne.app.receiver.Receiver? = otherDevice?.let { FakeReceiver(it.kind) },
 ) {
     val context = RuntimeEnvironment.getApplication()
     val main = Handler(Looper.getMainLooper())
@@ -61,7 +62,7 @@ open class AdapterFixture(
     }
     var starts = 0
     val module = StationsModule(context, main, session, profiles = profiles,
-        additionalReceivers = listOfNotNull(otherDevice?.let { FakeReceiver(it.kind) }),
+        additionalReceivers = listOfNotNull(otherReceiver),
         fixture = ReceiverFixture(DeviceProfile("synthetic"), transport, audio, audio, listOfNotNull(otherDevice)),
         worker = worker, startPlayback = ::startPlayback)
     private fun startPlayback() {

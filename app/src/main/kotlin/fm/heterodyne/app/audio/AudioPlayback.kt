@@ -21,6 +21,7 @@ data class AudioCounters(
 )
 
 interface AudioSource {
+    val channels: Int get() = 2
     fun open()
     fun read(out: ByteArray): Int
     fun badPackets(): Long
@@ -30,7 +31,7 @@ interface AudioSource {
 interface AudioSink {
     fun setVolume(volume: Float)
     fun mute() { setVolume(0f) }
-    fun open()
+    fun open(channels: Int = 2)
     fun write(bytes: ByteArray, offset: Int, length: Int)
     fun play()
     fun bufferedFrames(): Long = 0
@@ -50,7 +51,7 @@ class AudioPlayback(
     private val modulePresent: () -> Boolean,
     private val source: AudioSource,
     private val sink: AudioSink,
-    private val port: UsbAudioPort,
+    private val port: UsbAudioPort?,
     private val log: Journal,
     private val focus: AudioFocusController? = null,
     private val threadFactory: ((Runnable) -> Thread)? = null,
@@ -102,10 +103,12 @@ class AudioPlayback(
         safeLog("Audio start")
         publish(AudioCounters(state = AudioState.Starting))
         try {
-            claimed = true
-            port.claim()
-            alternate = true
-            port.alt1()
+            if (port != null) {
+                claimed = true
+                port.claim()
+                alternate = true
+                port.alt1()
+            }
             focus?.let { onMain(it::start) }
             val factory = threadFactory
             if (factory == null) openAudio()
@@ -129,7 +132,7 @@ class AudioPlayback(
         sourceOpened = true
         source.open()
         sinkOpened = true
-        sink.open()
+        sink.open(source.channels)
         receiver = AudioTest(source, sink, nanoTime)
     }
 
@@ -236,8 +239,8 @@ class AudioPlayback(
         val releases = mutableListOf<() -> Unit>()
         focus?.let { releases.add { onMain(it::stop) } }
         if (sourceOpened) releases.add(source::close)
-        if (alternate && !detached && !moduleDetached) releases.add(port::alt0)
-        if (claimed) releases.add(port::release)
+        if (port != null && alternate && !detached && !moduleDetached) releases.add(port::alt0)
+        if (port != null && claimed) releases.add(port::release)
         if (sinkOpened) releases.add(sink::release)
         sourceOpened = false
         alternate = false

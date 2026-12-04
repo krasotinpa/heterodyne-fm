@@ -186,9 +186,17 @@ class AndroidUsbAdapter(
     @Volatile private var pendingAutostart: ((Boolean) -> Unit)? = null
     private fun audioActive() = receiver?.audioCounters?.state in listOf(AudioState.Starting, AudioState.Playing)
     private fun playbackActive() = playbackServiceActive || audioActive() || focus.playbackActive
+    private val routedReceivers by lazy {
+        additionalReceivers.map { control ->
+            if (control is FmIqInput) {
+                val source = FmPcmSource(control)
+                MonoFmReceiver(control, source, createPlayback(source, null))
+            } else control
+        }
+    }
     private val receiver: Receiver? get() = when (selection.selectedKind) {
         fm.heterodyne.app.receiver.ReceiverKind.Module -> controller
-        else -> additionalReceivers.singleOrNull { it.kind == selection.selectedKind }
+        else -> routedReceivers.singleOrNull { it.kind == selection.selectedKind }
     }
     private var launchInstance: LaunchAutostart? = null
     private val launch: LaunchAutostart get() = launchInstance ?: createLaunch().also { launchInstance = it }
@@ -265,21 +273,21 @@ class AndroidUsbAdapter(
     private val focus: AudioFocusController by lazy { AudioFocusController(AndroidAudioFocusManager(
         audioManager), sink, log, effectChanged = focusChanged, signalVolume = transitionSignal::setFocusVolume) }
     private val audio: AudioPlayback by lazy {
-        AudioPlayback({ receiver?.state == ConnectionState.Observing },
-            fixture?.source ?: UsbIsoSource { hardwareTransport.fileDescriptor }, sink,
-            fixture?.audioPort ?: hardwareTransport, log, focus,
+        createPlayback(fixture?.source ?: UsbIsoSource { hardwareTransport.fileDescriptor }, fixture?.audioPort ?: hardwareTransport)
+    }
+    private fun createPlayback(source: AudioSource, port: UsbAudioPort?): AudioPlayback =
+        AudioPlayback({ receiver?.state == ConnectionState.Observing }, source, sink, port, log, focus,
             threadFactory = { task -> Thread({
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
                 task.run()
             }, "Audio") }, onMain = { task -> main.post { task() } },
-            pauseContext = { controller.pauseContext(android.os.SystemClock.elapsedRealtime()) + ", " + focus.status }) { counters ->
+            pauseContext = { if (port == null) focus.status else controller.pauseContext(android.os.SystemClock.elapsedRealtime()) + ", " + focus.status }) { counters ->
             postCurrent {
                 if (counters.state != AudioState.Playing) transitionSignal.stop()
                 audioChanged(counters.state)
             }
             if (counters.state in listOf(AudioState.Stopped, AudioState.Failed)) finishPlayback()
         }
-    }
     val audioCounters get() = (receiver?.audioCounters ?: AudioCounters()).copy(lostLogRecords = log.lostRecords,
         logWriteFailures = log.writeFailures)
     private val permissionAction = "${context.packageName}.USB_PERMISSION"
@@ -324,10 +332,14 @@ class AndroidUsbAdapter(
         }
         started = true
         polling = worker.scheduleWithFixedDelay({
-            audio.receive()
-            if (audio.moduleDetached) controller.deviceId?.let { moduleGone(it) }
-            if (selection.selectedKind == fm.heterodyne.app.receiver.ReceiverKind.Module) controller.receive()
-            if (selection.selectedKind != fm.heterodyne.app.receiver.ReceiverKind.Module) publishSelection()
+            if (selection.selectedKind == fm.heterodyne.app.receiver.ReceiverKind.Module) {
+                audio.receive()
+                if (audio.moduleDetached) controller.deviceId?.let { moduleGone(it) }
+                controller.receive()
+            } else {
+                (receiver as? MonoFmReceiver)?.playback?.receive()
+                publishSelection()
+            }
             launch.tick()
         }, 0, 10, TimeUnit.MILLISECONDS)
         retry()
@@ -360,7 +372,7 @@ class AndroidUsbAdapter(
             val playing = receiver?.playAudio() == true
             completed?.let { completeAutostart(it, playing) }
             if (playing || audioActive()) main.post { if (valid() && playbackServiceActive) started() }
-            if (!playing && audio.snapshot.state in listOf(AudioState.Stopped, AudioState.Failed)) finishPlayback()
+            if (!playing && !audioActive()) finishPlayback()
         }
     }
     fun reclaimAudioFocus(completed: () -> Unit) {
@@ -480,6 +492,22 @@ class AndroidUsbAdapter(
         postCurrent { transitionSignal.stop() }
         worker.execute { try { launch.cancel(); receiver?.close() } finally { log.close(); worker.shutdown() } }
     }
+}
+
+/** Tuning and USB permission stay with the device-specific control backend. */
+private class MonoFmReceiver(private val control: Receiver, private val source: FmPcmSource, val playback: AudioPlayback) : Receiver by control {
+    override val capabilities = fm.heterodyne.app.receiver.ReceiverCapabilities(false, false, false, false, false)
+    override val audioCounters get() = playback.snapshot
+    override fun playAudio() = !source.stopPending && playback.play()
+    override fun stopAudio(): Boolean {
+        val retry = source.stopPending
+        if (!playback.stop()) return false // The audio thread must finish before a retry on this worker.
+        if (retry && source.stopPending) {
+            try { source.close() } catch (_: Exception) { return false }
+        }
+        return !source.stopPending
+    }
+    override fun close() { if (stopAudio()) control.close() }
 }
 
 private fun UsbDevice.description() = UsbDescription(deviceName, vendorId, productId,

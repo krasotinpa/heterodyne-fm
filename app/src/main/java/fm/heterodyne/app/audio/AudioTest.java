@@ -7,13 +7,14 @@ import java.util.function.LongSupplier;
  * Frame alignment and byte handling follow G2; no drift compensation.
  */
 final class AudioTest {
-    static final int RATE = 48000, BYTES_PER_FRAME = 4;
+    static final int RATE = 48000;
+    private final int bytesPerFrame;
 
     final AudioSource source;
     final AudioSink sink;
     volatile boolean stop;
     final byte[] urb = new byte[8 * 312];
-    final int decide = RATE * BYTES_PER_FRAME / 10;      // 0.1 s decides the frame offset
+    final int decide = RATE * 4 / 10;      // 0.1 s of Module stereo decides the frame offset
     final byte[] pending = new byte[decide + urb.length];
     int have = 0, offset = -1, realigned = -1;
     long badSeen = 0;
@@ -27,6 +28,8 @@ final class AudioTest {
     AudioTest(AudioSource source, AudioSink sink, LongSupplier nanoTime) {
         this.source = source; this.sink = sink;
         this.nanoTime = nanoTime;
+        bytesPerFrame = 2 * source.getChannels();
+        if (bytesPerFrame == 2) offset = 0; // The PCM ring always supplies whole little-endian mono frames.
     }
 
     int receive() {
@@ -39,7 +42,7 @@ final class AudioTest {
         if (n <= 0) return n;
         bytes += n;
         long bad = source.badPackets();
-        if (bad != badSeen) { badSeen = bad; offset = -1; have = 0; return n; }   // gap: drop and realign
+        if (bad != badSeen) { badSeen = bad; offset = bytesPerFrame == 2 ? 0 : -1; have = 0; return n; }   // gap: drop and realign
         System.arraycopy(urb, 0, pending, have, n);
         have += n;
         if (offset < 0) {
@@ -49,7 +52,7 @@ final class AudioTest {
             System.arraycopy(pending, offset, pending, 0, have - offset);
             have -= offset;
         }
-        int whole = have / BYTES_PER_FRAME * BYTES_PER_FRAME;
+        int whole = have / bytesPerFrame * bytesPerFrame;
         for (int i = 0; i + 1 < whole; i += 2) { long v = Frames.s16(pending, i); sumSq += v * v; samples++; }
         if (playing) {
             framesBeforeWrite = sink.bufferedFrames();
@@ -59,7 +62,7 @@ final class AudioTest {
         sink.write(pending, 0, whole);
         writeNs = nanoTime.getAsLong() - writeStart;
         written += whole;
-        if (!playing && written >= RATE * BYTES_PER_FRAME / 2) { sink.play(); playing = true; }   // 0.5 s prefilled, buffer holds 1 s
+        if (!playing && written >= RATE * bytesPerFrame / 2) { sink.play(); playing = true; }   // 0.5 s prefilled, buffer holds 1 s
         System.arraycopy(pending, whole, pending, 0, have - whole);
         have -= whole;
         return n;
