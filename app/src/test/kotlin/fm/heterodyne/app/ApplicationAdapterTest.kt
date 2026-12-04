@@ -19,6 +19,43 @@ class ApplicationAdapterTest : AdapterFixture() {
 
     @Config(qualifiers = "w1600dp-h800dp-land")
     @OptIn(ExperimentalTestApi::class)
+    @Test fun unsetCityKeepsFrequencyControlsAndChoicePreservesTuning() {
+        connect(selectMoscow = false)
+        receive(28)
+        idleMain()
+        val enabled = radio.state.value.enabled
+        assertTrue(enabled.containsAll(listOf(Control.Start, Control.Stop, Control.Step, Control.Seek)))
+        for (control in listOf(Control.ActivateSelection, Control.MoveInSelection, Control.SelectStation)) {
+            assertFalse(control.name, control in enabled)
+        }
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            onNodeWithTag("efir-status").assertTextEquals("Город не выбран")
+            onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки").assertDoesNotExist()
+            onNodeWithContentDescription("Стоянка").performClick()
+            onNodeWithText("Пропустить").assertIsDisplayed()
+            runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+            onNodeWithTag("settings-regions").assertDoesNotExist()
+            assertEquals(ScreenMode.Parking, radio.state.value.mode)
+            onNodeWithText("← Эфир").performClick()
+            onNodeWithContentDescription("Стоянка").performClick()
+            onNodeWithText("Пропустить").assertIsDisplayed()
+            runOnUiThread { module.updateDriving(true) }
+            onNodeWithTag("settings-regions").assertDoesNotExist()
+            runOnUiThread { module.updateDriving(false) }
+            onNodeWithContentDescription("Стоянка").performClick()
+            onAllNodes(hasClickAction() and hasText(" / ", substring = true)).onFirst().performClick()
+            runOnUiThread { drainStorage() }
+            assertNotNull(radio.state.value.stations.activeRegionId)
+            onNodeWithText("← Эфир").performClick()
+            onNodeWithTag("efir-frequency").assertTextEquals("90,3")
+        }
+        drainWorker()
+        assertEquals(0, transport.sendCount)
+    }
+
+    @Config(qualifiers = "w1600dp-h800dp-land")
+    @OptIn(ExperimentalTestApi::class)
     @Test fun contractScreenShowsOnlyObservedTuningAndParkingSendsNoRadioCommand() {
         connect()
         receive(28)

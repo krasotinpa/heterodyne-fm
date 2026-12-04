@@ -247,6 +247,45 @@ class CatalogSessionTest {
         } finally { dir.deleteRecursively(); file.delete() }
     }
 
+    @Test fun namesakeCitiesKeepIndependentCopiesAcrossUpdateAndReturn() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = androidCatalogStore(context)
+        fun open() = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
+            network = Executor { it.run() }, onlineCatalog = { catalogFixtureReader() }, catalogStore = store).also {
+            it.load {}
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        fun idle() = shadowOf(Looper.getMainLooper()).idle()
+        val adygea = "krasnogvardeyskoe-1"
+        val stavropol = "krasnogvardeyskoe-29"
+        val session = open()
+        session.selectRegion(adygea); idle()
+        val entry = session.screen.catalog!!.stations.single().copyEntry()
+        session.addStation(adygea, "Основной", entry); idle()
+        session.editStation(adygea, "Основной", entry, "Моя Адыгея"); idle()
+        session.selectRegion(stavropol); idle()
+        assertTrue(session.activeEntries.isEmpty())
+        val deleted = session.screen.catalog!!.stations.first().copyEntry()
+        session.addStation(stavropol, "Основной", deleted); idle()
+        session.removeStation(stavropol, "Основной", deleted); idle()
+        session.allowCatalogUpdate(true)
+        session.updateCatalog(); idle()
+        for (snapshot in listOf(session, open())) {
+            assertEquals(stavropol, snapshot.screen.state!!.selectedRegion)
+            assertTrue(snapshot.screen.regions.single { it.id == stavropol }.obsolete)
+            assertNull(snapshot.screen.catalog)
+            assertTrue(snapshot.activeEntries.isEmpty())
+        }
+        store.reset()
+        val restored = open()
+        assertEquals(stavropol, restored.screen.state!!.selectedRegion)
+        assertEquals(3, restored.screen.catalog!!.stations.size)
+        assertFalse(restored.screen.regions.single { it.id == stavropol }.obsolete)
+        assertTrue(restored.activeEntries.isEmpty())
+        restored.selectRegion(adygea); idle()
+        assertEquals(listOf(entry.copy(name = "Моя Адыгея")), restored.activeEntries)
+    }
+
     @Test fun onlyObsoleteRegionCanBeDeletedAndFailureKeepsItsSelections() {
         val context = RuntimeEnvironment.getApplication()
         val selections = RegionSelections.defaults().createSelection("Дорога").value!!

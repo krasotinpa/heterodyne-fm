@@ -9,7 +9,7 @@ class InitialSelectionTest {
         "moskva" to listOf(
             "moskva-biznes-fm", "moskva-radio-rekord", "moskva-moskva-fm",
             "moskva-pervoe-sportivnoe-radio", "moskva-detskoe-radio", "moskva-radio-romantika",
-            "moskva-dfm", "moskva-mayak", "moskva-capital-fm", "moskva-militseyskaya-volna"),
+            "moskva-dfm", "moskva-mayak", "moskva-militseyskaya-volna"),
         "yaroslavl" to listOf(
             "yaroslavl-radio-rodnyh-dorog", "yaroslavl-radio-iskatel", "yaroslavl-radio-vera",
             "yaroslavl-radio-rossii", "yaroslavl-love-radio", "yaroslavl-radio-7",
@@ -20,7 +20,7 @@ class InitialSelectionTest {
         Catalog.parse(File("src/test/resources/catalog-fixtures/legacy-builtin/$id.json").readText())
     }
 
-    @Test fun missingSeedsExactlyTheChosenStationsInFrequencyOrder() {
+    @Test fun legacyCatalogSeedsOnlyAvailableOwnerIdsInFrequencyOrder() {
         val state = initialSelections(StationsLoad(StationsState.defaults(), LoadStatus.MISSING), catalogs)
         assertEquals(expected.keys, state.regions.keys)
         for ((id, ids) in expected) {

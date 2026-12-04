@@ -129,7 +129,7 @@ class ApplicationAdapter internal constructor(
         val tune = module.transition
         val confirmed = module.currentStation?.let { stations.station(it.frequencyKhz) }
         val saved = screen.state?.lastStation?.takeUnless { band == Band.AM }?.let { stations.station(it.frequencyKhz) }
-        val reason = disabledReason(module.moduleState, tune.state, band, module.activeEntries.isEmpty())
+        val reason = disabledReason(module.moduleState, tune.state, band, stations.activeRegionId != null && module.activeEntries.isEmpty())
         return RadioUiState(if (parked) ScreenMode.Parking else ScreenMode.Efir, moving,
             ReceiverView(module.selectedReceiver?.let { ReceiverId(it.value) }, profiles, enumValueOf(module.moduleState.name),
                 if (module.capabilities.seek) setOf(Feature.Seek) else emptySet()),
@@ -164,10 +164,11 @@ class ApplicationAdapter internal constructor(
         return when (control) {
             Control.EnterParking -> RejectReason.WrongMode.takeIf { moving || parked }
             Control.ExitParking -> RejectReason.WrongMode.takeUnless { parked }
-            Control.ActivateSelection -> RejectReason.StaleContext.takeUnless { stations.loaded }
+            Control.ActivateSelection -> RejectReason.StaleContext.takeIf { stations.activeRegionId == null }
             Control.SelectRegion, Control.DeleteObsoleteRegion, Control.Edit, Control.UpdateCatalog,
             Control.ChangeSetting, Control.SetDeveloper, Control.ExportJournal, Control.RefreshDiagnostics, Control.RunDiagnostic -> when {
                 !parked || moving -> RejectReason.WrongMode
+                control == Control.Edit && stations.activeRegionId == null -> RejectReason.StaleContext
                 control in listOf(Control.RefreshDiagnostics, Control.RunDiagnostic) && !developer -> RejectReason.WrongMode
                 control == Control.RunDiagnostic && !isModule -> RejectReason.Unsupported
                 control == Control.RunDiagnostic && !connected -> RejectReason.NotConnected
@@ -189,6 +190,7 @@ class ApplicationAdapter internal constructor(
                 control == Control.Seek && module.transition.state == TransitionState.Seeking -> RejectReason.Busy
                 control == Control.Step && pause?.kind == fm.heterodyne.app.receiver.PauseKind.Step -> RejectReason.RateLimited
                 control == Control.Seek && pause?.kind == fm.heterodyne.app.receiver.PauseKind.Seek -> RejectReason.RateLimited
+                control == Control.SelectStation && stations.catalog.isEmpty() && module.activeEntries.isEmpty() -> RejectReason.StaleContext
                 control == Control.MoveInSelection && module.activeEntries.isEmpty() -> RejectReason.IncompatibleState
                 control in listOf(Control.Step, Control.Seek) && band != Band.FM -> RejectReason.IncompatibleState
                 else -> null

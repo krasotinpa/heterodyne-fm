@@ -101,7 +101,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
                         TuningPhase.Waiting -> "ожидание"
                         TuningPhase.Seeking -> "идёт поиск…"
                         TuningPhase.SeekIncomplete -> "Поиск не завершён"
-                        else -> screen.regions.firstOrNull { it.id == region }?.name ?: "—"
+                        else -> screen.regions.firstOrNull { it.id == region }?.name
+                            ?: if (screen.loaded && region == null) "Город не выбран" else "—"
                     }
                     BasicText(status, Modifier.testTag("efir-status"),
                         style = designTextStyle(if (reason != null) "plate" else "body", when {
@@ -166,7 +167,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
                         if (entries.isEmpty()) Column(Modifier.weight(1f).fillMaxHeight()
                             .border(tokenDp("line.edge"), LocalAppearanceColors.current["edge"], RoundedCornerShape(tokenDp("radius.m")))
                             .padding(horizontal = tokenDp("space.section")), verticalArrangement = Arrangement.Center) {
-                            BasicText("Подборка пуста — добавьте станции в режиме стоянки", style = designTextStyle("plate", Muted))
+                            if (region != null) BasicText("Подборка пуста — добавьте станции в режиме стоянки", style = designTextStyle("plate", Muted))
                         } else StationRibbon(entries, transition, canSelect && selection != null, { station ->
                             if (region != null && selection != null) send(RadioAction.SelectStation(region, StationRef.Selection(selection, station.frequencyKhz)))
                         }, Modifier.weight(1f), plateHeight,

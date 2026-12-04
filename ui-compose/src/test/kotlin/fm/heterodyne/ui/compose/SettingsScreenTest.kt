@@ -5,12 +5,14 @@ import fm.heterodyne.ui.contract.*
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -28,6 +30,56 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = Application::class, qualifiers = "w1200dp-h580dp-land")
 class SettingsScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun firstCityChoiceWaitsForLoadAndReturnsOnEachParkingEntryUntilSelected() {
+        val region = RegionView("test", "Город", false, "Область")
+        val stations = mutableStateOf(stationsView().copy(loaded = false, activeRegionId = null, regions = listOf(region)))
+        val mode = mutableStateOf(ScreenMode.Parking)
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent {
+            RadioSnapshot(parking(stations.value).copy(mode = mode.value), { action ->
+                sent.add(action)
+                if (action is RadioAction.SelectRegion) stations.value = stations.value.copy(activeRegionId = action.id)
+            })
+        }
+        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+        compose.runOnIdle { stations.value = stations.value.copy(loaded = true) }
+        compose.onNodeWithText("Пропустить").performClick()
+        compose.onNodeWithTag("settings-regions").assertDoesNotExist()
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Выбрать город ›").performScrollTo().performClick()
+        compose.onNodeWithText("Область / Город").assertIsDisplayed()
+        compose.runOnIdle { mode.value = ScreenMode.Efir }
+        compose.onNodeWithTag("settings-regions").assertDoesNotExist()
+        compose.runOnIdle { mode.value = ScreenMode.Parking }
+        compose.onNodeWithText("Пропустить").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+        compose.onNodeWithText("Область / Город").performClick()
+        compose.runOnIdle { mode.value = ScreenMode.Efir }
+        compose.runOnIdle { mode.value = ScreenMode.Parking }
+        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+        assertEquals(listOf(RadioAction.SelectRegion(region.id)), sent)
+    }
+
+    @Test fun restoredActivityChecksTheCityAgainOnItsNextParkingEntry() {
+        val restoration = StateRestorationTester(compose)
+        val mode = mutableStateOf(ScreenMode.Parking)
+        val stations = mutableStateOf(stationsView().copy(activeRegionId = null))
+        restoration.setContent {
+            // The host leaves Parking on stop and starts the restored Activity in Efir.
+            DisposableEffect(Unit) { onDispose { mode.value = ScreenMode.Efir } }
+            RadioSnapshot(parking(stations.value).copy(mode = mode.value), {})
+        }
+        compose.onNodeWithText("Пропустить").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("efir-topbar").assertIsDisplayed()
+        compose.runOnIdle { mode.value = ScreenMode.Parking }
+        compose.onNodeWithText("Пропустить").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { stations.value = stationsView(); mode.value = ScreenMode.Parking }
+        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+    }
 
     @Test fun groupsFollowOrderAndHiddenGroupsLeaveNoSpace() {
         val kinds = mutableStateOf(listOf(moduleOption, testOption))

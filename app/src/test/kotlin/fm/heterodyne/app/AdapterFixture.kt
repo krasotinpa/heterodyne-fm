@@ -80,11 +80,11 @@ open class AdapterFixture(
     fun drainWorker() {
         while (worker.tasks.isNotEmpty()) worker.tasks.removeFirst().run()
     }
-    fun connect() {
+    fun connect(selectMoscow: Boolean = true) {
         adapter.foreground(true)
         session.load {}
         drainStorage()
-        if (session.screen.state?.selectedRegion == null) {
+        if (selectMoscow && session.screen.state?.selectedRegion == null) {
             send(RadioAction.EnterParking)
             send(RadioAction.SelectRegion("moskva"))
             drainStorage()
