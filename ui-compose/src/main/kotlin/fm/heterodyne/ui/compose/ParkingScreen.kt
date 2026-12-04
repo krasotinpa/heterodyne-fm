@@ -111,44 +111,10 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                 }
                 "Настройки", "Выбор города" -> {
                     var regionsOpen by remember(offerCity) { mutableStateOf(false) }
-                    var deletingRegion by remember(offerCity) { mutableStateOf<RegionView?>(null) }
                     val gap = tokenDp("size.settings.gap")
                     if (offerCity || regionsOpen) {
-                        fun closeList() {
-                            deletingRegion = null
+                        RegionPicker(screen, state.enabled, offerCity, send) {
                             if (offerCity) navigate("Меню стоянки") else regionsOpen = false
-                        }
-                        BackHandler { if (deletingRegion != null) deletingRegion = null else closeList() }
-                        if (offerCity) Label("Выберите город", 24)
-                        Control(if (offerCity) "Пропустить" else "← Настройки", true, ::closeList, Modifier.fillMaxWidth(), settings = true)
-                        val regions = screen.regions
-                        val selectedIndex = regions.indexOfFirst { it.id == regionId }.coerceAtLeast(0)
-                        val listState = remember { androidx.compose.foundation.lazy.LazyListState(selectedIndex) }
-                        LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("settings-regions"), state = listState) {
-                            items(regions, key = { it.id }) { option ->
-                                val selected = option.id == regionId
-                                val obsolete = option.obsolete
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                    Control(option.displayName + (if (obsolete) " · устарел" else "") + if (selected) " ✓" else "", Control.SelectRegion in state.enabled, {
-                                        send(RadioAction.SelectRegion(option.id))
-                                        closeList()
-                                    }, Modifier.weight(1f).height(tokenDp("size.settings.regionRow")),
-                                        selected = selected, settings = true)
-                                    if (obsolete) Control("Удалить", Control.DeleteObsoleteRegion in state.enabled, { deletingRegion = option },
-                                        Modifier.width(tokenDp("size.settings.regionRow") * 2),
-                                        description = "Удалить Регион ${option.name}", settings = true)
-                                }
-                            }
-                        }
-                        deletingRegion?.let { target ->
-                            Label("Удалить Регион «${target.name}» и все его Подборки?", 18)
-                            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                Control("Отмена", true, { deletingRegion = null }, Modifier.weight(1f), settings = true)
-                                Control("Удалить Регион и Подборки", Control.DeleteObsoleteRegion in state.enabled, {
-                                    send(RadioAction.DeleteObsoleteRegion(target.id))
-                                    deletingRegion = null
-                                }, Modifier.weight(1f), settings = true)
-                            }
                         }
                     } else {
                         // Keep scroll state only for this visit; rememberScrollState uses rememberSaveable.
@@ -215,7 +181,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             }
                             SettingsGroup("Регион")
                             Control("Регион: ${screen.regions.firstOrNull { it.id == regionId }?.displayName ?: "Выбрать город"} ›", true, { regionsOpen = true },
-                                Modifier.fillMaxWidth(), settings = true)
+                                Modifier.fillMaxWidth().testTag("region-button"), settings = true, settingsCard = true)
                         }
                     }
                 }
@@ -469,5 +435,3 @@ private fun EditIssue?.frequencyMessage() = when (this) {
     EditIssue.DuplicateFrequency -> "Частота уже есть в Подборке"
     else -> null
 }
-
-private val RegionView.displayName get() = areaName?.let { "$it / $name" } ?: name

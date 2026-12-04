@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import java.util.concurrent.atomic.AtomicLong
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -46,12 +47,7 @@ class Run4UiTest {
     private val moscow = "Москва / Москва"
     private val yaroslavl = "Ярославская область / Ярославль"
 
-    private fun regionButton(): SemanticsNodeInteraction {
-        val selected = app.radio.state.value.stations
-        val city = selected.regions.firstOrNull { it.id == selected.activeRegionId }
-        val label = city?.let { "${it.areaName} / ${it.name}" } ?: "Выбрать город"
-        return setting("Регион: $label ›")
-    }
+    private fun regionButton() = compose.onNodeWithTag("region-button").performScrollTo()
 
     private fun openCities() { regionButton().performClick() }
 
@@ -70,8 +66,8 @@ class Run4UiTest {
         matches(this) || children.any { it.containsNode(matches) }
 
     /** Time the actual action and draw passes; instrumentation lookup, scroll, idle and assertions are outside. */
-    private fun drawTimes(button: SemanticsNodeInteraction, visibleResponse: (SemanticsNode) -> Boolean,
-        dataShown: (SemanticsNode) -> Boolean = visibleResponse): Pair<Long, Long> {
+    private fun drawTimes(control: SemanticsNodeInteraction, visibleResponse: (SemanticsNode) -> Boolean,
+        text: String? = null, dataShown: (SemanticsNode) -> Boolean = visibleResponse): Pair<Long, Long> {
         val root = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()
         val observer = compose.activity.window.decorView.viewTreeObserver
         val response = AtomicLong()
@@ -85,10 +81,16 @@ class Run4UiTest {
             }
         }
         try {
-            button.performSemanticsAction(SemanticsActions.OnClick) { action ->
+            fun startTiming() {
                 observer.addOnDrawListener(draw)
                 start = SystemClock.elapsedRealtimeNanos()
+            }
+            if (text == null) control.performSemanticsAction(SemanticsActions.OnClick) { action ->
+                startTiming()
                 action()
+            } else control.performSemanticsAction(SemanticsActions.SetText) { action ->
+                startTiming()
+                action(AnnotatedString(text))
             }
             compose.waitUntil(10000) { data.get() > 0 }
         } finally {
@@ -126,6 +128,50 @@ class Run4UiTest {
             assertTrue(screen.catalogSource!!.url.contains("vcfm.ru"))
             note("FULL_CITY_RESPONSE_DRAW_MS=$response FULL_CITY_DATA_DRAW_MS=$data ID=$id STATIONS=$count")
         }
+    }
+
+    @Test fun filterCitiesWithoutChangingTheConfirmedFrequency() {
+        parked()
+        click("Настройки")
+        waitFor { app.radio.state.value.tuning.confirmed != null }
+        val frequency = app.radio.state.value.tuning.confirmed!!.frequencyKhz
+        val field = compose.onNodeWithTag("city-query")
+        val samples = listOf(
+            Triple("ПУГАЧЁВ", "Саратовская область / Пугачев · 1 станция", "pugachev-65"),
+            Triple("пугачев", "Саратовская область / Пугачёв · 6 станций", "pugachyov-65"),
+            Triple("светлый", "Архангельская область / Светлый", "svetlyy-32"),
+            Triple("све орен", "Оренбургская область / Светлый", "svetlyy-58"),
+            Triple("светлый", "Республика Саха (Якутия) / Светлый", "svetlyy-14"),
+            Triple("Югра светлый", "Ханты-Мансийский автономный округ — Югра / Светлый", "svetlyy-81"),
+        )
+        for ((query, label, id) in samples) {
+            openCities()
+            field.assertIsNotFocused()
+            if (id == "pugachev-65") {
+                val (filtered, _) = drawTimes(field, { root -> root.containsNode { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
+                } }, text = query)
+                note("FILTER_CITY_DRAW_MS=$filtered")
+            } else field.performTextReplacement(query)
+            click(label)
+            waitFor { app.radio.state.value.stations.activeRegionId == id }
+            regionButton().assertTextEquals("Регион: $label ›")
+            val screen = app.radio.state.value.stations
+            assertEquals(when (id) { "pugachyov-65" -> 6; "svetlyy-81" -> 2; else -> 1 }, screen.catalog.size)
+            assertTrue(screen.catalog.all { it.id.startsWith("$id-") })
+            assertEquals(frequency, app.radio.state.value.tuning.confirmed!!.frequencyKhz)
+        }
+        openCities()
+        field.performTextReplacement("гггщщщ")
+        compose.onNodeWithText("Ничего не найдено").assertIsDisplayed()
+        click("Очистить")
+        compose.onNodeWithText(samples.last().second + " ✓").assertIsDisplayed()
+        field.performTextReplacement("саратовская")
+        instrumentation.runOnMainSync { app.module.updateDriving(true) }
+        compose.onNodeWithTag("settings-regions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Стоянка").assertIsNotEnabled()
+        assertEquals("svetlyy-81", app.radio.state.value.stations.activeRegionId)
+        assertEquals(frequency, app.radio.state.value.tuning.confirmed!!.frequencyKhz)
     }
 
     private fun verifyEntry() {

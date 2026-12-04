@@ -199,6 +199,19 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Удалить Регион retired").assertDoesNotExist()
     }
 
+    @Test fun confirmingNamesakeDeletionIdentifiesTheTerritoryAndDeletesOnlyThatId() {
+        val regions = listOf(RegionView("one", "Светлый", true, "Первая область"),
+            RegionView("two", "Светлый", true, "Вторая область"))
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent { ParkingScreen(parking(stationsView().copy(regions = regions, activeRegionId = "one")), send = sent::add) }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Первая область / Светлый ›").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Удалить Регион Вторая область / Светлый").performClick()
+        compose.onNodeWithText("Удалить Регион «Вторая область / Светлый» и все его Подборки?").assertIsDisplayed()
+        compose.onNodeWithText("Удалить Регион и Подборки").performClick()
+        assertEquals(listOf(RadioAction.DeleteObsoleteRegion("two")), sent)
+    }
+
     @Test fun obsoleteRegionRemainsInListAndCanBeSelected() {
         val selected = mutableListOf<String>()
         val state = stationsView().copy(regions = listOf(RegionView("moskva", "Москва", false), RegionView("retired", "retired", true)))
@@ -210,6 +223,27 @@ class SettingsScreenTest {
         compose.onNodeWithText("retired · устарел").assertIsDisplayed().performClick()
         assertEquals(listOf("retired"), selected)
         compose.onNodeWithText("← Настройки").assertDoesNotExist()
+    }
+
+    @Test fun filterAndClearKeepTheCurrentCityUntilAnotherRowIsSelected() {
+        val cities = (0..45).map { RegionView("r$it", "Город $it", false, "Область") } +
+            RegionView("south", "Светлый", false, "Оренбургская область")
+        val sent = mutableListOf<RadioAction>()
+        val screen = mutableStateOf(stationsView().copy(regions = cities, activeRegionId = "r40"))
+        compose.setContent { ParkingScreen(parking(screen.value), send = sent::add) }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Область / Город 40 ›").performScrollTo().performClick()
+        compose.onNodeWithText("Область / Город 40 ✓").assertIsDisplayed()
+        val field = compose.onNodeWithTag("city-query")
+        field.assertIsNotFocused().performTextInput("гггщщщ")
+        compose.onNodeWithText("Ничего не найдено").assertIsDisplayed()
+        compose.runOnIdle { screen.value = screen.value.copy(regions = cities.toList(), catalogUpdate = CatalogUpdate.Updated("new")) }
+        compose.onNodeWithText("Очистить").performClick()
+        compose.onNodeWithText("Область / Город 40 ✓").assertIsDisplayed()
+        field.performTextInput("све орен")
+        assertTrue(sent.isEmpty())
+        compose.onNodeWithText("Оренбургская область / Светлый").performClick()
+        assertEquals(listOf(RadioAction.SelectRegion("south")), sent)
     }
 
     @Test fun regionsPreservePublishedRussianOrder() {

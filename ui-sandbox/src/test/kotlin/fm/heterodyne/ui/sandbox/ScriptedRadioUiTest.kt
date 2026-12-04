@@ -6,6 +6,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScriptedRadioUiTest {
+    @Test fun citiesScenarioSwitchesTheDirectoryByIdWithoutRetuning() = runBlocking {
+        val radio = ScriptedRadioUi(Scenario.Cities)
+        val before = radio.state.value
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.SelectRegion("svetlyy-north")))
+        val after = radio.state.value
+        assertEquals("svetlyy-north", after.stations.activeRegionId)
+        assertNotEquals(before.stations.catalog, after.stations.catalog)
+        assertEquals(before.tuning, after.tuning)
+        radio.moving(true)
+        assertTrue(radio.dispatch(RadioAction.SelectRegion("svetlyy-south")) is Admission.Rejected)
+    }
+
+    @Test fun deletingTheActiveRetiredCityLeavesOnlyFrequencyControlsInEfir() = runBlocking {
+        val radio = ScriptedRadioUi(Scenario.Cities)
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.SelectRegion("retired")))
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.DeleteObsoleteRegion("retired")))
+        radio.dispatch(RadioAction.ExitParking)
+        val state = radio.state.value
+        assertNull(state.stations.activeRegionId)
+        assertFalse(Control.ActivateSelection in state.enabled)
+        assertFalse(Control.SelectStation in state.enabled)
+        assertTrue(Control.TuneFrequency in state.enabled)
+    }
+
     @Test fun workingReceiverStartsAndStopsWithoutChangingTheConfirmedStation() = runBlocking {
         val radio: RadioUi = ScriptedRadioUi(Scenario.Working)
         val station = StationView(90300, "Маяк стенда")

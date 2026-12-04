@@ -61,7 +61,12 @@ data class StationsView(
     val editIssue: EditIssue?,
     val catalogUpdate: CatalogUpdate
 )
-data class RegionView(val id: String, val name: String, val obsolete: Boolean, val areaName: String? = null)
+data class RegionView(val id: String, val name: String, val obsolete: Boolean, val areaName: String? = null,
+                      val stationCount: Int? = null) {
+    // The catalog publisher prepares these once on its storage queue.
+    internal val cityWords = regionWords(name)
+    internal val searchableWords = cityWords + regionWords(areaName.orEmpty())
+}
 data class SelectionView(val name: String, val entries: List<StationView>)
 data class CatalogStationView(val id: String, val frequencyKhz: Int, val name: String)
 data class CatalogSourceView(val name: String, val url: String)

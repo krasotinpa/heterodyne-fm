@@ -46,8 +46,13 @@ internal fun sortedRegions(directory: CatalogSet, state: StationsState): List<Re
     val order = java.text.RuleBasedCollator(russian.rules + "& е , Е < ё , Ё").apply {
         strength = java.text.Collator.SECONDARY
     }
-    return cities.map { order.getCollationKey(it.name) to it }.sortedBy { it.first }.map { (_, city) ->
-        RegionView(city.id, city.name, city.id !in directory.regions, city.areaName)
+    val keys = mutableMapOf<String, java.text.CollationKey>()
+    fun key(text: String) = keys.getOrPut(text) { order.getCollationKey(text) }
+    fun namesake(city: Region) = city.areaName to normalizedRegionName(city.name)
+    val counts = cities.groupingBy(::namesake).eachCount()
+    return cities.sortedWith(compareBy({ key(it.areaName.orEmpty()) }, { key(it.name) }, { it.id })).map { city ->
+        val stationCount = if (counts.getValue(namesake(city)) > 1) directory.catalog(city.id)?.stations?.size else null
+        RegionView(city.id, city.name, city.id !in directory.regions, city.areaName, stationCount)
     }.readOnly()
 }
 

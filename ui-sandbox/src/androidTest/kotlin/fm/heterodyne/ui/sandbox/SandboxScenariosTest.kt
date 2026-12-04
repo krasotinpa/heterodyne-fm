@@ -125,6 +125,29 @@ class SandboxScenariosTest {
         ui.onNodeWithContentDescription("Стоянка").assertIsEnabled()
     }
 
+    @Test fun searchDistinguishesLongNamesakesAndMotionClosesThePicker() {
+        scenario("Выбор города")
+        text("Настройки").performClick()
+        text("Регион: Оренбургская область / Светлый ›").performScrollTo().performClick()
+        text("Оренбургская область / Светлый ✓").assertIsDisplayed()
+        val field = ui.onNodeWithTag("city-query")
+        field.performTextReplacement("гггщщщ")
+        text("Ничего не найдено").assertIsDisplayed()
+        text("Очистить").performClick()
+        text("Оренбургская область / Светлый ✓").assertIsDisplayed()
+        field.performTextReplacement("югра свет")
+        text("Ханты-Мансийский автономный округ — Югра / Светлый").assertIsDisplayed().performClick()
+        text("Регион: Ханты-Мансийский автономный округ — Югра / Светлый ›").performScrollTo().performClick()
+        field.performTextReplacement("старый")
+        text("Саратовская область / Старый город · устарел").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Удалить Регион Саратовская область / Старый город").performClick()
+        text("Отмена").performClick()
+        next()
+        ui.onNodeWithTag("settings-regions").assertDoesNotExist()
+        ui.onNodeWithTag("efir-status").assertTextEquals("Светлый")
+        frequency("90,3")
+    }
+
     @Test fun bothThemesRenderTheSameConfirmedStation() {
         scenario("Светлая и тёмная Темы")
         text("Светлая").assertExists()
