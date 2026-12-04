@@ -16,21 +16,30 @@ import org.junit.runner.RunWith
 class FmMonoTrackTest {
     @Test fun receiverThreadFeedsRealMonoAudioTrackAndReleasesItOnBothStops() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val input = object : FmIqInput {
+        // Android's asset merger expands .gz files and removes the suffix.
+        val subcarrier = instrumentation.context.assets.open("yksi-rds-s8").use { it.readBytes() }
+        val input = object : TunedFmIqInput {
+            override val tuningEpoch = 1L
             var reader: Thread? = null
-            override fun startIq(sampleRate: Int, samples: (ByteArray, Int) -> Unit, failed: () -> Unit) {
+            override fun startTunedIq(sampleRate: Int, samples: (Long, ByteArray, Int) -> Unit, failed: () -> Unit) {
                 check(sampleRate == 240_000 && reader == null)
-                val block = ByteArray(4800) // 10 ms, 1 kHz tone with a 30 kHz peak deviation.
+                val blocks = Array(subcarrier.size / 2400) { ByteArray(4800) }
                 var phase = 0.0
-                for (n in 0 until block.size / 2) {
-                    phase += 2 * PI * 30_000 / sampleRate * sin(2 * PI * 1000 * n / sampleRate)
-                    block[2 * n] = (127.5 + 100 * cos(phase)).roundToInt().toByte()
-                    block[2 * n + 1] = (127.5 + 100 * sin(phase)).roundToInt().toByte()
+                for (n in subcarrier.indices) {
+                    val audio = 30_000 * sin(2 * PI * 1000 * n / sampleRate)
+                    phase += 2 * PI / sampleRate * (audio + 4000 * subcarrier[n] / 120.0)
+                    val block = blocks[n / 2400]
+                    val offset = 2 * (n % 2400)
+                    block[offset] = (127.5 + 100 * cos(phase)).roundToInt().toByte()
+                    block[offset + 1] = (127.5 + 100 * sin(phase)).roundToInt().toByte()
                 }
                 reader = Thread({
+                    var index = 0
                     try {
                         while (!Thread.currentThread().isInterrupted) {
-                            samples(block, block.size)
+                            val block = blocks[index]
+                            samples(tuningEpoch, block, block.size)
+                            index = (index + 1) % blocks.size
                             Thread.sleep(10)
                         }
                     } catch (_: InterruptedException) { /* requested stop */ }
@@ -44,7 +53,8 @@ class FmMonoTrackTest {
             }
         }
         val log = DiagnosticLog(File(instrumentation.targetContext.cacheDir, "mono-track-smoke"))
-        val playback = AudioPlayback({ true }, FmPcmSource(input), AudioTrackSink(), null, log,
+        val source = FmPcmSource(input)
+        val playback = AudioPlayback({ true }, source, AudioTrackSink(), null, log,
             threadFactory = { Thread(it, "Fixture audio") })
         repeat(2) {
             assertTrue(playback.play())
@@ -57,8 +67,12 @@ class FmMonoTrackTest {
                 }
                 assertEquals(AudioState.Playing, playback.snapshot.state)
                 assertTrue(playback.snapshot.bytes >= 96_000)
+                val rds = requireNotNull(source.rds)
+                assertEquals(0x6201, rds.pi)
+                assertEquals("YLE YKSI", rds.ps)
+                assertTrue(rds.accepted >= 7)
                 instrumentation.sendStatus(0, Bundle().apply {
-                    putString("stream", "FM_MONO input=240000 output=48000 channels=1 bytes=${playback.snapshot.bytes}\n")
+                    putString("stream", "FM_MONO input=240000 output=48000 channels=1 bytes=${playback.snapshot.bytes} RDS=${rds.accepted}/${rds.possible} PI=6201 PS=${rds.ps}\n")
                 })
             } finally { assertTrue(playback.stop()) }
             assertNull(input.reader)

@@ -29,13 +29,13 @@ internal fun DiagnosticsScreen(state: RadioUiState, send: (RadioAction) -> Unit)
     val name = receiver.availableProfiles.firstOrNull { it.id == receiver.selected }?.displayName ?: receiver.selected?.value
     DiagnosticsContent(view.buildVersion, name, receiver.connection == Connection.Observing, view.developerEnabled,
         view.export == ExportState.InProgress, message, Control.SetDeveloper in state.enabled, Control.ExportJournal in state.enabled,
-        { send(RadioAction.SetDeveloper(it)) }, { send(RadioAction.ExportJournal) })
+        { send(RadioAction.SetDeveloper(it)) }, { send(RadioAction.ExportJournal) }, view.rdsGroups)
 }
 
 @Composable
 internal fun DiagnosticsContent(version: String, receiverName: String?, connected: Boolean, developerEnabled: Boolean,
                                 exportBusy: Boolean, message: String?, canSetDeveloper: Boolean, canExport: Boolean,
-                                setDeveloper: (Boolean) -> Unit, export: () -> Unit) {
+                                setDeveloper: (Boolean) -> Unit, export: () -> Unit, rdsGroups: RdsGroupRate? = null) {
     val colors = LocalAppearanceColors.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
@@ -49,6 +49,16 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecte
                 Label(receiverName ?: "Приёмник не выбран", 16)
                 Label("Связь с приёмником", 16)
                 Label(if (connected) "Приёмник подключён" else "Приёмник не подключён", 22)
+            }
+        }
+        rdsGroups?.let { rate ->
+            ParkingCard(Modifier.fillMaxWidth()) {
+                Label("Группы RDS за последние 60 с", 16)
+                val result = if (rate.possible == 0) "Нет отсчётов IQ" else {
+                    val percent = (rate.accepted * 100 + rate.possible / 2) / rate.possible
+                    "${rate.accepted} из ${rate.possible} возможных · $percent %"
+                }
+                Label(result, 22)
             }
         }
         ParkingCard(Modifier.fillMaxWidth()) {

@@ -84,6 +84,7 @@ class StationsModule(
     }
     internal fun cancelAutostart() { opening++; noFocus = false; usb.cancelAutostart() }
     val audioCounters get() = usb.audioCounters
+    val rdsGroups get() = observation.rdsGroups
 
     internal val usb: AndroidUsbAdapter = AndroidUsbAdapter(context, profiles = profiles,
         additionalReceivers = additionalReceivers, fixture = fixture, worker = worker,

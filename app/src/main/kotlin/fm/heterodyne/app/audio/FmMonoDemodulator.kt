@@ -1,5 +1,6 @@
 package fm.heterodyne.app.audio
 
+import fm.heterodyne.app.rds.RdsDecoder
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -8,7 +9,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Center-tuned unsigned 8-bit I,Q at 240 ksample/s to signed mono PCM at 48 kHz. One instance per stream. */
-internal class FmMonoDemodulator {
+internal class FmMonoDemodulator(private val rds: RdsDecoder? = null) {
     private var pendingI = -1
     private var previousI = 0.0
     private var previousQ = 0.0
@@ -33,6 +34,7 @@ internal class FmMonoDemodulator {
                 else atan2(q * previousI - i * previousQ, i * previousI + q * previousQ)
             previousI = i
             previousQ = q
+            rds?.sample(delta)
             deemphasized += emphasis * (delta - deemphasized)
             delay[cursor] = deemphasized
             delay[cursor + taps.size] = deemphasized
@@ -44,6 +46,7 @@ internal class FmMonoDemodulator {
                 pcm[written++] = (value * scale).roundToInt().coerceIn(-32768, 32767).toShort()
             }
         }
+        rds?.publishBlock()
         return written
     }
 
