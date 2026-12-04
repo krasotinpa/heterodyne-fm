@@ -73,7 +73,7 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
 
     private fun tune(khz: Int) {
         operationStarted = clock.markNow()
-        publish(current.copy(tuning = current.tuning.copy(targetKhz = khz, phase = TuningPhase.Idle, pause = null),
+        publish(current.copy(tuning = current.tuning.copy(targetKhz = khz, phase = TuningPhase.Idle, pause = null, rds = null),
             playback = PlaybackView(PlaybackStatus.Playing, scenarioFocus)))
     }
 
@@ -119,6 +119,8 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
 
     fun moving(value: Boolean) = publish(current.copy(moving = value, mode = ScreenMode.Efir,
         diagnostics = current.diagnostics.copy(detail = null)))
+
+    fun expireRds() = publish(current.copy(tuning = current.tuning.copy(rds = null)))
 
     fun theme(choice: ThemeChoice) = publish(current.copy(settings = current.settings.copy(theme = choice,
         resolvedTheme = if (choice == ThemeChoice.Light) ResolvedTheme.Light else ResolvedTheme.Dark)))
@@ -169,7 +171,7 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
                 operationStarted = clock.markNow()
                 seekLimitMillis = requireNotNull(current.settings.seekLimitSeconds) * 1000L
                 val pause = CommandPauseView(PauseKind.Seek, action.direction, 5000, operationStarted + 5000.milliseconds)
-                publish(current.copy(tuning = current.tuning.copy(phase = TuningPhase.Seeking, pause = pause)))
+                publish(current.copy(tuning = current.tuning.copy(phase = TuningPhase.Seeking, pause = pause, rds = null)))
             }
             is RadioAction.TuneFrequency -> {
                 if (action.frequencyKhz !in 87500..108000 || action.frequencyKhz % 100 != 0)
@@ -233,6 +235,10 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
             is SettingChange.Theme -> theme(change.value)
             else -> {
                 val next = when (change) {
+                    is SettingChange.Ps -> {
+                        if (Feature.Rds !in current.receiver.features) return Admission.Rejected(RejectReason.Unsupported)
+                        settings.copy(psDisplay = change.value)
+                    }
                     is SettingChange.PaletteChoice -> settings.copy(palette = change.value)
                     is SettingChange.ParkLabel -> settings.copy(parkShowLabel = change.show)
                     is SettingChange.ParkIcon -> settings.copy(parkLargeIcon = change.large)

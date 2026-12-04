@@ -88,9 +88,22 @@ class RdsDecoderTest {
         source.close()
     }
 
+    @Test fun completeFieldsExpireAtThirtySecondsEvenWhenIqStops() {
+        var millis = 100_123L
+        val decoder = RdsDecoder { millis }
+        val fm = FmMonoDemodulator(decoder)
+        val iq = recordedYksiIq()
+        fm.process(iq, iq.size, ShortArray(iq.size / 10))
+        millis += 29_999
+        assertEquals("YLE YKSI", decoder.readout().display?.ps)
+        millis++
+        assertNull(decoder.readout().display)
+        assertEquals(7, decoder.readout().accepted)
+    }
+
     @Test fun diagnosticWindowExpiresGroupsAndInputEvenWhenNewBlocksStop() {
         var seconds = 100L
-        val decoder = RdsDecoder { seconds }
+        val decoder = RdsDecoder { seconds * 1000 }
         val fm = FmMonoDemodulator(decoder)
         val iq = recordedYksiIq()
         fm.process(iq, iq.size, ShortArray(iq.size / 10))
@@ -101,15 +114,18 @@ class RdsDecoderTest {
         assertEquals(0, decoder.readout().accepted)
         assertEquals(0, decoder.readout().possible)
     }
-    @Test fun noiseCannotSupplyAProgrammeOrKeepPartsFromALostSynchronization() {
+    @Test fun noiseCannotRefreshTheLastCompleteNameOrSupplyNewText() {
         val decoder = RdsDecoder()
         val iq = recordedYksiIq()
         FmMonoDemodulator(decoder).process(iq, iq.size, ShortArray(iq.size / 10))
         assertEquals("YLE YKSI", decoder.readout().ps)
+        val lastGood = decoder.readout().display
         val random = java.util.Random(161)
         repeat(240000) { decoder.sample(random.nextDouble() - 0.5) }
         decoder.publishBlock()
         val after = decoder.readout()
+        // Even a checked PI in a damaged group can revoke the old programme; noise cannot renew it.
+        after.display?.let { assertEquals(lastGood, it) }
         assertNull(after.ps)
         assertNull(after.pi)
         assertNull(after.rt)

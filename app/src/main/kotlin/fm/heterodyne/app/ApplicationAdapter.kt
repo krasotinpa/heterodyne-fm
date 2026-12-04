@@ -132,8 +132,11 @@ class ApplicationAdapter internal constructor(
         val reason = disabledReason(module.moduleState, tune.state, band, stations.activeRegionId != null && module.activeEntries.isEmpty())
         return RadioUiState(if (parked) ScreenMode.Parking else ScreenMode.Efir, moving,
             ReceiverView(module.selectedReceiver?.let { ReceiverId(it.value) }, profiles, enumValueOf(module.moduleState.name),
-                if (module.capabilities.seek) setOf(Feature.Seek) else emptySet()),
-            TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds),
+                buildSet {
+                    if (module.capabilities.seek) add(Feature.Seek)
+                    if (module.capabilities.rds) add(Feature.Rds)
+                }),
+            TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds),
             PlaybackView(enumValueOf(module.audioState.name), if (module.noFocus) FocusEffect.AutostartDenied else module.focusEffect),
             stations, settings.snapshot(isModule),
             DiagnosticsView(BuildConfig.VERSION_NAME, developer, if (parked) diagnostics.export else ExportState.Idle,
@@ -305,6 +308,7 @@ class ApplicationAdapter internal constructor(
         is RadioAction.ChangeSetting -> when (val change = action.change) {
             is SettingChange.Receiver -> RejectReason.Unsupported.takeIf { profiles.none { it.id == change.id } }
             is SettingChange.SeekLimit -> if (!isModule) RejectReason.Unsupported else RejectReason.InvalidInput.takeUnless { change.seconds in 10..60 step 5 }
+            is SettingChange.Ps -> RejectReason.Unsupported.takeUnless { module.capabilities.rds }
             is SettingChange.TransitionSignal -> RejectReason.Unsupported.takeUnless { isModule }
             else -> null
         }

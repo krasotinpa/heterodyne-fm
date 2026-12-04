@@ -16,6 +16,11 @@ internal class RdsText {
         rtMode = -1
     }
 
+    fun discardIncomplete() {
+        if (ps == null) name.clear()
+        if (rt == null) message.clear()
+    }
+
     fun group(a: Int?, b: Int?, c: Int?, d: Int?) {
         val versionB = b != null && b and 0x800 != 0
         if (versionB && a != null && c != null && c != a) return

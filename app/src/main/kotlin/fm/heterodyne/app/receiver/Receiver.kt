@@ -32,6 +32,13 @@ data class CommandPause(val kind: PauseKind, val direction: Direction, val durat
 
 data class ConnectionProbe(val sentAt: Long, val revision: Long)
 
+/** The adapter supplies complete fields for its current tuning epoch and PI.
+ * lastGroupMillis uses Android elapsedRealtime and advances only on a valid group of that programme.
+ */
+data class ReceiverRds(val frequencyKhz: Int, val ps: String?, val radioText: String?, val lastGroupMillis: Long) {
+    companion object { const val TIMEOUT_MILLIS = 30_000L }
+}
+
 /** Worker-owned receiver boundary. No frames or device commands cross it. */
 interface Receiver {
     val kind: ReceiverKind
@@ -40,6 +47,7 @@ interface Receiver {
     val snapshot: TransitionSnapshot
     val transitionState: TransitionState
     val stationRevision: Long
+    val rds: ReceiverRds? get() = null
     val returnProbe: ConnectionProbe?
     val audioCounters: AudioCounters
     fun found(device: DeviceProfile)

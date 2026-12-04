@@ -49,6 +49,7 @@ sealed interface SettingChange {
     data class Marker(val value: ScaleMarker) : SettingChange
     data class Autostart(val enabled: Boolean) : SettingChange
     data class SeekLimit(val seconds: Int) : SettingChange
+    data class Ps(val value: PsDisplay) : SettingChange
     data class TransitionSignal(val value: SignalChoice) : SettingChange
     data class Receiver(val id: ReceiverId) : SettingChange
 }
