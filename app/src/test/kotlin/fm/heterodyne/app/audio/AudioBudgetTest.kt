@@ -14,7 +14,7 @@ class AudioBudgetTest {
         }
         val sink = object : AudioSink {
             override fun setVolume(volume: Float) {}
-            override fun open() {}
+            override fun open(channels: Int) {}
             override fun write(bytes: ByteArray, offset: Int, length: Int) {}
             override fun play() { playing = true }
             override fun underruns() = 0

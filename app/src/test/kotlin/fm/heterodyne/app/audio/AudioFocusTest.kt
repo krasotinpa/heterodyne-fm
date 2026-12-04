@@ -320,7 +320,7 @@ private class FocusSinkFake : AudioSink {
     var level = -1f
     var written = 0
     var played = false
-    override fun open() {}
+    override fun open(channels: Int) {}
     override fun setVolume(volume: Float) { this.level = volume }
     override fun mute() { setVolume(0f) }
     override fun write(bytes: ByteArray, offset: Int, length: Int) { written += length }

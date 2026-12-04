@@ -447,7 +447,7 @@ private class FakeSource(private val calls: MutableList<String>, var failure: St
 
 private class FakeSink(private val calls: MutableList<String>, private val failure: String? = null) : AudioSink {
     override fun setVolume(volume: Float) {}
-    override fun open() { calls.add("sink open"); check(failure != "sink open") }
+    override fun open(channels: Int) { calls.add("sink open"); check(failure != "sink open") }
     var buffered = 0L
     override fun bufferedFrames() = buffered
     var written = 0

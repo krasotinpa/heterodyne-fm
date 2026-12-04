@@ -26,7 +26,7 @@ class AudioThreadTest {
         }
         val sink = object : AudioSink {
             override fun setVolume(volume: Float) {}
-            override fun open() {}
+            override fun open(channels: Int) {}
             override fun write(bytes: ByteArray, offset: Int, length: Int) {
                 val now = System.nanoTime()
                 if (lastWrite != 0L && now - lastWrite > 100_000_000) underruns++
@@ -72,7 +72,7 @@ class AudioThreadTest {
         }
         val sink = object : AudioSink {
             override fun setVolume(volume: Float) {}
-            override fun open() {}
+            override fun open(channels: Int) {}
             override fun write(bytes: ByteArray, offset: Int, length: Int) {
                 val now = System.nanoTime()
                 if (lastWrite != 0L && now - lastWrite > 100_000_000) underruns++
@@ -134,7 +134,7 @@ class AudioThreadTest {
         }
         val sink = object : AudioSink {
             override fun setVolume(volume: Float) {}
-            override fun open() {}
+            override fun open(channels: Int) {}
             override fun write(bytes: ByteArray, offset: Int, length: Int) {}
             override fun play() {}
             override fun underruns() = 0
