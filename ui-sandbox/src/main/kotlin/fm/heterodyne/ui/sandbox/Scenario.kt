@@ -23,6 +23,7 @@ internal enum class Scenario(val title: String, vararg val cues: Cue) {
     Selection("Изменена Подборка", Cue("Сменить Подборку") { act(RadioAction.ActivateSelection("stand", "Вторая")) }),
     Profiles("Два профиля", Cue("Отключить выбранный приёмник") { detach() }),
     Motion("Движение и стоянка", Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
+    Cities("Выбор города", Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
     Themes("Светлая и тёмная Темы", Cue("Тёмная тема") { theme(ThemeChoice.Dark) }),
 }
 
@@ -30,6 +31,19 @@ internal val otherProfile = ReceiverOption(ReceiverId("fixture"), "Без Пои
 internal val module = ReceiverOption(ReceiverId("module"), "Модуль")
 internal val first = StationView(90300, "Маяк стенда")
 internal val second = StationView(101200, "Орбита стенда")
+
+private val cityStations = mapOf(
+    RegionView("svetlyy-south", "Светлый", false, "Оренбургская область") to first,
+    RegionView("retired", "Старый город", true, "Саратовская область") to second,
+    RegionView("svetlyy-north", "Светлый", false, "Ханты-Мансийский автономный округ — Югра") to second,
+)
+
+internal fun StationsView.selectSandboxCity(city: RegionView): StationsView {
+    val station = cityStations.getValue(city)
+    val catalog = if (city.obsolete) emptyList() else listOf(CatalogStationView(city.id + "-fm", station.frequencyKhz, requireNotNull(station.name)))
+    return copy(activeRegionId = city.id, catalog = catalog,
+        selections = listOf(SelectionView("Основной", listOf(station))), activeSelectionName = "Основной")
+}
 
 internal fun initialSnapshot(scenario: Scenario): RadioUiState {
     val entries = listOf(first, second)
@@ -40,13 +54,15 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
         catalog = entries.map { CatalogStationView(it.frequencyKhz.toString(), it.frequencyKhz, requireNotNull(it.name)) },
         catalogSource = null, dataIssue = null, editIssue = null, catalogUpdate = CatalogUpdate.Idle,
     )
-    val inParking = scenario == Scenario.Profiles || scenario == Scenario.Motion
+    val cities = if (scenario == Scenario.Cities) stations.copy(regions = cityStations.keys.toList())
+        .selectSandboxCity(cityStations.keys.first()) else stations
+    val inParking = scenario in listOf(Scenario.Profiles, Scenario.Motion, Scenario.Cities)
     val profiles = if (scenario == Scenario.Profiles) listOf(module, otherProfile) else listOf(module)
     val light = scenario == Scenario.Themes
     return RadioUiState(
         if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = false, ReceiverView(module.id, profiles, Connection.Observing, setOf(Feature.Seek)),
         TuningView(first, null, first, TuningPhase.Idle, null, null),
-        PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), stations,
+        PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), cities,
         SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off),
         DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null,
     )

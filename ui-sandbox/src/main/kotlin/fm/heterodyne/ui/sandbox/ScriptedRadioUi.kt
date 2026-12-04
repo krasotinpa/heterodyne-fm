@@ -36,9 +36,13 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
         val connected = snapshot.receiver.connection == Connection.Observing
         val seeking = tuning.phase == TuningPhase.Seeking
         val enabled = buildSet {
-            add(Control.ActivateSelection)
+            if (snapshot.stations.activeRegionId != null) add(Control.ActivateSelection)
             if (snapshot.mode == ScreenMode.Parking) {
                 add(Control.ExitParking)
+                if (scenario == Scenario.Cities) {
+                    add(Control.SelectRegion)
+                    add(Control.DeleteObsoleteRegion)
+                }
                 add(Control.ChangeSetting)
                 add(Control.SetDeveloper)
                 if (snapshot.diagnostics.developerEnabled) add(Control.RefreshDiagnostics)
@@ -48,7 +52,7 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
                 if (connected) {
                     add(Control.Start)
                     if (!seeking && !checkingLink) {
-                        add(Control.SelectStation)
+                        if (snapshot.stations.catalog.isNotEmpty() || snapshot.stations.selections.any { it.entries.isNotEmpty() }) add(Control.SelectStation)
                         add(Control.TuneFrequency)
                         if (!snapshot.moving && Feature.Seek in snapshot.receiver.features &&
                             tuning.targetKhz == null && tuning.confirmed != null) add(Control.Seek)
@@ -130,6 +134,8 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
             RadioAction.ExitParking -> Control.ExitParking
             is RadioAction.Seek -> Control.Seek
             is RadioAction.TuneFrequency -> Control.TuneFrequency
+            is RadioAction.SelectRegion -> Control.SelectRegion
+            is RadioAction.DeleteObsoleteRegion -> Control.DeleteObsoleteRegion
             is RadioAction.SelectStation -> Control.SelectStation
             is RadioAction.ActivateSelection -> Control.ActivateSelection
             is RadioAction.ChangeSetting -> Control.ChangeSetting
@@ -169,6 +175,20 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
                 if (action.frequencyKhz !in 87500..108000 || action.frequencyKhz % 100 != 0)
                     return Admission.Rejected(RejectReason.InvalidInput)
                 tune(action.frequencyKhz)
+            }
+            is RadioAction.SelectRegion -> {
+                val city = current.stations.regions.firstOrNull { it.id == action.id }
+                    ?: return Admission.Rejected(RejectReason.StaleContext)
+                publish(current.copy(stations = current.stations.selectSandboxCity(city)))
+            }
+            is RadioAction.DeleteObsoleteRegion -> {
+                val stations = current.stations
+                val city = stations.regions.firstOrNull { it.id == action.id && it.obsolete }
+                    ?: return Admission.Rejected(RejectReason.StaleContext)
+                val remaining = stations.copy(regions = stations.regions - city)
+                publish(current.copy(stations = if (city.id == stations.activeRegionId)
+                    remaining.copy(activeRegionId = null, catalog = emptyList(), selections = emptyList(), activeSelectionName = null)
+                    else remaining))
             }
             is RadioAction.SelectStation -> {
                 val stations = current.stations

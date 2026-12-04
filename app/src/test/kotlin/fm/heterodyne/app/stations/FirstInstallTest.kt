@@ -3,6 +3,7 @@ package fm.heterodyne.app.stations
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import fm.heterodyne.ui.contract.matchingRegions
 import fm.heterodyne.app.view
 import fm.heterodyne.app.StationsSession
 import java.io.File
@@ -43,6 +44,25 @@ class FirstInstallTest {
             assertTrue(view.catalogSource!!.url.contains("vcfm.ru"))
             assertTrue(session.activeEntries.isEmpty())
         }
+    }
+
+    @Test fun fullDirectorySearchUsesRussianWordsAndKeepsDistinctCityIds() {
+        val regions = load().screen.view().regions
+        fun ids(query: String) = regions.matchingRegions(query).map { it.id }
+        assertEquals(2506, ids("").size)
+        assertEquals(8, ids("светл").size)
+        assertEquals(listOf("svetlyy-32", "svetlyy-58", "svetlyy-14", "svetlyy-81"), ids("светлый"))
+        for (query in listOf("све орен", "ОРЕН-све")) assertEquals(listOf("svetlyy-58"), ids(query))
+        for (query in listOf("пугачев", "ПУГАЧЁВ", "Пугаче\u0308в")) {
+            assertEquals(listOf("pugachev-65", "pugachyov-65"), ids(query))
+            assertEquals(listOf(1, 6), regions.matchingRegions(query).map { it.stationCount })
+        }
+        assertEquals("altay-81", ids("Алтай").first())
+        for (query in listOf("Ярославль", "область Ярославль")) assertEquals(listOf("yaroslavl"), ids(query))
+        assertTrue("yaroslavl" in ids("Ярославская область"))
+        assertEquals(listOf("Красноярский край", "Республика Дагестан"),
+            regions.matchingRegions("населённый пункт не указан").map { it.areaName })
+        assertTrue(ids("гггщщщ").isEmpty())
     }
 
     @Test fun missingFileSeedsBothRegionsAndPersistsBeforeAnyEdit() {
