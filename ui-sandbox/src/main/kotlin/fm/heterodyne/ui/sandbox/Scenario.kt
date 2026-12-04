@@ -24,6 +24,7 @@ internal enum class Scenario(val title: String, vararg val cues: Cue) {
     Profiles("Два профиля", Cue("Отключить выбранный приёмник") { detach() }),
     Motion("Движение и стоянка", Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
     Cities("Выбор города", Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
+    Rds("Эфирное имя и RadioText", Cue("30 с без RDS", 30_000) { expireRds() }),
     Themes("Светлая и тёмная Темы", Cue("Тёмная тема") { theme(ThemeChoice.Dark) }),
 }
 
@@ -57,11 +58,13 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
     val cities = if (scenario == Scenario.Cities) stations.copy(regions = cityStations.keys.toList())
         .selectSandboxCity(cityStations.keys.first()) else stations
     val inParking = scenario in listOf(Scenario.Profiles, Scenario.Motion, Scenario.Cities)
-    val profiles = if (scenario == Scenario.Profiles) listOf(module, otherProfile) else listOf(module)
+    val selected = if (scenario == Scenario.Rds) ReceiverOption(ReceiverId("rds-stand"), "Стенд RDS") else module
+    val profiles = if (scenario == Scenario.Profiles) listOf(module, otherProfile) else listOf(selected)
     val light = scenario == Scenario.Themes
     return RadioUiState(
-        if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = false, ReceiverView(module.id, profiles, Connection.Observing, setOf(Feature.Seek)),
-        TuningView(first, null, first, TuningPhase.Idle, null, null),
+        if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = false, ReceiverView(selected.id, profiles, Connection.Observing,
+            if (scenario == Scenario.Rds) setOf(Feature.Rds) else setOf(Feature.Seek)),
+        TuningView(first, null, first, TuningPhase.Idle, null, null, RdsTextView("MAYAK FM", "Концерт").takeIf { scenario == Scenario.Rds }),
         PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), cities,
         SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off),
         DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null,

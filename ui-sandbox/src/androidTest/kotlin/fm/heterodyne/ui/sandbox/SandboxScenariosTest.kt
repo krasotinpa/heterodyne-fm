@@ -148,6 +148,21 @@ class SandboxScenariosTest {
         frequency("90,3")
     }
 
+    @Test fun parkingChangesOnlyThePsLineAndExpiredRdsLeavesTheTitle() {
+        scenario("Эфирное имя и RadioText")
+        ui.onNodeWithTag("efir-name").assertTextEquals("Маяк стенда")
+        ui.onNodeWithTag("efir-rds").assertTextEquals("Концерт")
+        ui.onNodeWithContentDescription("Стоянка").performClick()
+        text("Настройки").performClick()
+        text("Скрывать").performScrollTo().assertIsSelected()
+        text("При отличии").performScrollTo().performClick()
+        text("← Эфир").performClick()
+        ui.onNodeWithTag("efir-rds").assertTextEquals("MAYAK FM · Концерт")
+        next()
+        ui.onNodeWithTag("efir-rds").assertDoesNotExist()
+        ui.onNodeWithTag("efir-name").assertTextEquals("Маяк стенда")
+    }
+
     @Test fun bothThemesRenderTheSameConfirmedStation() {
         scenario("Светлая и тёмная Темы")
         text("Светлая").assertExists()

@@ -148,6 +148,14 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                     }
                                 }
                             }
+                            if (Feature.Rds in receiver.features) {
+                                SettingsGroup("Эфирное имя (PS)")
+                                SettingsOptions(PsDisplay.entries, { when (it) {
+                                    PsDisplay.Hidden -> "Скрывать"
+                                    PsDisplay.WhenDifferent -> "При отличии"
+                                    PsDisplay.Always -> "Всегда"
+                                } }, { it == settings.psDisplay }, { setting(SettingChange.Ps(it)) }, enabled = canSet)
+                            }
                             SettingsGroup("Вид")
                             SettingsRow("Тема") {
                                 SettingsOptions(ThemeChoice.entries, { it.title }, { it == settings.theme }, { setting(SettingChange.Theme(it)) }, enabled = canSet)

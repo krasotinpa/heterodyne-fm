@@ -27,6 +27,30 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class EfirScreenTest {
 
+    @Test fun psPreferenceControlsOnlyTheExtraNameAndKeepsTheCatalogTitle() {
+        val radio = sampleRadio(stationsView(catalog = listOf(CatalogStationView("mayak", 99000, "Маяк"))),
+            tuning(confirmed = station(99000, "Моя запись")), features = setOf(Feature.Rds))
+        val ps = mutableStateOf("MAYAK FM")
+        val mode = mutableStateOf(PsDisplay.Hidden)
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            EfirScreen(radio.copy(receiver = radio.receiver.copy(features = if (enabled.value) setOf(Feature.Rds) else emptySet()),
+                settings = radio.settings.copy(psDisplay = mode.value),
+                tuning = radio.tuning.copy(rds = RdsTextView(ps.value, "Сейчас играет")))) {}
+        }
+        compose.onNodeWithTag("efir-name").assertTextEquals("Маяк")
+        compose.onNodeWithTag("efir-rds").assertTextEquals("Сейчас играет")
+        compose.runOnIdle { mode.value = PsDisplay.WhenDifferent }
+        compose.onNodeWithTag("efir-rds").assertTextEquals("MAYAK FM · Сейчас играет")
+        compose.runOnIdle { ps.value = "Маяк    " }
+        compose.onNodeWithTag("efir-rds").assertTextEquals("Сейчас играет")
+        compose.runOnIdle { mode.value = PsDisplay.Always }
+        compose.onNodeWithTag("efir-rds").assertTextEquals("Маяк · Сейчас играет")
+        compose.runOnIdle { enabled.value = false }
+        compose.onNodeWithTag("efir-rds").assertDoesNotExist()
+        compose.onNodeWithTag("efir-name").assertTextEquals("Маяк")
+    }
+
     @Test fun savedStationIsMutedUntilConfirmedWithoutSendingCommands() {
         val snapshot = mutableStateOf(tuning(TuningPhase.Disconnected, saved = station(90300, "Справочная")))
         val sent = mutableListOf<RadioAction>()

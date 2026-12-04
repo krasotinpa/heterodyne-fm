@@ -25,7 +25,8 @@ interface TunedFmIqInput : FmIqInput {
 }
 
 /** The sample worker demodulates; the AudioTrack thread only consumes completed mono frames. */
-internal class FmPcmSource(private val input: FmIqInput, private val capacityFrames: Int = 24_000) : AudioSource {
+internal class FmPcmSource(private val input: FmIqInput, private val capacityFrames: Int = 24_000,
+                            private val millis: () -> Long = { System.nanoTime() / 1_000_000 }) : AudioSource {
     init { require(capacityFrames > 0) }
     override val channels = 1
     @Volatile private var stream: Stream? = null
@@ -38,7 +39,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
 
     override fun open() {
         check(stream == null)
-        val next = Stream(capacityFrames)
+        val next = Stream(capacityFrames, millis)
         stream = next
         if (input is TunedFmIqInput) {
             input.startTunedIq(FmMonoDemodulator.IQ_RATE, { epoch, iq, length ->
@@ -59,7 +60,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
     }
 
     // A late callback owns only its original stream, including its filter history.
-    private class Stream(capacity: Int) {
+    private class Stream(capacity: Int, private val millis: () -> Long) {
         private data class Epoch(val number: Long, val rds: RdsDecoder)
         @Volatile private var epoch: Epoch? = null
         private var demodulator = FmMonoDemodulator()
@@ -69,7 +70,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         fun acceptTuned(number: Long, iq: ByteArray, length: Int) {
             if (ended) return
             if (epoch?.number != number) {
-                val next = Epoch(number, RdsDecoder())
+                val next = Epoch(number, RdsDecoder(millis))
                 demodulator = FmMonoDemodulator(next.rds)
                 epoch = next
             }

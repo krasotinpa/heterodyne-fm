@@ -1,6 +1,8 @@
 package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -65,6 +67,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
     val transition = state.tuning
     val confirmed = transition.confirmed
     val displayed = confirmed ?: transition.saved
+    val catalogName = screen.catalog.firstOrNull { it.frequencyKhz == displayed?.frequencyKhz }?.name?.takeIf { it.isNotBlank() }
     val connected = state.receiver.connection == Connection.Observing
     val playing = state.playback.status == PlaybackStatus.Starting || state.playback.status == PlaybackStatus.Playing
     val playAction = if (playing) RadioAction.Stop else RadioAction.Start
@@ -93,7 +96,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
                 Column(Modifier.weight(1f)) {
                   // The RDS row is measured first (fixed), so the name and status share what is left.
                   Column(Modifier.weight(1f).clipToBounds()) {
-                    BasicText(displayed?.name?.takeIf { it.isNotBlank() } ?: "Частота вне Подборки",
+                    BasicText(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() } ?: "Частота вне Подборки",
                         Modifier.testTag("efir-name"),
                         style = designTextStyle("title", LocalAppearanceColors.current[if (saved) "disabledText" else "text"]), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val status = reason ?: transition.wheelSeekHintSeconds?.takeIf { transition.phase != TuningPhase.Seeking }
@@ -112,7 +115,17 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
                             else -> Muted
                         }), maxLines = 1)
                   }
-                  Spacer(Modifier.height(tokenDp("size.rds.height")).testTag("rds-reserved"))
+                  val fields = transition.rds?.takeIf { Feature.Rds in state.receiver.features && connected && confirmed != null &&
+                      transition.targetKhz == null && (transition.phase == TuningPhase.Idle || transition.phase == TuningPhase.CommandPause) }
+                  val ps = fields?.ps?.trim()?.takeIf { it.isNotEmpty() && when (state.settings.psDisplay) {
+                      PsDisplay.Hidden -> false
+                      PsDisplay.WhenDifferent -> !it.equals(catalogName?.trim(), ignoreCase = true)
+                      PsDisplay.Always -> true
+                  } }
+                  val rt = fields?.radioText?.trim()?.replace('\n', ' ')?.replace('\r', ' ')?.takeIf { it.isNotEmpty() }
+                  val line = listOfNotNull(ps, rt).joinToString(" · ")
+                  if (line.isNotEmpty()) key(line) { RdsLine(line) }
+                  else Spacer(Modifier.height(tokenDp("size.rds.height")).testTag("rds-reserved"))
                 }
                 // Reserve the same width in every state. Hidden buttons must also reject taps.
                 Box(Modifier.width(tokenDp("size.seekGroup.width")).height(tokenDp("size.seekGroup.height"))
@@ -207,6 +220,16 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun RdsLine(line: String) {
+    var widthPx by remember { mutableIntStateOf(0) }
+    val width = with(LocalDensity.current) { widthPx.coerceAtLeast(1).toDp() }
+    BasicText(line, Modifier.height(tokenDp("size.rds.height")).testTag("efir-rds").basicMarquee(
+        iterations = DesignTokens.number("motion.rdsMarqueeRepeat").toInt(), spacing = MarqueeSpacing(0.dp),
+        repeatDelayMillis = 0, initialDelayMillis = 0, velocity = width * (1000f / DesignTokens.number("motion.rdsMarqueeMs"))),
+        style = designTextStyle("body", Muted), softWrap = false, maxLines = 1, onTextLayout = { widthPx = it.size.width })
 }
 
 internal fun tokenDp(path: String) = DesignTokens.number(path).dp

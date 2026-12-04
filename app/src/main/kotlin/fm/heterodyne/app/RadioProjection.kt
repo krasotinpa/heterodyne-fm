@@ -20,6 +20,8 @@ internal class RadioSettings(private val context: Context) {
     private val appearance = AppearancePreferences(prefs("appearance"))
     private val park = ParkButtonPreferences(prefs("park-button"))
     private val marker = ScaleMarkerPreferences(prefs("scale-marker"))
+    private val rds = prefs("rds")
+    private var psDisplay = PsDisplay.entries.firstOrNull { it.name == rds.getString("ps-display", null) } ?: PsDisplay.Hidden
     private val start = AutostartPreferences(prefs("autostart"))
     private val seek = SeekPreferences(prefs("seek"))
     private val signal = TransitionSignalPreferences(prefs("transition-signal"))
@@ -29,7 +31,7 @@ internal class RadioSettings(private val context: Context) {
         return SettingsView(ThemeChoice.valueOf(appearance.theme.name),
             ResolvedTheme.valueOf(resolveTheme(appearance.theme, night).name), Palette.valueOf(appearance.palette.name),
             park.showLabel, park.largeIcon, ScaleMarker.valueOf(marker.marker.name), start.enabled,
-            seek.seconds.takeIf { module }, SignalChoice.valueOf(signal.method.name).takeIf { module })
+            seek.seconds.takeIf { module }, SignalChoice.valueOf(signal.method.name).takeIf { module }, psDisplay)
     }
     fun apply(change: SettingChange, selectReceiver: (ReceiverId) -> Unit) {
         when (change) {
@@ -37,6 +39,10 @@ internal class RadioSettings(private val context: Context) {
             is SettingChange.PaletteChoice -> appearance.selectPalette(enumValueOf(change.value.name))
             is SettingChange.ParkLabel -> park.selectShowLabel(change.show)
             is SettingChange.ParkIcon -> park.selectLargeIcon(change.large)
+            is SettingChange.Ps -> {
+                psDisplay = change.value
+                rds.edit().putString("ps-display", change.value.name).apply()
+            }
             is SettingChange.Marker -> marker.selectMarker(enumValueOf(change.value.name))
             is SettingChange.Autostart -> start.selectEnabled(change.enabled)
             is SettingChange.SeekLimit -> seek.selectSeconds(change.seconds)

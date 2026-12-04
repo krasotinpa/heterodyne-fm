@@ -23,7 +23,7 @@ data class ReceiverView(
     val features: Set<Feature>
 )
 enum class Connection { Disconnected, DeviceFound, PermissionPending, Open, Observing }
-enum class Feature { Seek }
+enum class Feature { Seek, Rds }
 
 /** Frequencies are integer kHz. An accepted target or a saved station does not confirm tuning. */
 data class TuningView(
@@ -32,7 +32,8 @@ data class TuningView(
     val saved: StationView?,
     val phase: TuningPhase,
     val pause: CommandPauseView?,
-    val wheelSeekHintSeconds: Int?
+    val wheelSeekHintSeconds: Int?,
+    val rds: RdsTextView? = null
 )
 enum class TuningPhase {
     Idle, Waiting, Unconfirmed, Unresponsive, Disconnected, CommandPause, Seeking, SeekIncomplete
@@ -44,6 +45,7 @@ data class CommandPauseView(
     val totalMillis: Long,
     val deadline: TimeMark,
 )
+data class RdsTextView(val ps: String?, val radioText: String?)
 data class StationView(val frequencyKhz: Int, val name: String?)
 data class PlaybackView(val status: PlaybackStatus, val focus: FocusEffect)
 enum class PlaybackStatus { Stopped, Starting, Playing, Failed }
@@ -73,7 +75,8 @@ data class CatalogSourceView(val name: String, val url: String)
 data class SettingsView(
     val theme: ThemeChoice, val resolvedTheme: ResolvedTheme, val palette: Palette,
     val parkShowLabel: Boolean, val parkLargeIcon: Boolean, val scaleMarker: ScaleMarker,
-    val autostart: Boolean, val seekLimitSeconds: Int?, val transitionSignal: SignalChoice?
+    val autostart: Boolean, val seekLimitSeconds: Int?, val transitionSignal: SignalChoice?,
+    val psDisplay: PsDisplay = PsDisplay.Hidden
 )
 data class RdsGroupRate(val accepted: Int, val possible: Int)
 data class DiagnosticsView(
@@ -105,6 +108,7 @@ enum class ThemeChoice { Auto, Dark, Light }
 enum class ResolvedTheme { Dark, Light }
 enum class Palette { Coral, Amber, Plum, Lime }
 enum class ScaleMarker { Pin, Flag, Needle, Drop, Stripe }
+enum class PsDisplay { Hidden, WhenDifferent, Always }
 enum class SignalChoice { Off, Tone, KeyClick, Silence }
 
 enum class DataIssue { LoadFailed, Recovered, SaveFailed }

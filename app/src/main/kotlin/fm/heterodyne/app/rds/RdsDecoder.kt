@@ -6,11 +6,13 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
-internal data class RdsReadout(val pi: Int?, val ps: String?, val rt: String?, val accepted: Int, val possible: Int)
+internal data class RdsReadout(val pi: Int?, val ps: String?, val rt: String?, val accepted: Int, val possible: Int,
+                               val display: ProgrammeFields? = null)
 
 /** One tuning epoch. Input is the discriminator output at 240 kHz, before audio filtering. */
-internal class RdsDecoder(private val seconds: () -> Long = { System.nanoTime() / 1_000_000_000 }) {
+internal class RdsDecoder(private val millis: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val text = RdsText()
+    private val publication = RdsPublication()
     private data class Bucket(val second: Long, val ticks: Long, val accepted: Int)
     private val buckets = AtomicReferenceArray<Bucket>(60)
     private var publishedTicks = 0L
@@ -77,12 +79,14 @@ internal class RdsDecoder(private val seconds: () -> Long = { System.nanoTime() 
         ticks++
         if (best >= 0 && ticks - pendingSince >= 32) {
             text.group(a, b, c, d)
+            publication.group(a, b, c, d, millis())
             textChanged = true
             if (a != null && b != null && c != null && d != null) newGroups++
             best = -1
         }
         if (text.pi != null && ticks % GROUP_TICKS == 0L && best < 0 && lanes.none { it.locked }) {
             text.clear()
+            publication.lostSync()
             textChanged = true
         }
     }
@@ -98,7 +102,7 @@ internal class RdsDecoder(private val seconds: () -> Long = { System.nanoTime() 
 
     /** Single IQ writer publishes after a block. Diagnostics can read even while input is stalled. */
     fun publishBlock() {
-        val now = seconds()
+        val now = millis() / 1000
         val slot = Math.floorMod(now, 60L).toInt()
         val previous = buckets[slot]?.takeIf { it.second == now }
         buckets.set(slot, Bucket(now, (previous?.ticks ?: 0) + ticks - publishedTicks, (previous?.accepted ?: 0) + newGroups))
@@ -111,7 +115,8 @@ internal class RdsDecoder(private val seconds: () -> Long = { System.nanoTime() 
     }
 
     fun readout(): RdsReadout {
-        val now = seconds()
+        val time = millis()
+        val now = time / 1000
         var bins = 0L
         var accepted = 0
         for (index in 0 until buckets.length()) {
@@ -122,7 +127,7 @@ internal class RdsDecoder(private val seconds: () -> Long = { System.nanoTime() 
             }
         }
         val possible = ((bins + GROUP_TICKS - 1) / GROUP_TICKS).toInt()
-        return fields.copy(accepted = accepted, possible = possible)
+        return fields.copy(accepted = accepted, possible = possible, display = publication.at(time))
     }
 
     private companion object {
