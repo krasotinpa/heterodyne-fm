@@ -250,7 +250,8 @@ static void test_deadlines(void)
             model.cost_at_step = at;
             model.submit_us = (DWORD)((at == 1 ? 1000000 : 300000) + delta);
             r = run_model();
-            CHECK(r.operation_error == (delta < 0 ? ERROR_SUCCESS : ERROR_TIMEOUT));
+            const DWORD expected_error = delta < 0 ? ERROR_SUCCESS : ERROR_TIMEOUT;
+            CHECK(r.operation_error == expected_error);
             CHECK(model.packets == (delta < 0 ? 7 : at) && model.freed == 1);
         }
     }
@@ -328,7 +329,8 @@ static void test_transfers(void)
             CHECK(model.completions == 1 && !model.pending && model.freed == 1);
             CHECK(model.packets == (f == PENDING_OK ? 7 : at));
             CHECK(model.cancels == (f == TIMEOUT_CANCEL) && !r.cancel_error);
-            CHECK(r.drain_error == (f == TIMEOUT_CANCEL ? ERROR_OPERATION_ABORTED : ERROR_SUCCESS));
+            const DWORD expected_drain = f == TIMEOUT_CANCEL ? ERROR_OPERATION_ABORTED : ERROR_SUCCESS;
+            CHECK(r.drain_error == expected_drain);
             if (f == PENDING_OK) CHECK(r.operation_error == ERROR_SUCCESS);
             if (f == PENDING_SHORT) CHECK(r.operation_error == ERROR_BAD_LENGTH);
             if (f == FAIL_COMPLETE) CHECK(r.operation_error == ERROR_OPERATION_ABORTED);
@@ -379,7 +381,8 @@ static void test_cleanup(void)
             r = run_model();
             CHECK(r.operation_error == ERROR_TIMEOUT && model.packets == 2 && model.freed == 1);
             CHECK(model.cancels == 1 && model.completions == 1 && !r.drain_error);
-            CHECK(r.cancel_error == (f == TIMEOUT_RACE ? ERROR_NOT_FOUND : ERROR_ACCESS_DENIED));
+            const DWORD expected_cancel = f == TIMEOUT_RACE ? ERROR_NOT_FOUND : ERROR_ACCESS_DENIED;
+            CHECK(r.cancel_error == expected_cancel);
         }
     }
     memset(&model, 0, sizeof(model));
