@@ -44,7 +44,7 @@ Google объявил поддержку `usb-host` для Windows в верси
 | Гость сбрасывает устройство | По умолчанию `guest-reset=true`, `guest-resets-all=false`. В таком режиме обработчик пропускает сброс, если гостевой адрес равен нулю. При обоих флагах `false` он пропускает все гостевые сбросы. Правило действует только в этом обработчике. [Условия](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/hw/usb/host-libusb.c#1570) · [Значения по умолчанию](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/hw/usb/host-libusb.c#1702) |
 | Закрытие, потеря устройства, штатный выход | С открытым handle мост освобождает захваченные интерфейсы и вызывает reset независимо от обоих флагов. При исчезновении устройства обработчик вызывает тот же путь закрытия. После физического отключения вызов не доказывает сброс на шине. [Закрытие, потеря и выход](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/hw/usb/host-libusb.c#1013) |
 
-В Windows стандартная libusb не поддерживает проверку и отсоединение драйвера ядра этими функциями. Драйвер WinUSB также не умеет отправлять физический сброс устройства. Конкретный backend эмулятора и операции на порту в этом исследовании не измерены. [Поддержка функций по платформам](https://libusb.sourceforge.io/api-1.0/group__libusb__dev.html) · [Ограничения WinUSB](https://github.com/libusb/libusb/wiki/Windows#known-restrictions)
+В Windows стандартная libusb не поддерживает проверку и отсоединение драйвера ядра этими функциями. Драйвер WinUSB также не умеет отправлять физический сброс устройства. Первый опыт #393 охватывал гостевую часть. Последующий опыт на программном устройстве подтвердил захват через WinUSB и вызов функции сброса. [Поддержка функций по платформам](https://libusb.sourceforge.io/api-1.0/group__libusb__dev.html) · [Ограничения WinUSB](https://github.com/libusb/libusb/wiki/Windows#known-restrictions)
 
 ## Что получает приложение в Android 11
 
@@ -81,4 +81,8 @@ AOSP описывает сборку образа AVD и упаковку Androi
 adb -P 5045 -s emulator-5572 shell am instrument -w -r -e class fm.heterodyne.bench.AvdUsbInventoryTest#listUsbDevices -e expectedUsbIds 46f4:0001 fm.heterodyne.bench.sdr6.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Следующий отдельный опыт должен проверить именно вход `usb-host` на стороне Windows: какие интерфейсы захватывает мост, какие запросы делает при открытии и что происходит при закрытии. Программный кандидат — тестовое USB-устройство на стороне хоста через UDE, механизм Windows для эмуляции контроллера и устройства. Его клиентский драйвер и исследуемый QEMU должны видеть один USB-стек Windows. Пригодность такого стенда ещё не проверена. [Архитектура UDE](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-emulated-device--ude--architecture) До такого наблюдения текущий результат не разрешает подключение SDR6 через мост или локальный сброс демодулятора. [Границы допуска](command-catalog.md#ручной-стенд-sdr6-v4)
+## Проверка входа Windows через usb-host
+
+В отдельном опыте Windows перечислила программное USB-устройство с двумя интерфейсами. Установленный Windows Emulator 37.3.10 передал его в AVD. Приложение увидело **0 → 1 → 0** устройств при добавлении и удалении модели.
+
+Журнал моста подтвердил захват интерфейсов 0 и 1. При удалении модели и при выходе из QEMU мост вызвал `libusb_reset_device` с обоими гостевыми флагами сброса в положении `false`. Этот способ проброса выходит за пределы короткого опыта на SDR6 V4. [Измерения, последовательность вызовов и SHA-256](../../evidence/avd-host-usb/summary.md) · [Границы допуска](command-catalog.md#ручной-стенд-sdr6-v4)
