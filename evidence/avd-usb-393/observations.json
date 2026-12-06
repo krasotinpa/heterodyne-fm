@@ -1,0 +1,430 @@
+{
+  "experiment": "Software-only USB enumeration; Windows Android Emulator",
+  "utc": [
+    "2026-12-06T18:08:14.976179+00:00",
+    "2026-12-06T18:51:12.094682+00:00"
+  ],
+  "raw_root": "raw/avd-usb-393/20261206T180814Z/",
+  "raw_manifest_sha256": "3baf02d32a79356d5a3055ee98a40742c8094c53acb2f1d5d7cc76f6d4473272",
+  "raw_files": 253,
+  "host": "Windows 11 x64",
+  "emulator_version": "37.3.10",
+  "emulator_build": "16970787",
+  "headless_engine_sha256": "4e656d41b74247fee04a0acbfc6f7d562c46407063257d84fb92edcb87f4c5b5",
+  "runtime_qmp_package": "v2.12.0-19097-g85fa07f04ef",
+  "target_apk_sha256": "7a7c041fc55920d9f2ac2c8e662c7526d82db946d0283c244e30d05602a5021a",
+  "source_direction": "QMP info queries to the private emulator; Windows adb reads from the temporary guest; guest SDK enumeration, no USB permission or I/O by the inventory application.",
+  "model": "usb-bot, no LUN, no host device; EHCI PCI. usb-serial with null chardev in the xHCI comparison.",
+  "profiles": {
+    "google_apis_playstore": {
+      "api": 30,
+      "abi": "x86_64",
+      "revision": 10,
+      "fingerprint": "google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.201211.001/7027799:user/release-keys",
+      "kernel_config_sha256": "8696d082f9216f120e276578f09f56ba39cb6232b161b825809bcc346eacbad3",
+      "kernel_usb": [
+        "CONFIG_PCI=y",
+        "CONFIG_USB=y",
+        "# CONFIG_USB_XHCI_HCD is not set",
+        "CONFIG_USB_EHCI_HCD=y",
+        "CONFIG_USB_EHCI_PCI=y",
+        "# CONFIG_USB_OHCI_HCD is not set",
+        "# CONFIG_USB_UHCI_HCD is not set",
+        "# CONFIG_USB_SERIAL is not set",
+        "CONFIG_USB_DUMMY_HCD=y"
+      ]
+    },
+    "default": {
+      "api": 30,
+      "abi": "x86_64",
+      "revision": 10,
+      "fingerprint": "Android/sdk_phone_x86_64/generic_x86_64:11/RSR1.210722.013.A2/10067904:userdebug/test-keys",
+      "kernel_config_sha256": "5b9edc77daee9df8bf5b092fce5089ff04fc180bef003fbae90f2ac9d40b207b",
+      "kernel_usb": [
+        "CONFIG_PCI=y",
+        "CONFIG_USB=y",
+        "# CONFIG_USB_XHCI_HCD is not set",
+        "CONFIG_USB_EHCI_HCD=y",
+        "CONFIG_USB_EHCI_PCI=y",
+        "# CONFIG_USB_OHCI_HCD is not set",
+        "# CONFIG_USB_UHCI_HCD is not set",
+        "# CONFIG_USB_SERIAL is not set",
+        "CONFIG_USB_DUMMY_HCD=y"
+      ]
+    }
+  },
+  "observations": [
+    {
+      "case": "Play default controller",
+      "profile": "google_apis_playstore",
+      "usb_host_feature": false,
+      "host_manager": false,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "usb1"
+      ],
+      "qmp_info_usb_at_boot": null,
+      "sdk_count": 0,
+      "sdk_ids": [],
+      "sdk_observation": "BenchSmokeTest asserts UsbManager.deviceList.isEmpty()",
+      "test_apk_sha256": "db0e975bf3c431a3d3e2d441cd1802b948a990b3ee633999389c4c431ef8e215",
+      "pm_has_feature_exit": 1,
+      "sources": [
+        {
+          "file": "USB393Base/emulator.log",
+          "sha256": "b263e1ffa2ec3f58af8f1d936e882adb1ea8293a7312fb9340606fe019c397be"
+        },
+        {
+          "file": "USB393Base/usb-feature.txt",
+          "sha256": "75dbba8fd110adbe0bda707bcbfe667247f5a2d590c5380781abcde1ac20062d"
+        },
+        {
+          "file": "USB393Base/dumpsys-usb.txt",
+          "sha256": "d6ffbb7c88191dd0988669dcb019dbcf440555f64d2b664b523946014a4bcb0c"
+        },
+        {
+          "file": "USB393Base/usb-nodes.txt",
+          "sha256": "6cb929293599e0769ee70cbdb1790dfea9eff8ed2ee74d5c37675890f1b5cc8e"
+        },
+        {
+          "file": "USB393Base/app-inventory.txt",
+          "sha256": "5d1b49e2dae6530ec441e6e102543a964b9bde9a8ced10858a9f35d91445a668"
+        },
+        {
+          "file": "USB393Base/summary.json",
+          "sha256": "8678e82b8051b76a375f2c9937bbaf3603d33c8c45b0a67ae104a3a74dc45097"
+        }
+      ]
+    },
+    {
+      "case": "Play xHCI + serial",
+      "profile": "google_apis_playstore",
+      "usb_host_feature": false,
+      "host_manager": false,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "usb1"
+      ],
+      "qmp_info_usb_at_boot": "Device 1.0, Port 1, Speed 12 Mb/s, Product QEMU USB Serial, ID: serial393",
+      "sdk_count": 0,
+      "sdk_ids": [],
+      "sdk_observation": "BenchSmokeTest asserts UsbManager.deviceList.isEmpty()",
+      "test_apk_sha256": "db0e975bf3c431a3d3e2d441cd1802b948a990b3ee633999389c4c431ef8e215",
+      "pm_has_feature_exit": 1,
+      "sources": [
+        {
+          "file": "USB393Xhci/emulator.log",
+          "sha256": "08b4f7cd44fd7e529781a4b591918c4dbf4e76dad66ffda3c9a14825cc8cc289"
+        },
+        {
+          "file": "USB393Xhci/usb-feature.txt",
+          "sha256": "75dbba8fd110adbe0bda707bcbfe667247f5a2d590c5380781abcde1ac20062d"
+        },
+        {
+          "file": "USB393Xhci/dumpsys-usb.txt",
+          "sha256": "d6ffbb7c88191dd0988669dcb019dbcf440555f64d2b664b523946014a4bcb0c"
+        },
+        {
+          "file": "USB393Xhci/usb-nodes.txt",
+          "sha256": "6cb929293599e0769ee70cbdb1790dfea9eff8ed2ee74d5c37675890f1b5cc8e"
+        },
+        {
+          "file": "USB393Xhci/app-inventory.txt",
+          "sha256": "adadc05f1e81f513d86de9d7df59bc7aeea3ad2bdc2ebf9f956e93add49fbc4b"
+        },
+        {
+          "file": "USB393Xhci/summary.json",
+          "sha256": "23fb85d19596f00dceff7e9d16afad2b40c1dae543ae25b56c541dd8daf6dcc9"
+        }
+      ]
+    },
+    {
+      "case": "Play EHCI empty",
+      "profile": "google_apis_playstore",
+      "usb_host_feature": false,
+      "host_manager": false,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "2-0:1.0",
+        "usb1",
+        "usb2"
+      ],
+      "qmp_info_usb_at_boot": "",
+      "sdk_count": 0,
+      "sdk_ids": [],
+      "sdk_observation": "BenchSmokeTest asserts UsbManager.deviceList.isEmpty()",
+      "test_apk_sha256": "db0e975bf3c431a3d3e2d441cd1802b948a990b3ee633999389c4c431ef8e215",
+      "pm_has_feature_exit": 1,
+      "sources": [
+        {
+          "file": "USB393EhciBase/emulator.log",
+          "sha256": "d91e38079405f2643dc1e9ceab5e2e0a154d328998eb51543c6af254af7d2ac6"
+        },
+        {
+          "file": "USB393EhciBase/usb-feature.txt",
+          "sha256": "75dbba8fd110adbe0bda707bcbfe667247f5a2d590c5380781abcde1ac20062d"
+        },
+        {
+          "file": "USB393EhciBase/dumpsys-usb.txt",
+          "sha256": "d6ffbb7c88191dd0988669dcb019dbcf440555f64d2b664b523946014a4bcb0c"
+        },
+        {
+          "file": "USB393EhciBase/usb-nodes.txt",
+          "sha256": "9536f1e03c13acb05de6ebb786556ce19d39eeeea696029529c5140d5039d171"
+        },
+        {
+          "file": "USB393EhciBase/app-inventory.txt",
+          "sha256": "b199f7d1a6c6bab1e80562297d9179fd5dd005810872af2396dc0fab71be714c"
+        },
+        {
+          "file": "USB393EhciBase/summary.json",
+          "sha256": "6920db9082b013a341520b0a89970846594061a56ce45c663b91bfc866e42d31"
+        }
+      ]
+    },
+    {
+      "case": "Play EHCI + BOT",
+      "profile": "google_apis_playstore",
+      "usb_host_feature": false,
+      "host_manager": false,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "1-1",
+        "1-1:1.0",
+        "2-0:1.0",
+        "usb1",
+        "usb2"
+      ],
+      "qmp_info_usb_at_boot": "Device 1.2, Port 1, Speed 480 Mb/s, Product QEMU USB MSD, ID: bot393",
+      "app_uid": 10154,
+      "sdk_count": 0,
+      "sdk_ids": [],
+      "test_apk_sha256": "89e82c821a297c7fc88d7e7e3c0ba2a58cb714b97769baaf91b95675440c4d03",
+      "pm_has_feature_exit": 1,
+      "sources": [
+        {
+          "file": "USB393PlayProbe/emulator.log",
+          "sha256": "a19ed4f28e01c08c867c5894fd4928bf21727d362e091d027900a6c1165fd4ff"
+        },
+        {
+          "file": "USB393PlayProbe/usb-feature.txt",
+          "sha256": "75dbba8fd110adbe0bda707bcbfe667247f5a2d590c5380781abcde1ac20062d"
+        },
+        {
+          "file": "USB393PlayProbe/dumpsys-usb.txt",
+          "sha256": "d6ffbb7c88191dd0988669dcb019dbcf440555f64d2b664b523946014a4bcb0c"
+        },
+        {
+          "file": "USB393PlayProbe/usb-nodes.txt",
+          "sha256": "3411e93b6e6d5768ad674b7a7bb4b1ec0cc870cb4ac91e3963e3337d91a26824"
+        },
+        {
+          "file": "USB393PlayProbe/ordinary-app-empty.txt",
+          "sha256": "7a59fb642be8d2a76d8531cd3954a45bbff3310907c4c89d7410008c6d70a8f6"
+        },
+        {
+          "file": "USB393PlayProbe/summary.json",
+          "sha256": "c46c2d47fe11e778897a7411d5d50f412012ae58044c78c28f53940daa448046"
+        }
+      ]
+    },
+    {
+      "case": "AOSP EHCI + BOT before XML",
+      "profile": "default",
+      "usb_host_feature": false,
+      "host_manager": false,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "1-1",
+        "1-1:1.0",
+        "2-0:1.0",
+        "3-0:1.0",
+        "4-0:1.0",
+        "usb1",
+        "usb2",
+        "usb3",
+        "usb4"
+      ],
+      "qmp_info_usb_at_boot": "Device 1.2, Port 1, Speed 480 Mb/s, Product QEMU USB MSD, ID: bot393",
+      "app_uid": 10130,
+      "sdk_count": 0,
+      "sdk_ids": [],
+      "test_apk_sha256": "89e82c821a297c7fc88d7e7e3c0ba2a58cb714b97769baaf91b95675440c4d03",
+      "pm_has_feature_exit": 1,
+      "sources": [
+        {
+          "file": "USB393AospRepeat/emulator.log",
+          "sha256": "dcc908e2deb1401e68b61470ef5e04d2564353af9f26c3a84a3b3345ec696b45"
+        },
+        {
+          "file": "USB393AospRepeat/usb-feature.txt",
+          "sha256": "75dbba8fd110adbe0bda707bcbfe667247f5a2d590c5380781abcde1ac20062d"
+        },
+        {
+          "file": "USB393AospRepeat/dumpsys-usb.txt",
+          "sha256": "0ee569b89cf2c55db563f2511fc1a2aa1a9b606d4e8c7aa177dfe0ca8b0cfdd6"
+        },
+        {
+          "file": "USB393AospRepeat/usb-nodes.txt",
+          "sha256": "b154fdd7c0b4af4450cf7181afdf37f6a0de2e77dcaa5d04363bf97fea1ad9d6"
+        },
+        {
+          "file": "USB393AospRepeat/ordinary-app-empty.txt",
+          "sha256": "ce655d0ce94386879c4798f2476708199e965326e284b4098129749020ab6c3b"
+        },
+        {
+          "file": "USB393AospRepeat/summary.json",
+          "sha256": "9b4d883bbaab50177295be8367159312aa9a1992aed5494489c4f66bf8b661a8"
+        }
+      ]
+    },
+    {
+      "case": "AOSP EHCI + BOT with XML",
+      "profile": "default",
+      "usb_host_feature": true,
+      "host_manager": true,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "1-1",
+        "1-1:1.0",
+        "2-0:1.0",
+        "3-0:1.0",
+        "4-0:1.0",
+        "usb1",
+        "usb2",
+        "usb3",
+        "usb4"
+      ],
+      "qmp_info_usb_at_boot": "Device 1.2, Port 1, Speed 480 Mb/s, Product QEMU USB MSD, ID: bot393",
+      "app_uid": 10130,
+      "sdk_count": 1,
+      "sdk_ids": [
+        "46f4:0001"
+      ],
+      "test_apk_sha256": "89e82c821a297c7fc88d7e7e3c0ba2a58cb714b97769baaf91b95675440c4d03",
+      "pm_has_feature_exit": 0,
+      "sources": [
+        {
+          "file": "USB393AospRepeat/emulator.log",
+          "sha256": "dcc908e2deb1401e68b61470ef5e04d2564353af9f26c3a84a3b3345ec696b45"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/on/feature.txt",
+          "sha256": "49628009a4b6e1f4b66b9f3b6842423d60085f9ec94467f3ccbbf28862d78f7a"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/on/dumpsys.txt",
+          "sha256": "3633689fa0af9af92a18800e127d3fc970e74997e8504a3270f48e539ab665a0"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/on/nodes.txt",
+          "sha256": "b154fdd7c0b4af4450cf7181afdf37f6a0de2e77dcaa5d04363bf97fea1ad9d6"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/on/ordinary-app-46f4-0001.txt",
+          "sha256": "363c17f9f0c4e2949263bad62f400fa8f9e3e3786bc60fc4ee2b06cb8e041f61"
+        },
+        {
+          "file": "USB393AospRepeat/summary.json",
+          "sha256": "9b4d883bbaab50177295be8367159312aa9a1992aed5494489c4f66bf8b661a8"
+        }
+      ]
+    },
+    {
+      "case": "AOSP EHCI + BOT after unmount",
+      "profile": "default",
+      "usb_host_feature": false,
+      "host_manager": false,
+      "sysfs_nodes": [
+        "1-0:1.0",
+        "1-1",
+        "1-1:1.0",
+        "2-0:1.0",
+        "3-0:1.0",
+        "4-0:1.0",
+        "usb1",
+        "usb2",
+        "usb3",
+        "usb4"
+      ],
+      "qmp_info_usb_at_boot": "Device 1.2, Port 1, Speed 480 Mb/s, Product QEMU USB MSD, ID: bot393",
+      "app_uid": 10130,
+      "sdk_count": 0,
+      "sdk_ids": [],
+      "test_apk_sha256": "89e82c821a297c7fc88d7e7e3c0ba2a58cb714b97769baaf91b95675440c4d03",
+      "pm_has_feature_exit": 1,
+      "sources": [
+        {
+          "file": "USB393AospRepeat/emulator.log",
+          "sha256": "dcc908e2deb1401e68b61470ef5e04d2564353af9f26c3a84a3b3345ec696b45"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/off/feature.txt",
+          "sha256": "75dbba8fd110adbe0bda707bcbfe667247f5a2d590c5380781abcde1ac20062d"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/off/dumpsys.txt",
+          "sha256": "0ee569b89cf2c55db563f2511fc1a2aa1a9b606d4e8c7aa177dfe0ca8b0cfdd6"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/off/nodes.txt",
+          "sha256": "b154fdd7c0b4af4450cf7181afdf37f6a0de2e77dcaa5d04363bf97fea1ad9d6"
+        },
+        {
+          "file": "USB393AospRepeat/feature-experiment/off/ordinary-app-empty.txt",
+          "sha256": "f017e3e906c77e12857d5a7c69c8fa8f1fca2c7a2af0c70cd8d7cf6685aba3f1"
+        },
+        {
+          "file": "USB393AospRepeat/summary.json",
+          "sha256": "9b4d883bbaab50177295be8367159312aa9a1992aed5494489c4f66bf8b661a8"
+        }
+      ]
+    }
+  ],
+  "temporary_guest_feature": {
+    "added_file_sha256": "a1e7f5a1014066e65bd674967bfcd84f9228e1d549af063a8d4874fa113a2c8c",
+    "original_permissions_restored": true,
+    "source_image_sha256": {
+      "kernel-ranchu": "86abd44f85e432b0a9f0ad5b46817771dc6d386f6f30f69bfffc676425dea564",
+      "system.img": "27038e8e516c98878fb9d392b87232ce3adbd9fc175421c979aed392963996d1",
+      "vendor.img": "f10ec76736373faa745489169fffadf571102b24928f554db1c2b98206062d92",
+      "ramdisk.img": "77f5ba1cbbcd744c1eb205570096598ac1d30b3a870889e8bd004155707335ae",
+      "source.properties": "38908033e6c529a998fff729b01c44eb698bf0520f465e82d2608f5594ae7bf0"
+    }
+  },
+  "negative_controls": {
+    "expected_model_on_stock_play": {
+      "file": "USB393PlayProbe/ordinary-app-46f4-0001.txt",
+      "sha256": "802cbb6f17393052b84e9b9e1300e60a97089deb3dcc5f8e68224814945c1f23"
+    },
+    "expected_model_on_stock_aosp": {
+      "file": "USB393AospRepeat/ordinary-app-46f4-0001.txt",
+      "sha256": "39714e9e4a7a9f8b79627bb1506650940c7aaed1f24b981f4fffbc2811e7165b"
+    }
+  },
+  "help_properties": [
+    "pipeline",
+    "vendorid",
+    "productid",
+    "serial",
+    "isobufs",
+    "loglevel",
+    "port",
+    "guest-reset",
+    "hostbus",
+    "guest-resets-all",
+    "isobsize",
+    "full-path",
+    "hostaddr",
+    "attached",
+    "suppress-remote-wake",
+    "hostport",
+    "hostdevice",
+    "msos-desc",
+    "bootindex"
+  ],
+  "help_source": {
+    "file": "usb-host-help.log",
+    "sha256": "51a02291055ae9ed3484fc85547ae17a8e30233d92fb3b5705188ebec4d14c96"
+  }
+}
