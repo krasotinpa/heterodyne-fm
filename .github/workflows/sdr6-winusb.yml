@@ -1,0 +1,30 @@
+name: SDR6 WinUSB self-test
+
+on:
+  pull_request:
+    paths:
+      - 'research-tools/sdr-bench-windows/**'
+      - 'docs/research/command-catalog.md'
+      - '.github/workflows/sdr6-winusb.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'research-tools/sdr-bench-windows/**'
+      - 'docs/research/command-catalog.md'
+      - '.github/workflows/sdr6-winusb.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  winusb:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build and run with the Windows SDK on the simulated device
+        shell: cmd
+        working-directory: research-tools/sdr-bench-windows
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cl /nologo /std:c11 /O2 /W4 /WX /MT cycle.c selftest.c /Fe:sdr6-winusb-check.exe || exit /b 1
+          sdr6-winusb-check.exe --self-test
