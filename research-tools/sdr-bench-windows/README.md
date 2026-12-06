@@ -31,6 +31,8 @@
 
 На проверенном ноутбуке Windows PnP показывал у родительского узла `usbccgp` и код 0. Для MI_00 и MI_01 код 28, служба и INF отсутствовали. При подготовке плана привязки нужен подписанный пакет, применимый к `USB\VID_0BDA&PID_2838&MI_00`, и способ восстановить исходное состояние только этой функции. Сохранить состояние родителя и MI_01 до и после. Совпадающий ID другого приёмника остаётся возможным. На этапе самотеста привязку драйвера не меняли. [Установка WinUSB по документации Microsoft](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/winusb-installation) · [Наблюдения экземпляра](../../evidence/rtl-sdr-usbview-20261129/summary.md)
 
+Проверка 6 декабря охватила Windows на ноутбуке, каталог Microsoft и комплекты HTOOL, RTL-SDR Blog и Osmocom. Готовой привязки WinUSB к `MI_00` с подтверждённой подписью среди них не найдено. Для будущего отката записаны исходные назначения всех трёх узлов. [Пакеты, проверка подписи и порядок отката](../../docs/research/sdr6-winusb-package.md)
+
 ## Связь с Android AVD
 
 Google документирует USB passthrough на Windows через модель QEMU `usb-host`. В текущем опыте Windows AVD Pixel_4 не объявил функцию Android USB host, а в его команде запуска не было проброса. В исследованной ревизии моста есть захват интерфейсов и сброс устройства со стороны хоста. Журнал гостевого APK этих действий не видит. Самотест WinUSB выполняется отдельной программой на ноутбуке. [Документация эмулятора](https://developer.android.com/studio/releases/emulator?hl=en) · [Результат Pixel_4](https://github.com/krasotinpa/heterodyne-fm/issues/353#issuecomment-7461354755) · [Закрытие USB-моста QEMU](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/hw/usb/host-libusb.c#1031)
