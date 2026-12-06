@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "HeterodyneFM"
 include(":app", ":ui-contract", ":ui-compose", ":ui-sandbox")
+include(":sdr-bench")
+project(":sdr-bench").projectDir = file("research-tools/sdr-bench")

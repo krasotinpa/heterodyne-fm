@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Стенд SDR6</string>
+    <string name="arm">Начать привязку без SDR6</string>
+    <string name="select">Выбрать подключённый SDR6</string>
+    <string name="run">Запустить один цикл</string>
+    <string name="save">Сохранить отчёт</string>
+    <string name="initial">Отключите SDR6 от ручного стенда и начните привязку.</string>
+    <string name="unsupported">Для опыта нужен отдельный эмулятор Android 11 на ноутбуке.</string>
+</resources>

@@ -1,0 +1,12 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="20sp" android:accessibilityLiveRegion="polite" android:paddingBottom="16dp" />
+        <Button android:id="@+id/arm" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/arm" />
+        <Button android:id="@+id/select" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/select" />
+        <Button android:id="@+id/run" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/run" />
+        <Button android:id="@+id/save" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/save" />
+    </LinearLayout>
+</ScrollView>
