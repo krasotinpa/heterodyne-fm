@@ -44,10 +44,10 @@ internal class ProbeJournal(context: Context) {
         val name = try {
             val stream = resolver.openOutputStream(uri, "w") ?: throw IOException("Файл не открыт")
             stream.use(::copyTo)
-            val actualName = nameInDownloads(uri) ?: throw IOException("Файл не найден в Download")
             val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
             if (resolver.update(uri, ready, null, null) != 1) throw IOException("Файл не опубликован")
-            actualName
+            // MediaStore resolves duplicate names when it publishes the pending row.
+            nameInDownloads(uri) ?: throw IOException("Файл не найден в Download")
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
             throw e

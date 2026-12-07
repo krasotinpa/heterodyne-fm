@@ -14,6 +14,7 @@ android {
         applicationId = "fm.heterodyne.probe.sdr6.hu"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = probeVersion
     }
@@ -26,6 +27,8 @@ android {
 }
 kotlin { jvmToolchain(libs.versions.jdk.get().toInt()) }
 dependencies {
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.bouncycastle)
