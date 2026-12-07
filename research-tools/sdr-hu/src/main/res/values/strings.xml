@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">SDR6 на ГУ</string>
+    <string name="starting">Проверяю список USB…</string>
+    <string name="plugged">Отметить подключение SDR6</string>
+    <string name="unplugged">Отметить отключение SDR6</string>
+    <string name="save_copy">Сохранить копию журнала…</string>
+    <string name="usb_error">Ошибка чтения USB: %1$s\n%2$s</string>
+    <string name="status">Кандидатов SDR6 по VID/PID: %1$s\n%2$s</string>
+    <string name="saved">Журнал: Download/%1$s</string>
+    <string name="local_only">Журнал во внутренней памяти. Не удалось записать в Download. Нажмите «Сохранить копию журнала…». %1$s</string>
+    <string name="not_recorded">Ошибка записи журнала: %1$s</string>
+    <string name="copy_saved">Копия сохранена в выбранный файл.</string>
+    <string name="copy_error">Не удалось сохранить копию: %1$s</string>
+    <string name="picker_missing">На ГУ недоступен системный выбор файла.</string>
+    <string name="mark_failed">Запись не сохранилась</string>
+    <string name="started">Наблюдение началось</string>
+    <string name="changed">Список USB изменился</string>
+    <string name="plug_marked">Подключение отмечено</string>
+    <string name="unplug_marked">Отключение отмечено</string>
+</resources>
