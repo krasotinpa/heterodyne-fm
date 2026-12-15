@@ -71,8 +71,31 @@ private fun ZipFile.bytes(path: String, limit: Int): ByteArray {
     return raw
 }
 
-/** Installation checks every city. A verified, byte-identical ZIP needs only its directory on restart. */
-internal fun FullCatalogPointer.open(fileOnDisk: File, areaLabel: (String) -> String?, verifyCities: Boolean): CatalogSet {
+// Bind the compact counts in directory order to the exact archive. Cache damage only costs a rescan.
+private fun FullCatalogPointer.stationCounts(cities: Map<String, CityFile>, zip: ZipFile,
+    cache: File?, verifyCities: Boolean): Map<String, Int> {
+    fun checksum(data: String) = sha256((hash + data).toByteArray())
+    if (!verifyCities && cache != null) {
+        runCatching {
+            val text = cache.inputStream().use { it.boundedBytes(64 + MAX_CITIES * 4) }.decodeToString()
+            val data = text.drop(64)
+            require(text.take(64) == checksum(data))
+            val counts = data.split(',').map(String::toInt)
+            require(counts.size == cities.size && counts.all { it in 1..500 })
+            return cities.keys.zip(counts).toMap()
+        }
+    }
+    val counts = cities.mapValues { it.value.read(zip).stations.size }
+    if (cache != null) runCatching {
+        val data = counts.values.joinToString(",")
+        cache.writeText(checksum(data) + data)
+    }
+    return counts
+}
+
+/** Installation checks every city. A verified, byte-identical ZIP needs only its directory and counts on restart. */
+internal fun FullCatalogPointer.open(fileOnDisk: File, areaLabel: (String) -> String?, verifyCities: Boolean,
+    countsFile: File? = null): CatalogSet {
     require(fileOnDisk.length() == size.toLong()) { "ZIP size" }
     val original = fileOnDisk.inputStream().use { it.boundedBytes(size) }
     verify(original)
@@ -116,8 +139,8 @@ internal fun FullCatalogPointer.open(fileOnDisk: File, areaLabel: (String) -> St
         }
         require(cities.values.map { it.region.areaId }.toSet() == labels.keys) { "Unreferenced area" }
         require(paths == setOf(DIRECTORY)) { "Unexpected ZIP member" }
-        if (verifyCities) cities.values.forEach { it.read(zip) }
-        CatalogSet(revision, cities.mapValues { it.value.region }) { id ->
+        val counts = stationCounts(cities, zip, countsFile, verifyCities)
+        CatalogSet(revision, cities.mapValues { it.value.region }, counts) { id ->
             cities[id]?.let { city ->
                 try {
                     ZipFile(fileOnDisk).use(city::read)

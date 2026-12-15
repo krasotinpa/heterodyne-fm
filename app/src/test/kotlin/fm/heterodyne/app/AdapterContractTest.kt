@@ -115,6 +115,35 @@ class AdapterContractTest : RadioUiContractTest() {
         assertEquals(1, starts)
     }
 
+    @Test fun queuedCityChangesKeepFrequencyAndExpireOnMotionOrNewRevision() = with(fixture) {
+        openRadio()
+        val frequency = radio.state.value.tuning.confirmed!!
+        fun city(id: String) = assertEquals(Admission.Accepted, send(RadioAction.SelectRegion(id)))
+        send(RadioAction.EnterParking)
+        city("yaroslavl")
+        city("moskva")
+        city("moskva")
+        settle()
+        val before = radio.state.value.stations
+        assertEquals("moskva", before.activeRegionId)
+        assertEquals(listOf("moskva", "yaroslavl"), before.frequentIds)
+        city("yaroslavl")
+        module.updateDriving(true)
+        module.updateDriving(false)
+        send(RadioAction.EnterParking)
+        settle()
+        assertEquals(before, radio.state.value.stations)
+        assertEquals(Admission.Accepted, send(RadioAction.UpdateCatalog))
+        network.removeFirst().run()
+        city("yaroslavl") // Still selectable as an obsolete city after installation.
+        settle()
+        assertEquals(CatalogUpdate.Updated("2026-11-30"), radio.state.value.stations.catalogUpdate)
+        assertEquals("moskva", radio.state.value.stations.activeRegionId)
+        assertEquals(before.frequentIds, radio.state.value.stations.frequentIds)
+        assertEquals(frequency.frequencyKhz, radio.state.value.tuning.confirmed!!.frequencyKhz)
+        assertEquals(0, transport.sendCount)
+    }
+
     @Test fun motionCancelsQueuedWriteAndDownloadedCatalogAfterParkingReopens() = with(fixture) {
         openRadio()
         val before = radio.state.value.stations

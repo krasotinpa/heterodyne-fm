@@ -65,6 +65,36 @@ class FirstInstallTest {
         assertTrue(ids("гггщщщ").isEmpty())
     }
 
+    @Test fun everyCityShowsItsOwnDirectorySize() {
+        val screen = load().screen
+        val sizes = screen.view().regions.associate { it.id to it.stationCount }
+        assertEquals(2506, sizes.size)
+        assertEquals(8937, sizes.values.filterNotNull().sum())
+        assertEquals(listOf(52, 23, 16, 11),
+            listOf("Москва", "Ярославль", "Рыбинск", "Углич").map { name ->
+                screen.regions.single { it.name == name }.stationCount
+            })
+        assertEquals(screen.directory!!.catalogs.associate { it.region.id to it.stations.size }, sizes)
+    }
+
+    @Test fun frequentCitiesRankSuccessfulChangesAcrossRestart() {
+        file().delete()
+        val session = load()
+        val ids = listOf("moskva", "yaroslavl", "svetlyy-32", "svetlyy-58", "svetlyy-14", "svetlyy-81")
+        assertTrue(session.screen.view().frequentIds.isEmpty())
+        fun select(id: String) {
+            session.selectRegion(id)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        (ids + ids.take(2)).forEach(::select)
+        val ranked = listOf(ids[1], ids[0], ids[5], ids[4], ids[3])
+        val before = session.screen.state
+        select(ids[1])
+        assertEquals(before, session.screen.state)
+        assertEquals(ranked, session.screen.view().frequentIds)
+        assertEquals(ranked, load().screen.view().frequentIds)
+    }
+
     @Test fun missingFileSeedsBothRegionsAndPersistsBeforeAnyEdit() {
         file().delete()
         val session = load()
@@ -119,6 +149,7 @@ class FirstInstallTest {
                     "entries":[{"band":"FM","frequencyKhz":$frequency,"name":"$oldName","catalogId":"$catalogId"},
                                {"band":"FM","frequencyKhz":90100,"name":"Моя"}]}]}}}""")
                 val first = load()
+                assertTrue(first.screen.view().frequentIds.isEmpty())
                 assertEquals(id, first.screen.state!!.selectedRegion)
                 assertEquals(id, first.screen.catalog!!.region.id)
                 assertEquals("Дорога", first.screen.state!!.regionSelections(id).activeName)

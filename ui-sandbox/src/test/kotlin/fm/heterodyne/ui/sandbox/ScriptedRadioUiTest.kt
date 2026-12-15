@@ -14,6 +14,10 @@ class ScriptedRadioUiTest {
         assertEquals("svetlyy-north", after.stations.activeRegionId)
         assertNotEquals(before.stations.catalog, after.stations.catalog)
         assertEquals(before.tuning, after.tuning)
+        assertEquals(listOf("svetlyy-north"), after.stations.frequentIds)
+        radio.failNextCityWrite()
+        radio.dispatch(RadioAction.SelectRegion("svetlyy-south"))
+        assertEquals(after.stations.copy(dataIssue = DataIssue.SaveFailed), radio.state.value.stations)
         radio.moving(true)
         assertTrue(radio.dispatch(RadioAction.SelectRegion("svetlyy-south")) is Admission.Rejected)
     }
@@ -25,6 +29,7 @@ class ScriptedRadioUiTest {
         radio.dispatch(RadioAction.ExitParking)
         val state = radio.state.value
         assertNull(state.stations.activeRegionId)
+        assertTrue(state.stations.frequentIds.isEmpty())
         assertFalse(Control.ActivateSelection in state.enabled)
         assertFalse(Control.SelectStation in state.enabled)
         assertTrue(Control.TuneFrequency in state.enabled)

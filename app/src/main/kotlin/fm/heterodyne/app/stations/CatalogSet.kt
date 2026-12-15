@@ -82,11 +82,13 @@ class ZipCatalogReader(input: InputStream) : CatalogReader {
 class CatalogSet internal constructor(
     val revision: String,
     regions: Map<String, Region>,
+    stationCounts: Map<String, Int>,
     private val readCity: (String) -> Catalog?,
 ) {
+    val stationCounts: Map<String, Int> = Collections.unmodifiableMap(stationCounts.toMap())
     val regions: Map<String, Region> = Collections.unmodifiableMap(regions.toMap())
     private constructor(revision: String, cities: Map<String, Catalog>) :
-        this(revision, cities.mapValues { it.value.region }, cities::get)
+        this(revision, cities.mapValues { it.value.region }, cities.mapValues { it.value.stations.size }, cities::get)
     constructor(revision: String, catalogs: List<Catalog>) : this(revision, catalogs.associate {
         it.region.id to it.copy(stations = Collections.unmodifiableList(it.stations.toList()))
     })

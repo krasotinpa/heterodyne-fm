@@ -226,6 +226,22 @@ class ParkingSessionTest {
         assertEquals("Ярославль", restarted.screen.catalog!!.region.name)
     }
 
+    @Test fun revokedParkingAccessBeforeCityWriteLeavesHistoryAndFileIntact() {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.filesDir, "stations.json")
+        val session = StationsSession(context, Handler(Looper.getMainLooper()))
+        load(session)
+        val before = file.readText()
+        var admitted = true
+        session.captureAccess = { { admitted.also { admitted = false } } }
+        session.selectRegion("yaroslavl")
+        load(session)
+        assertFalse(admitted)
+        assertEquals(before, file.readText())
+        assertNull(session.screen.state!!.selectedRegion)
+        assertTrue(session.screen.state!!.cityVisits.isEmpty())
+    }
+
     @Test fun delayedEditFromOldRegionDoesNotChangeNewRegion() {
         val context = RuntimeEnvironment.getApplication()
         val entry = StationEntry(90300)
@@ -243,7 +259,7 @@ class ParkingSessionTest {
         // Both operations are pending while the UI still holds the Moscow snapshot.
         assertEquals("moskva", session.screen.state!!.selectedRegion)
         drain(queued)
-        assertEquals(initial.copy(selectedRegion = "yaroslavl",
+        assertEquals(initial.copy(selectedRegion = "yaroslavl", cityVisits = listOf(CityVisit("yaroslavl", 1)),
             regionNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославль"),
             regionAreaNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославская область")), session.screen.state)
     }

@@ -23,7 +23,7 @@ internal enum class Scenario(val title: String, vararg val cues: Cue) {
     Selection("Изменена Подборка", Cue("Сменить Подборку") { act(RadioAction.ActivateSelection("stand", "Вторая")) }),
     Profiles("Два профиля", Cue("Отключить выбранный приёмник") { detach() }),
     Motion("Движение и стоянка", Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
-    Cities("Выбор города", Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
+    Cities("Выбор города", Cue("Отказ записи") { failNextCityWrite() }, Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
     Rds("Эфирное имя и RadioText", Cue("30 с без RDS", 30_000) { expireRds() }),
     Themes("Светлая и тёмная Темы", Cue("Тёмная тема") { theme(ThemeChoice.Dark) }),
 }
@@ -34,9 +34,9 @@ internal val first = StationView(90300, "Маяк стенда")
 internal val second = StationView(101200, "Орбита стенда")
 
 private val cityStations = mapOf(
-    RegionView("svetlyy-south", "Светлый", false, "Оренбургская область") to first,
+    RegionView("svetlyy-south", "Светлый", false, "Оренбургская область", 1) to first,
     RegionView("retired", "Старый город", true, "Саратовская область") to second,
-    RegionView("svetlyy-north", "Светлый", false, "Ханты-Мансийский автономный округ — Югра") to second,
+    RegionView("svetlyy-north", "Светлый", false, "Ханты-Мансийский автономный округ — Югра", 1) to second,
 )
 
 internal fun StationsView.selectSandboxCity(city: RegionView): StationsView {
@@ -50,12 +50,12 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
     val entries = listOf(first, second)
     val selections = listOf(SelectionView("Первая", entries), SelectionView("Вторая", entries.reversed()))
     val stations = StationsView(
-        loaded = true, regions = listOf(RegionView("stand", "Регион стенда", false)), activeRegionId = "stand",
+        loaded = true, regionIndex = RegionIndex(listOf(RegionView("stand", "Регион стенда", false, stationCount = entries.size))), activeRegionId = "stand",
         selections = selections, activeSelectionName = selections.first().name,
         catalog = entries.map { CatalogStationView(it.frequencyKhz.toString(), it.frequencyKhz, requireNotNull(it.name)) },
         catalogSource = null, dataIssue = null, editIssue = null, catalogUpdate = CatalogUpdate.Idle,
     )
-    val cities = if (scenario == Scenario.Cities) stations.copy(regions = cityStations.keys.toList())
+    val cities = if (scenario == Scenario.Cities) stations.copy(regionIndex = RegionIndex(cityStations.keys.toList()))
         .selectSandboxCity(cityStations.keys.first()) else stations
     val inParking = scenario in listOf(Scenario.Profiles, Scenario.Motion, Scenario.Cities)
     val selected = if (scenario == Scenario.Rds) ReceiverOption(ReceiverId("rds-stand"), "Стенд RDS") else module

@@ -88,7 +88,7 @@ enum class FocusEffect { None, Normal, Ducking, Muted, PermanentLossContinuing, 
 
 data class StationsView(
     val loaded: Boolean,
-    val regions: List<RegionView>,
+    val regionIndex: RegionIndex,
     val activeRegionId: String?,
     val selections: List<SelectionView>,
     val activeSelectionName: String?,
@@ -96,9 +96,17 @@ data class StationsView(
     val catalogSource: CatalogSourceView?,
     val dataIssue: DataIssue?,
     val editIssue: EditIssue?,
-    val catalogUpdate: CatalogUpdate
-)
-data class RegionView(val id: String, val name: String, val obsolete: Boolean)
+    val catalogUpdate: CatalogUpdate,
+    val frequentIds: List<String> = emptyList(),
+) {
+    val regions get() = regionIndex.cities
+}
+data class RegionIndex(val cities: List<RegionView>) {
+    val areas: Map<String?, List<RegionView>> = cities.groupBy { it.areaName }
+    val byId: Map<String, RegionView> = cities.associateBy { it.id }
+}
+data class RegionView(val id: String, val name: String, val obsolete: Boolean,
+                      val areaName: String? = null, val stationCount: Int? = null)
 data class SelectionView(val name: String, val entries: List<StationView>)
 data class CatalogStationView(val id: String, val frequencyKhz: Int, val name: String)
 data class CatalogSourceView(val name: String, val url: String)
@@ -310,13 +318,18 @@ data class AudioMetrics(
 Пропуск и выход сохраняют частоту и незаданный город. Настройки показывают «территория / город». В Эфире виден только город с учётом приоритета R21.
 
 Для сравнения поиск игнорирует регистр и различие е/ё. Исходное написание сохраняется на экране.
-Одноимённые города разных территорий различает полная подпись. В одной территории совпадения после нормализации получают счётчик из собственного массива `stations`.
+При пересборке клиентов передайте `regionIndex = RegionIndex(regions)` вместо аргумента `regions` конструктора и метода `copy`.
+Чтение `StationsView.regions` остаётся доступным. Хранилище готовит `StationsView.regionIndex`. Поле `cities` содержит отсортированные города, `areas` группирует их по русской подписи территории, `byId` связывает ID с городом.
+Для неизвестной территории ключ равен `null`. Каждый доступный город получает `stationCount` из собственного массива `stations`. У Устаревшего Региона счётчик отсутствует.
+Поле `frequentIds` содержит до пяти ID по убыванию числа успешных смен. Равенство решает более свежий выбор.
+Форма хранит запрос, фокус, открытую территорию, вид и позиции списков. Действие `SelectRegion(id)` оставляет её открытой.
+Перед исполнением очередь проверяет допуск Стоянки и Ревизию. При отказе записи `SaveFailed` сопровождает прежние выбор и историю. Частота сохраняется.
 В Саратовской области «Пугачев · 1 станция» выбирает `pugachev-65`, «Пугачёв · 6 станций» — `pugachyov-65`.
 Выбор и Подборки следуют за ID города при смене территории. Порядок строк указателя не меняет выбор.
 
 За проверку ZIP, городских файлов, русских подписей и атомарную замену отвечает Core.
 Если в APK нет подписи нового `areaId`, UI сообщает о необходимости обновить приложение и продолжает показывать активный снимок.
-Эти правила задают требования к следующей версии реализации. [Формат и матрица совместимости](../adr/0009-catalog-repository.md) · [Правила выдачи](https://github.com/krasotinpa/heterodyne-fm/issues/369#issuecomment-7260555818).
+[Формат и матрица совместимости](../adr/0009-catalog-repository.md) · [Правила выдачи](https://github.com/krasotinpa/heterodyne-fm/issues/369#issuecomment-7260555818).
 
 ### Конфликт действий
 

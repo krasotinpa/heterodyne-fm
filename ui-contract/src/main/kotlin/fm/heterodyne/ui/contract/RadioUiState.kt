@@ -53,7 +53,7 @@ enum class FocusEffect { None, Normal, Ducking, Muted, PermanentLossContinuing, 
 
 data class StationsView(
     val loaded: Boolean,
-    val regions: List<RegionView>,
+    val regionIndex: RegionIndex,
     val activeRegionId: String?,
     val selections: List<SelectionView>,
     val activeSelectionName: String?,
@@ -61,8 +61,11 @@ data class StationsView(
     val catalogSource: CatalogSourceView?,
     val dataIssue: DataIssue?,
     val editIssue: EditIssue?,
-    val catalogUpdate: CatalogUpdate
-)
+    val catalogUpdate: CatalogUpdate,
+    val frequentIds: List<String> = emptyList(),
+) {
+    val regions get() = regionIndex.cities
+}
 data class RegionView(val id: String, val name: String, val obsolete: Boolean, val areaName: String? = null,
                       val stationCount: Int? = null) {
     // The catalog publisher prepares these once on its storage queue.

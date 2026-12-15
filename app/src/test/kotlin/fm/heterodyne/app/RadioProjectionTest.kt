@@ -6,6 +6,7 @@ import fm.heterodyne.app.module.TransitionState
 import fm.heterodyne.app.stations.Catalog
 import fm.heterodyne.app.stations.CatalogSet
 import fm.heterodyne.app.stations.StationsState
+import fm.heterodyne.ui.contract.RegionIndex
 import fm.heterodyne.ui.contract.matchingRegions
 import fm.heterodyne.app.stations.CatalogSource
 import fm.heterodyne.app.stations.Region
@@ -19,8 +20,8 @@ class RadioProjectionTest {
             Catalog(1, "test", Region("r$i", name), CatalogSource("test", "https://example.org"), emptyList())
         }
         assertEquals(listOf("Ель", "ель", "ёлка", "Ёлка", "Жуков"),
-            StationsScreenState(regions = sortedRegions(fm.heterodyne.app.stations.CatalogSet("test", catalogs),
-                fm.heterodyne.app.stations.StationsState.defaults())).view().regions.map { it.name })
+            StationsScreenState(regionIndex = RegionIndex(sortedRegions(fm.heterodyne.app.stations.CatalogSet("test", catalogs),
+                fm.heterodyne.app.stations.StationsState.defaults()))).view().regions.map { it.name })
     }
 
     @Test fun exactMultiwordCitiesRankFirstAndRepeatedQueriesNeverReadCityFiles() {
@@ -31,16 +32,16 @@ class RadioProjectionTest {
             Region("east", "Новый Берег", "Республика Алтай"),
         )
         val reads = mutableListOf<String>()
-        val directory = CatalogSet("test", cities.associateBy { it.id }) { id ->
+        val directory = CatalogSet("test", cities.associateBy { it.id }, cities.associate { it.id to 1 }) { id ->
             reads.add(id)
             Catalog(1, "test", cities.single { it.id == id }, CatalogSource("test", "https://example.org"), emptyList())
         }
         val regions = sortedRegions(directory, StationsState.defaults())
-        assertEquals(listOf("a", "z"), reads)
+        assertTrue(reads.isEmpty())
         assertEquals(listOf("east", "a", "z", "other"), regions.matchingRegions("БЕРЕГ новый").map { it.id })
         assertEquals(listOf("other", "east", "a", "z"), regions.matchingRegions("бер но").map { it.id })
         assertEquals(listOf("a", "z"), regions.matchingRegions("новый обл берег").map { it.id })
-        assertEquals(listOf("a", "z"), reads)
+        assertTrue(reads.isEmpty())
     }
 
     @Test fun receiverProblemsOutrankAnEmptySelection() {

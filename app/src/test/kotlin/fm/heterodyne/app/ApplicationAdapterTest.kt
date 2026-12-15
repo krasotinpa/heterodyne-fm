@@ -44,9 +44,13 @@ class ApplicationAdapterTest : AdapterFixture() {
             onNodeWithTag("settings-regions").assertDoesNotExist()
             runOnUiThread { module.updateDriving(false) }
             onNodeWithContentDescription("Стоянка").performClick()
-            onAllNodes(hasClickAction() and hasText(" / ", substring = true)).onFirst().performClick()
+            onNodeWithTag("city-query").performTextReplacement("све орен")
+            onNodeWithTag("city:svetlyy-58").performClick()
             runOnUiThread { drainStorage() }
-            assertNotNull(radio.state.value.stations.activeRegionId)
+            assertEquals("svetlyy-58", radio.state.value.stations.activeRegionId)
+            onNodeWithTag("city-query").assertTextEquals("све орен")
+            runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+            onNodeWithTag("region-button").performScrollTo().assertTextEquals("Регион: Оренбургская область / Светлый ›")
             onNodeWithText("← Эфир").performClick()
             onNodeWithTag("efir-frequency").assertTextEquals("90,3")
         }

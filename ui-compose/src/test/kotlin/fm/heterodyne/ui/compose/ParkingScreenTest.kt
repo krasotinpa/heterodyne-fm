@@ -334,7 +334,7 @@ class ParkingScreenTest {
             CompositionLocalProvider(LocalUriHandler provides object : UriHandler {
                 override fun openUri(uri: String) { throw android.content.ActivityNotFoundException() }
             }) {
-                ParkingScreen(parking(stationsView().copy(regions = regions,
+                ParkingScreen(parking(stationsView().copy(regionIndex = RegionIndex(regions),
                     catalogSource = CatalogSourceView("vcfm.ru", "https://vcfm.ru/")))) {
                     if (it is RadioAction.SelectRegion) selected.add(it.id)
                 }
@@ -352,6 +352,7 @@ class ParkingScreenTest {
         compose.onNodeWithText("Москва ✓").assertIsSelected()
         compose.onNodeWithText("Ярославль").performClick()
         assertEquals(listOf("yaroslavl"), selected)
+        compose.onNodeWithText("← Настройки").performClick()
         compose.onNodeWithText("О приложении").performClick()
         compose.onNodeWithText("Версия test-version").assertIsDisplayed()
         compose.onNodeWithText("Источник: vcfm.ru").performClick()

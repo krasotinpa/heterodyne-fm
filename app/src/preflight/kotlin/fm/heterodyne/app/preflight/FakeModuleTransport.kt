@@ -9,6 +9,7 @@ import fm.heterodyne.app.module.UsbTransport
 class FakeModuleTransport : UsbTransport, UsbAudioPort {
     private val fake = FakeTransport()
     val isOpen get() = fake.isOpen
+    val sendCount get() = fake.sendCount
     private var cid = 28
     private var fm = true
     private var sequence = 0

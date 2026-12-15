@@ -62,11 +62,11 @@ internal fun StationsScreenState.view(): StationsView {
     val id = state?.selectedRegion
     val selections = id?.let { state.regionSelections(it) }
     return StationsView(state != null,
-        regions,
+        regionIndex,
         id, selections?.selections.orEmpty().map { SelectionView(it.name, it.entries.map(StationEntry::view).readOnly()) }.readOnly(),
         selections?.activeName, catalog?.stations.orEmpty().map { CatalogStationView(it.id, it.frequencyKhz, it.name) }.readOnly(),
         catalog?.source?.let { CatalogSourceView(it.text, it.url) }, typedDataIssue,
-        editIssue, update)
+        editIssue, update, state?.frequentIds.orEmpty())
 }
 
 internal fun StationsView.station(khz: Int): StationView {

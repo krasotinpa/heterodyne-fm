@@ -69,6 +69,15 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
         if (page == "Подборки" && destination != page) clearIssue()
         page = destination
     }
+    var regionsOpen by remember { mutableStateOf(false) }
+    if (offerCity || regionsOpen) {
+        val skip = offerCity && regionId == null
+        RegionPicker(screen, state.enabled, skip, send) {
+            regionsOpen = false
+            navigate(if (skip) "Меню стоянки" else "Настройки")
+        }
+        return
+    }
     val toolsAvailable = diagnostics.developerEnabled
     LaunchedEffect(toolsAvailable) {
         if (!toolsAvailable && page == "Режим разработчика") page = "Диагностика"
@@ -102,95 +111,88 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                 EditIssue.NotFound -> Label("Подборка или Станция не найдены", 18)
                 else -> Unit
             }
-            when (if (offerCity) "Выбор города" else page) {
+            when (page) {
                 "Меню стоянки" -> Label("Режим стоянки", 24)
                 "Диагностика" -> DiagnosticsScreen(state, send)
                 "Режим разработчика" -> if (toolsAvailable) {
                     DisposableEffect(onToolsClosed) { onDispose(onToolsClosed) }
                     DeveloperToolsScreen(diagnostics, state.enabled, send)
                 }
-                "Настройки", "Выбор города" -> {
-                    var regionsOpen by remember(offerCity) { mutableStateOf(false) }
+                "Настройки" -> {
                     val gap = tokenDp("size.settings.gap")
-                    if (offerCity || regionsOpen) {
-                        RegionPicker(screen, state.enabled, offerCity, send) {
-                            if (offerCity) navigate("Меню стоянки") else regionsOpen = false
+                    // Keep scroll state only for this visit; rememberScrollState uses rememberSaveable.
+                    val scroll = remember { androidx.compose.foundation.ScrollState(0) }
+                    Column(Modifier.width(tokenDp("size.settings.contentWidth")).weight(1f)
+                        .verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        if (receiver.availableProfiles.size > 1) {
+                            SettingsGroup("Приёмник", first = true)
+                            SettingsOptions(receiver.availableProfiles, { it.displayName }, { it.id == receiver.selected },
+                                { setting(SettingChange.Receiver(it.id)) }, enabled = canSet, description = { it.displayName })
                         }
-                    } else {
-                        // Keep scroll state only for this visit; rememberScrollState uses rememberSaveable.
-                        val scroll = remember { androidx.compose.foundation.ScrollState(0) }
-                        Column(Modifier.width(tokenDp("size.settings.contentWidth")).weight(1f)
-                            .verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
-                            if (receiver.availableProfiles.size > 1) {
-                                SettingsGroup("Приёмник", first = true)
-                                SettingsOptions(receiver.availableProfiles, { it.displayName }, { it.id == receiver.selected },
-                                    { setting(SettingChange.Receiver(it.id)) }, enabled = canSet, description = { it.displayName })
+                        SettingsGroup("Запуск", first = receiver.availableProfiles.size <= 1)
+                        Control("Играть последнюю Станцию при запуске", canSet,
+                            { setting(SettingChange.Autostart(!settings.autostart)) }, Modifier.fillMaxWidth(),
+                            selected = settings.autostart, settings = true)
+                        SettingsText("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
+                        if (settings.transitionSignal != null || settings.seekLimitSeconds != null) {
+                            SettingsGroup("Поиск и Переход")
+                            if (settings.transitionSignal != null) {
+                                SettingsText("Сигнал Перехода")
+                                SettingsOptions(SignalChoice.entries, { it.title }, { it == settings.transitionSignal },
+                                    { setting(SettingChange.TransitionSignal(it)) }, enabled = canSet)
                             }
-                            SettingsGroup("Запуск", first = receiver.availableProfiles.size <= 1)
-                            Control("Играть последнюю Станцию при запуске", canSet,
-                                { setting(SettingChange.Autostart(!settings.autostart)) }, Modifier.fillMaxWidth(),
-                                selected = settings.autostart, settings = true)
-                            SettingsText("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
-                            if (settings.transitionSignal != null || settings.seekLimitSeconds != null) {
-                                SettingsGroup("Поиск и Переход")
-                                if (settings.transitionSignal != null) {
-                                    SettingsText("Сигнал Перехода")
-                                    SettingsOptions(SignalChoice.entries, { it.title }, { it == settings.transitionSignal },
-                                        { setting(SettingChange.TransitionSignal(it)) }, enabled = canSet)
-                                }
-                                if (settings.seekLimitSeconds != null) {
-                                    SettingsText("Предел Поиска")
-                                    val columns = DesignTokens.number("size.settings.seekLimitColumns").toInt()
-                                    val cellWidth = (tokenDp("size.settings.contentWidth") - gap * (columns - 1)) / columns
-                                    (10..60 step 5).chunked(columns).forEach { row ->
-                                        SettingsOptions(row, { "$it с" }, { it == settings.seekLimitSeconds },
-                                            { setting(SettingChange.SeekLimit(it)) }, enabled = canSet, width = cellWidth)
-                                    }
+                            if (settings.seekLimitSeconds != null) {
+                                SettingsText("Предел Поиска")
+                                val columns = DesignTokens.number("size.settings.seekLimitColumns").toInt()
+                                val cellWidth = (tokenDp("size.settings.contentWidth") - gap * (columns - 1)) / columns
+                                (10..60 step 5).chunked(columns).forEach { row ->
+                                    SettingsOptions(row, { "$it с" }, { it == settings.seekLimitSeconds },
+                                        { setting(SettingChange.SeekLimit(it)) }, enabled = canSet, width = cellWidth)
                                 }
                             }
-                            if (Feature.Rds in receiver.features) {
-                                SettingsGroup("Эфирное имя (PS)")
-                                SettingsOptions(PsDisplay.entries, { when (it) {
-                                    PsDisplay.Hidden -> "Скрывать"
-                                    PsDisplay.WhenDifferent -> "При отличии"
-                                    PsDisplay.Always -> "Всегда"
-                                } }, { it == settings.psDisplay }, { setting(SettingChange.Ps(it)) }, enabled = canSet)
-                            }
-                            SettingsGroup("Вид")
-                            SettingsRow("Тема") {
-                                SettingsOptions(ThemeChoice.entries, { it.title }, { it == settings.theme }, { setting(SettingChange.Theme(it)) }, enabled = canSet)
-                            }
-                            SettingsRow("Палитра") {
-                                SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, enabled = canSet,
-                                    width = tokenDp("size.settings.paletteCard"), card = true)
-                            }
-                            SettingsRow("Отметка на шкале") {
-                                SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker }, { setting(SettingChange.Marker(it)) }, enabled = canSet,
-                                    width = tokenDp("size.settings.markerCard"), card = true)
-                            }
-                            SettingsRow("Кнопка «Стоянка»") {
-                                SettingsText("Подпись")
-                                SettingsOptions(listOf(true, false), { if (it) "Вкл" else "Выкл" },
-                                    { it == settings.parkShowLabel }, { setting(SettingChange.ParkLabel(it)) }, enabled = canSet)
-                            }
-                            SettingsRow("Размер пиктограммы") {
-                                SettingsOptions(listOf(false, true), { if (it) "Крупный" else "Обычный" },
-                                    { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
-                            }
-                            SettingsGroup("Справочник")
-                            Control(if (screen.catalogUpdate == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
-                                Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
-                            when (val update = screen.catalogUpdate) {
-                                CatalogUpdate.NoUpdate -> SettingsText("Нет обновлений")
-                                CatalogUpdate.AppUpdateRequired -> SettingsText("Для новой территории обновите приложение")
-                                CatalogUpdate.Failed -> SettingsText("Не удалось обновить Справочник")
-                                is CatalogUpdate.Updated -> SettingsText("Справочник обновлён: Ревизия ${update.revision}")
-                                else -> Unit
-                            }
-                            SettingsGroup("Регион")
-                            Control("Регион: ${screen.regions.firstOrNull { it.id == regionId }?.displayName ?: "Выбрать город"} ›", true, { regionsOpen = true },
-                                Modifier.fillMaxWidth().testTag("region-button"), settings = true, settingsCard = true)
                         }
+                        if (Feature.Rds in receiver.features) {
+                            SettingsGroup("Эфирное имя (PS)")
+                            SettingsOptions(PsDisplay.entries, { when (it) {
+                                PsDisplay.Hidden -> "Скрывать"
+                                PsDisplay.WhenDifferent -> "При отличии"
+                                PsDisplay.Always -> "Всегда"
+                            } }, { it == settings.psDisplay }, { setting(SettingChange.Ps(it)) }, enabled = canSet)
+                        }
+                        SettingsGroup("Вид")
+                        SettingsRow("Тема") {
+                            SettingsOptions(ThemeChoice.entries, { it.title }, { it == settings.theme }, { setting(SettingChange.Theme(it)) }, enabled = canSet)
+                        }
+                        SettingsRow("Палитра") {
+                            SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, enabled = canSet,
+                                width = tokenDp("size.settings.paletteCard"), card = true)
+                        }
+                        SettingsRow("Отметка на шкале") {
+                            SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker }, { setting(SettingChange.Marker(it)) }, enabled = canSet,
+                                width = tokenDp("size.settings.markerCard"), card = true)
+                        }
+                        SettingsRow("Кнопка «Стоянка»") {
+                            SettingsText("Подпись")
+                            SettingsOptions(listOf(true, false), { if (it) "Вкл" else "Выкл" },
+                                { it == settings.parkShowLabel }, { setting(SettingChange.ParkLabel(it)) }, enabled = canSet)
+                        }
+                        SettingsRow("Размер пиктограммы") {
+                            SettingsOptions(listOf(false, true), { if (it) "Крупный" else "Обычный" },
+                                { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
+                        }
+                        SettingsGroup("Справочник")
+                        Control(if (screen.catalogUpdate == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
+                            Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
+                        when (val update = screen.catalogUpdate) {
+                            CatalogUpdate.NoUpdate -> SettingsText("Нет обновлений")
+                            CatalogUpdate.AppUpdateRequired -> SettingsText("Для новой территории обновите приложение")
+                            CatalogUpdate.Failed -> SettingsText("Не удалось обновить Справочник")
+                            is CatalogUpdate.Updated -> SettingsText("Справочник обновлён: Ревизия ${update.revision}")
+                            else -> Unit
+                        }
+                        SettingsGroup("Регион")
+                        Control("Регион: ${screen.regionIndex.byId[regionId]?.markedName ?: "Выбрать город"} ›", true, { regionsOpen = true },
+                            Modifier.fillMaxWidth().testTag("region-button"), settings = true, settingsCard = true)
                     }
                 }
                 "Подборки" -> if (regionId != null && active != null) {

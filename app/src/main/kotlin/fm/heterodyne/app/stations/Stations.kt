@@ -131,6 +131,8 @@ data class SessionStation(val frequencyKhz: Int) {
     }
 }
 
+data class CityVisit(val id: String, val count: Long)
+
 data class StationsState(
     val selectedRegion: String?,
     val regions: Map<String, RegionSelections>,
@@ -138,7 +140,18 @@ data class StationsState(
     val lastPlayed: Boolean = false,
     val regionNames: Map<String, String> = emptyMap(),
     val regionAreaNames: Map<String, String> = emptyMap(),
+    // Newest first. Stable sorting resolves ties without relying on the device clock.
+    val cityVisits: List<CityVisit> = emptyList(),
 ) {
+    val frequentIds: List<String> = Collections.unmodifiableList(cityVisits.sortedByDescending { it.count }.take(5).map { it.id })
+
+    fun selectCity(id: String): StationsState {
+        if (id == selectedRegion) return this
+        val count = cityVisits.firstOrNull { it.id == id }?.count ?: 0L
+        return copy(selectedRegion = id, regions = regions + (id to regionSelections(id)),
+            cityVisits = listOf(CityVisit(id, count + 1)) + cityVisits.filterNot { it.id == id })
+    }
+
     fun regionSelections(id: String?): RegionSelections = regions[id] ?: RegionSelections.defaults()
 
     companion object {

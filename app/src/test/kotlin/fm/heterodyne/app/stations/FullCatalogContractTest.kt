@@ -167,7 +167,7 @@ class FullCatalogContractTest {
             { it.getJSONArray("regions").getJSONObject(0).put("revision", "2026-02-31") },
             { it.put("areas", JSONArray((1..257).map(Int::toString))) },
         )) {
-            assertTrue(store.install(catalogFixtureReader("2026-12-01", change)).isFailure)
+            assertTrue(store.install(catalogFixtureReader("2026-12-01", editDirectory = change)).isFailure)
             assertEquals(installed, store.active())
         }
     }
@@ -180,6 +180,17 @@ class FullCatalogContractTest {
         assertEquals(old.regions, store.active().regions)
         assertFalse(orphan.exists())
         assertEquals(52, old.catalog("moskva")!!.stations.size)
+    }
+
+    @Test fun missingOrCorruptCountsAreRebuiltFromTheVerifiedArchive() {
+        val dir = temp.newFolder()
+        val store = CatalogStore(dir, reader("places"), areaLabel = labels::get)
+        val expected = store.active().catalogs.associate { it.region.id to it.stations.size }
+        val cache = File(dir, "counts")
+        assertTrue(cache.delete())
+        assertEquals(expected, store.active().stationCounts)
+        cache.writeText("broken")
+        assertEquals(expected, store.active().stationCounts)
     }
 
     @Test fun heldSnapshotReadsItsVerifiedBytesAfterBackingFileWasTruncated() {

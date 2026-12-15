@@ -2,6 +2,13 @@ package fm.heterodyne.ui.contract
 
 import java.text.Normalizer
 
+/** The publisher groups the sorted rows once when a snapshot or its obsolete cities change. */
+data class RegionIndex(val cities: List<RegionView>) {
+    val areas: Map<String?, List<RegionView>> = java.util.Collections.unmodifiableMap(
+        cities.groupBy { it.areaName }.mapValues { java.util.Collections.unmodifiableList(it.value) })
+    val byId: Map<String, RegionView> = java.util.Collections.unmodifiableMap(cities.associateBy { it.id })
+}
+
 private val word = Regex("[\\p{L}\\p{N}]+")
 
 fun normalizedRegionName(text: String): String =
