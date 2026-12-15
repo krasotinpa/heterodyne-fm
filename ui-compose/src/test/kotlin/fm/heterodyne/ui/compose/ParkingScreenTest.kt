@@ -537,7 +537,7 @@ class ParkingScreenTest {
     @Test fun drivingClosesEditorAndDoesNotReopenItWhenStopped() {
         val driving = mutableStateOf(false)
         compose.setContent {
-            if (!driving.value) ParkingScreen(parking()) {} else EfirScreen(sampleRadio(driving = true)) {}
+            if (!driving.value) ParkingScreen(parking()) {} else EfirScreen(sampleRadio(driving = true), {})
         }
         compose.onNodeWithText("Подборки").performClick()
         compose.onNodeWithText("Сохранить текущую частоту").assertIsNotEnabled()

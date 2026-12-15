@@ -87,6 +87,13 @@
 | Токен | Размер, sp | Межстрочное, sp | Насыщенность | Семейство | Где |
 |---|---|---|---|---|---|
 | `font.style.freq` | 60 | 60 | 600 | ui | Частота в Эфире (трекинг -0.02 em) |
+| `font.style.efirTitle` | 34 | 40 | 600 | ui | Имя Станции вверху Эфира |
+| `font.style.efirStatus` | 22 | 26 | 500 | ui | Город и статус Эфира |
+| `font.style.efirReason` | 24 | 28 | 600 | ui | Причина выключения |
+| `font.style.efirStation` | 30 | 35 | 600 | ui | Имя на плашке Эфира |
+| `font.style.efirFrequency` | 22 | 25 | 600 | ui | Номер и частота на плашке Эфира |
+| `font.style.efirLabel` | 20 | 24 | 700 | ui | Боковые кнопки, Поиск и списки Эфира |
+| `font.style.efirSelection` | 19 | 24 | 700 | ui | Переключатель Подборок |
 | `font.style.band` | 32 | 32 | 800 | ui | Не используется: кнопки нет (ADR 0008) |
 | `font.style.bandBack` | 16 | 16 | 800 | ui | Не используется: кнопки нет (ADR 0008) |
 | `font.style.title` | 26 | 32 | 600 | ui | Имя Станции |
@@ -117,9 +124,13 @@
 | `size.window.maxHeight` | 667 |
 | `size.touch.min` | 48 |
 | `size.topBar.height` | 88 |
+| `size.topBar.heightLarge` | 116 |
+| `size.topBar.frequencyMin` | 160 |
 | `size.sideColumn.width` | 96 |
+| `size.sideColumn.widthLarge` | 120 |
 | `size.startStop.width` | 96 |
 | `size.startStop.height` | 72 |
+| `size.startStop.heightLarge` | 84 |
 | `size.bandButton.width` | 96 (место пусто, ADR 0008) |
 | `size.bandButton.height` | 72 |
 | `size.stationButton.width` | 96 |
@@ -137,7 +148,7 @@
 | `size.spectrum.heightCompact` | 32 |
 | `size.spectrum.bars` | 56 |
 | `size.scale.height` | 84 |
-| `size.scale.inset` | 24 |
+| `size.scale.inset` | 36 |
 | `size.scale.tickMinor` | 8 |
 | `size.scale.tickMajor` | 14 |
 | `size.scale.tickWidth` | 2 |
@@ -145,7 +156,7 @@
 | `size.scale.markPreset` | [5, 36] |
 | `size.scale.confirmed` | [8, 48], ширина уменьшается при плотных отметках |
 | `size.scale.preview` | [8, 56], контур цели Лупы |
-| `size.scale.marker.width` | 54 |
+| `size.scale.marker.width` | 68 |
 | `size.scale.marker.height` | 60 |
 | `size.scale.marker.baselineInset` | 22 |
 | `size.scale.marker.outline` | 2 |
@@ -155,7 +166,7 @@
 | `size.scale.marker.pinHeadCenter` | 39 |
 | `size.scale.marker.flagStem` | 3 |
 | `size.scale.marker.flagStemHeight` | 34 |
-| `size.scale.marker.flagWidth` | 54 |
+| `size.scale.marker.flagWidth` | 68 |
 | `size.scale.marker.flagHeight` | 26 |
 | `size.scale.marker.flagBottom` | 32 |
 | `size.scale.marker.flagTop` | 2 |
@@ -172,11 +183,13 @@
 | `size.scale.slider` | 4 |
 | `size.scale.sliderKnob` | 16 |
 | `size.plate.height` | 64 |
-| `size.plate.heightCompact` | 56 |
-| `size.plate.presetWidth` | 160 |
+| `size.plate.presetWidth` | 244 |
 | `size.plate.catalogColumns` | 5 |
+| `size.plate.heightLarge` | 84 |
+| `size.plate.presetWidthLarge` | 316 |
 | `size.setSwitcher.width` | 148 |
 | `size.setSwitcher.height` | 64 |
+| `size.setSwitcher.widthLarge` | 184 |
 | `size.loupe.height` | 96 |
 | `size.loupe.gapToScale` | 12 |
 | `size.loupe.stations` | 7 |
@@ -186,6 +199,7 @@
 | `size.loupe.neighbourAlpha` | 0.65 (без единиц; text на surface) |
 | `size.loupe.selectedShadow` | 6 dp; цвет shadow |
 | `size.rds.height` | 22 |
+| `size.rds.heightLarge` | 28 |
 | `size.editorRow.height` | 56 |
 | `size.editorRow.stride` | 64 |
 | `size.editorRow.iconButton` | 48 |
@@ -220,7 +234,7 @@
 | `space.plateGap` | 8 |
 | `space.cardPadding` | 18 |
 | `space.parkContent` | [20, 24] |
-| `space.ribbonFade` | 28 |
+| `space.ribbonFade` | 8 |
 | `radius.s` | 8 |
 | `radius.m` | 12 |
 | `radius.l` | 14 |

@@ -50,5 +50,5 @@ internal fun DeveloperBadge(enabled: Boolean, modifier: Modifier = Modifier) {
     BasicText("РАЗРАБОТЧИК", modifier
         .background(colors["bg"], RoundedCornerShape(DesignTokens.number("radius.s").dp))
         .border(DesignTokens.number("line.edge").dp, colors["accentText"], RoundedCornerShape(DesignTokens.number("radius.s").dp))
-        .padding(DesignTokens.number("space.plateGap").dp), style = designTextStyle("indicator", colors["accentText"]))
+        .padding(horizontal = tokenDp("space.plateGap"), vertical = 2.dp), style = designTextStyle("indicator", colors["accentText"]))
 }

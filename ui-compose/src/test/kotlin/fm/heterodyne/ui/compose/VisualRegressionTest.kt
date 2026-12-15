@@ -14,6 +14,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -119,6 +126,64 @@ class VisualRegressionTest {
     @Test @Config(qualifiers = WIDE)
     fun wideDarkLargeFontEfir() = efir(ResolvedTheme.Dark, 1.3f)
 
+    @Test @Config(qualifiers = COMPACT)
+    fun compactDarkEfir() = efir(ResolvedTheme.Dark, 1f)
+
+    @Test fun standardLightLargeFontEfir() = efir(ResolvedTheme.Light, 1.3f)
+
+    @Test @Config(qualifiers = WIDE)
+    fun wideLightEfir() = efir(ResolvedTheme.Light, 1f)
+
+    @Test @Config(qualifiers = WIDE)
+    fun wideDarkEfir() = efir(ResolvedTheme.Dark, 1f)
+
+    @Test @Config(qualifiers = WIDE)
+    fun wideLightLargeFontEfir() = efir(ResolvedTheme.Light, 1.3f)
+
+    private fun SemanticsNodeInteraction.checkStyle(size: Int, line: Int, ellipsis: Boolean = false) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(size.toFloat(), layout.layoutInput.style.fontSize.value)
+        assertEquals(line.toFloat(), layout.layoutInput.style.lineHeight.value)
+
+        assertEquals(ellipsis, layout.isLineEllipsized(0))
+        assertEquals(1, layout.lineCount)
+        if (!ellipsis) assertEquals(layout.layoutInput.text.length, layout.getLineEnd(0, visibleEnd = true))
+        assertTrue("${layout.layoutInput.text} must fit in ${layout.size}",
+            layout.getLineBottom(0) <= layout.size.height && layout.getLineRight(0) <= layout.size.width)
+    }
+
+    @Test @Config(qualifiers = "ru-rRU-w935dp-h493dp-land-mdpi")
+    fun smallestEfirKeepsWarningButtonsAndFirstRow() {
+        val state = sampleRadio(stations.copy(dataIssue = fm.heterodyne.ui.contract.DataIssue.Recovered),
+            tuning(TuningPhase.Unresponsive, confirmed = station(108000)), connected = false, parkLargeIcon = true)
+        render(state.copy(diagnostics = sampleDiagnostics.copy(developerEnabled = true)), ResolvedTheme.Dark, 1.3f)
+        checkReference("efir-warning", ResolvedTheme.Dark) {
+            compose.onNodeWithTag("efir-status").checkStyle(24, 28)
+            compose.onNodeWithTag("efir-frequency").checkStyle(60, 60)
+            compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(84.dp)
+            compose.onNodeWithText("Подключить приёмник").assertHeightIsAtLeast(48.dp)
+            val badge = compose.onNodeWithText("РАЗРАБОТЧИК").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            for (tag in listOf("seek-group", "band-scale")) {
+                assertFalse(badge.overlaps(compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot))
+            }
+            assertFalse(badge.overlaps(compose.onNodeWithText("Шаг ▶").fetchSemanticsNode().boundsInRoot))
+        }
+    }
+
+    @Test @Config(qualifiers = COMPACT)
+    fun closeEfirFlagsAndPendingPlate() {
+        val state = sampleRadio(stations.copy(catalog = stations.catalog.take(1) +
+            CatalogStationView("next", 98000, "Следующая")), tuning(TuningPhase.Waiting, 98000, confirmed))
+        render(state.copy(settings = state.settings.copy(scaleMarker = fm.heterodyne.ui.contract.ScaleMarker.Flag)),
+            ResolvedTheme.Light, 1.3f)
+        checkReference("efir-target", ResolvedTheme.Light) {
+            compose.onNodeWithTag("efir-status").assertTextEquals("ожидание")
+            compose.onNodeWithTag("efir-frequency").assertTextEquals("97,7")
+        }
+    }
+
     private fun emptyEfir(theme: ResolvedTheme, reference: String) {
         render(sampleRadio(tuning = tuning(confirmed = station(97700))), theme, 1f)
         checkReference("efir-empty", theme, reference) {
@@ -127,24 +192,30 @@ class VisualRegressionTest {
     }
 
     private fun efir(theme: ResolvedTheme, fontScale: Float) {
-        render(sampleRadio(stations, tuning(confirmed = confirmed)), theme, fontScale)
+        val longName = "Радио Комсомольская правда"
+        val data = stationsView(listOf(station(108000, longName), station(87500, "Первая")), stations.catalog)
+        render(sampleRadio(data, tuning(confirmed = confirmed)), theme, fontScale)
         checkReference("efir", theme) {
             compose.onNodeWithTag("efir-name").assertTextEquals("Радио Маяк")
-            val label = "Станция"
-            val labels = compose.onAllNodesWithText(label, useUnmergedTree = true)
-                .assertCountEquals(2)
-            repeat(2) { index ->
-                val layouts = mutableListOf<TextLayoutResult>()
-                labels[index].assertIsDisplayed()
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                val layout = layouts.single()
-                assertEquals("Station label must fit on one line", 1, layout.lineCount)
-                assertEquals("Station label must show every character", label.length, layout.getLineEnd(0, visibleEnd = true))
-                assertTrue(
-                    "Station label must fit inside its measured bounds",
-                    layout.getLineRight(0) <= layout.size.width && layout.getLineBottom(0) <= layout.size.height,
-                )
+            val large = fontScale > 1f
+            compose.onNodeWithTag("efir-name").checkStyle(34, 40)
+            compose.onNodeWithTag("efir-status").checkStyle(22, 26)
+            compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(if (large) 116.dp else 88.dp)
+            compose.onNodeWithText("Поиск").checkStyle(20, 24)
+            compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo(if (large) 84.dp else 64.dp)
+                .assertWidthIsEqualTo(if (large) 316.dp else 244.dp)
+            val name = compose.onNodeWithText(longName, useUnmergedTree = true)
+            name.checkStyle(30, 35, ellipsis = true)
+            val frequency = compose.onNodeWithText("1 · 108,0", useUnmergedTree = true)
+            frequency.checkStyle(22, 25)
+            assertTrue(name.fetchSemanticsNode().boundsInRoot.bottom <= frequency.fetchSemanticsNode().boundsInRoot.top)
+            compose.onNodeWithText("101,7", useUnmergedTree = true).checkStyle(22, 25)
+            for (text in listOf("Станция", "Шаг")) {
+                val labels = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(2)
+                repeat(2) { labels[it].checkStyle(20, 24) }
             }
+            compose.onNode(hasText("Старт") and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+                useUnmergedTree = true).checkStyle(20, 24)
         }
     }
 

@@ -36,7 +36,7 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(radio.copy(receiver = radio.receiver.copy(features = if (enabled.value) setOf(Feature.Rds) else emptySet()),
                 settings = radio.settings.copy(psDisplay = mode.value),
-                tuning = radio.tuning.copy(rds = RdsTextView(ps.value, "Сейчас играет")))) {}
+                tuning = radio.tuning.copy(rds = RdsTextView(ps.value, "Сейчас играет"))), {})
         }
         compose.onNodeWithTag("efir-name").assertTextEquals("Маяк")
         compose.onNodeWithTag("efir-rds").assertTextEquals("Сейчас играет")
@@ -166,7 +166,7 @@ class EfirScreenTest {
             val results = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
             val layout = results.single()
-            assertEquals(14f, layout.layoutInput.style.fontSize.value)
+            assertEquals(20f, layout.layoutInput.style.fontSize.value)
             assertEquals(TextAlign.Center, layout.layoutInput.style.textAlign)
             assertEquals(1, layout.layoutInput.maxLines)
             assertEquals(1, layout.lineCount)
@@ -302,7 +302,7 @@ class EfirScreenTest {
                 EfirScreen(sampleRadio(screen.value, tuning(TuningPhase.Unconfirmed, null, null), false), {})
             }
         }
-        compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(tokenDp("size.plate.heightCompact"))
+        compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(64.dp)
         compose.onNodeWithText("Справочная", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Проверить связь").assertHeightIsEqualTo(tokenDp("size.touch.min"))
         compose.onNodeWithText("Подключить приёмник").assertHeightIsEqualTo(tokenDp("size.touch.min"))
@@ -312,6 +312,7 @@ class EfirScreenTest {
         assertEquals(bodyHeight, compose.onNodeWithTag("efir-body").fetchSemanticsNode().boundsInRoot.height, .5f)
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun longestReasonFitsCompactStatusWithoutVisualOverflow() {
         compose.setContent {
             Box(Modifier.requiredSize(935.dp, 493.dp)) {
@@ -322,7 +323,8 @@ class EfirScreenTest {
         compose.onNodeWithTag("efir-status").assertTextEquals("Модуль не отвечает, переподключите USB")
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         val layout = results.single()
-        assertTrue("Reason must be at least 17sp", layout.layoutInput.style.fontSize.value >= 17f)
+        assertTrue(layout.getLineRight(0) <= layout.size.width)
+        assertTrue(layout.getLineBottom(0) <= layout.size.height)
         assertEquals(1, layout.lineCount)
         assertTrue("Reason must not be ellipsized", !layout.isLineEllipsized(0))
         val status = compose.onNodeWithTag("efir-status").fetchSemanticsNode().boundsInRoot
@@ -330,7 +332,7 @@ class EfirScreenTest {
         assertTrue("Status $status must fit inside top bar $topBar",
             status.left >= topBar.left && status.top >= topBar.top &&
                 status.right <= topBar.right && status.bottom <= topBar.bottom)
-        assertEquals(DesignTokens.number("font.style.plate.size"), results.single().layoutInput.style.fontSize.value)
+        assertEquals(24f, results.single().layoutInput.style.fontSize.value)
     }
 
     @Test fun disconnectedConnectButtonHasLargeTargetAndDoesNotCoverCatalog() {
@@ -350,7 +352,7 @@ class EfirScreenTest {
         assertTrue(!bounds.overlaps(compose.onNodeWithTag("catalog-grid").fetchSemanticsNode().boundsInRoot))
     }
 
-    @Test fun connectionAndEmptySelectionReasonsUseTokenStyleWithinUnchangedTopBar() {
+    @Test fun connectionAndEmptySelectionReasonsReserveRds() {
         val connection = mutableStateOf(Connection.Disconnected)
         compose.setContent {
             EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(TuningPhase.Idle, null, station(87500)), connection.value == Connection.Observing, connectionState = connection.value), {})
@@ -361,8 +363,8 @@ class EfirScreenTest {
             val results = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag("efir-status").performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult) { it(results) }
-            assertEquals(DesignTokens.number("font.style.plate.size"), results.single().layoutInput.style.fontSize.value)
-            compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(tokenDp("size.topBar.height"))
+            assertEquals(24f, results.single().layoutInput.style.fontSize.value)
+            compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(92.dp)
             compose.onNodeWithTag("rds-reserved").assertHeightIsEqualTo(tokenDp("size.rds.height"))
         }
     }
@@ -422,24 +424,138 @@ class EfirScreenTest {
         }
         fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val density = compose.density.density
-        assertEquals(88f, bounds("efir-topbar").height / density, .5f)
+        assertTrue(bounds("efir-topbar").height / density >= 92f)
         assertEquals(852f, bounds("efir-center").width / density, .5f)
-        assertEquals(448f, bounds("efir-center").height / density, .5f)
+        assertTrue(bounds("efir-center").top >= bounds("efir-topbar").bottom)
         compose.onNodeWithTag("band-scale").assertHeightIsEqualTo(84.dp)
         val first = compose.onNodeWithText("Станция 0").fetchSemanticsNode().boundsInRoot
-        val secondRow = compose.onNodeWithText("Станция 5").fetchSemanticsNode().boundsInRoot
-        assertEquals(164f, first.width / density, 1f)
+        val secondRow = compose.onNodeWithText("Станция 3").fetchSemanticsNode().boundsInRoot
+        assertEquals(279f, first.width / density, 1f)
         assertEquals(64f, first.height / density, 1f)
         assertEquals(72f, (secondRow.top - first.top) / density, 1f)
         compose.onNodeWithTag("catalog-grid").performScrollToIndex(19)
         compose.onNodeWithText("Станция 19").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { window.value = 935.dp to 493.dp }
         compose.onNodeWithTag("spectrum-reserved").assertHeightIsEqualTo(32.dp)
-        compose.onNodeWithText("Станция ◀").assertHeightIsEqualTo(153.dp)
+        compose.onNodeWithText("Станция ◀").assertHeightIsAtLeast(84.dp)
         assertEquals(687f, bounds("efir-center").width / density, 1f)
         compose.runOnIdle { window.value = 1265.dp to 667.dp }
         compose.onNodeWithTag("spectrum-reserved").assertHeightIsEqualTo(56.dp)
-        assertTrue(bounds("catalog-grid").height / density >= 208f)
+        assertTrue(bounds("catalog-grid").height / density >= 176f)
+    }
+
+    @Test @Config(qualifiers = "w1960dp-h1160dp-land-mdpi")
+    fun wideEfirHasSixCompletePresetsAndTenRowsOfFive() {
+        val entries = List(12) { station(87500 + it * 100, "Кнопка $it") }
+        val catalog = List(53) { CatalogStationView("$it", 87500 + it * 300, "Ряд $it") }
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(entries, catalog), tuning(confirmed = entries.first())), {})
+        }
+        compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(88.dp)
+        compose.onNodeWithTag("efir-frequency").assertWidthIsEqualTo(160.dp)
+        compose.onNodeWithText("6 · Кнопка 5").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(64.dp)
+        fun bounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds("7 · Кнопка 6").width < 244f)
+        assertEquals(bounds("Ряд 4").top, bounds("Ряд 1").top)
+        assertEquals(64f, bounds("Ряд 49").height)
+        assertTrue(bounds("Ряд 50").height < 64f)
+        compose.onNodeWithTag("catalog-grid").performScrollToIndex(52)
+        compose.onNodeWithText("Ряд 52").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
+    }
+
+    @Test fun ribbonRecentersConfirmedStationAndTargetOnResize() {
+        val entries = List(20) { station(87500 + it * 100, "Запись $it") }
+        val window = mutableStateOf(1500.dp)
+        val snapshot = mutableStateOf(tuning(confirmed = entries[9]))
+        compose.setContent {
+            Box(Modifier.requiredSize(window.value, 600.dp)) {
+                EfirScreen(sampleRadio(stationsView(entries, catalog), snapshot.value), {})
+            }
+        }
+        fun checkCenter(label: String) {
+            val left = compose.onNodeWithText("Подборка: Основной").fetchSemanticsNode().boundsInRoot.right
+            val right = compose.onNodeWithTag("efir-center").fetchSemanticsNode().boundsInRoot.right
+            val plate = compose.onNodeWithText(label).assertIsDisplayed().assertIsSelected()
+            assertEquals((left + right) / 2 + 4 * compose.density.density,
+                plate.fetchSemanticsNode().boundsInRoot.center.x, 1.5f)
+        }
+        checkCenter("10 · Запись 9")
+        compose.runOnIdle { window.value = 1024.dp }
+        checkCenter("10 · Запись 9")
+        compose.runOnIdle { snapshot.value = tuning(TuningPhase.Waiting, entries[14].frequencyKhz, entries[9]) }
+        checkCenter("15 · Запись 14")
+        compose.onNodeWithTag("efir-status").assertTextEquals("ожидание")
+        compose.runOnIdle { window.value = 1400.dp }
+        checkCenter("15 · Запись 14")
+        compose.runOnIdle { snapshot.value = tuning(confirmed = entries.last()) }
+        compose.onNodeWithText("20 · Запись 19").assertWidthIsEqualTo(244.dp).assertIsSelected()
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun compactEmptySelectionKeepsRdsAndOneFullRowWithAndWithoutActions() {
+        val issue = mutableStateOf<DataIssue?>(null)
+        val state = sampleRadio(stationsView(catalog = catalog),
+            tuning(confirmed = station(90300)).copy(rds = RdsTextView(null, "Концерт")), features = setOf(Feature.Rds))
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                Box(Modifier.requiredSize(935.dp, 493.dp)) {
+                    RadioSnapshot(state.copy(diagnostics = sampleDiagnostics.copy(developerEnabled = true),
+                        stations = state.stations.copy(dataIssue = issue.value)), {})
+                }
+            }
+        }
+        for (error in listOf(null, DataIssue.Recovered)) {
+            compose.runOnIdle { issue.value = error }
+            compose.onNodeWithTag("efir-rds").assertTextEquals("Концерт").assertHeightIsEqualTo(28.dp)
+            compose.onNodeWithText("Поиск").assertDoesNotExist()
+            compose.onNodeWithText("РАЗРАБОТЧИК").assertIsDisplayed()
+            compose.onNodeWithTag("efir-status").assertTextEquals("Подборка пуста")
+            compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(84.dp)
+            val layout = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки")
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val label = layout.single()
+            assertTrue(label.lineCount <= 2 && label.getLineBottom(label.lineCount - 1) <= label.size.height)
+            assertEquals(label.layoutInput.text.length, label.getLineEnd(label.lineCount - 1, visibleEnd = true))
+        }
+    }
+
+    @Test @Config(qualifiers = "w935dp-h493dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun compactDisconnectKeepsTheActionErrorAndACompleteRow() {
+        val rejection = mutableStateOf<RejectReason?>(null)
+        val state = sampleRadio(initial, tuning(TuningPhase.Disconnected), connected = false).copy(
+            actionIssue = ActionIssue(Control.Step, RejectReason.TransportError),
+            diagnostics = sampleDiagnostics.copy(developerEnabled = true))
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                RadioSnapshot(state, {}, rejected = rejection.value)
+            }
+        }
+        for (error in listOf(null, RejectReason.Busy)) {
+            compose.runOnIdle { rejection.value = error }
+            compose.onNodeWithTag("efir-status").assertTextEquals("Приёмник отключён")
+            compose.onNodeWithText((error ?: RejectReason.TransportError).text()).assertIsDisplayed()
+            compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(84.dp)
+            compose.onNodeWithText("Справочная").assertHeightIsEqualTo(84.dp)
+        }
+    }
+
+    @Test fun pressedTargetAndOrdinaryPlateKeepTheirDigitsInThePrimaryTextColor() {
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(listOf(station(87500), station(90300))),
+                tuning(TuningPhase.Waiting, 90300, station(88000))), {})
+        }
+        for (frequency in listOf("1 · 87,5", "2 · 90,3")) {
+            val label = compose.onNodeWithText(frequency, useUnmergedTree = true)
+            label.performTouchInput { down(center) }
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            label.performTouchInput { cancel() }
+            assertEquals(AppearanceColors(Palette.Coral, ResolvedTheme.Dark)["text"], layouts.single().layoutInput.style.color)
+        }
     }
 
     @Test fun pressFeedbackAppearsWhileHeldAndReleasesWithoutDispatchOnCancel() {
