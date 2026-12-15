@@ -361,7 +361,8 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                      parkIcon: Boolean = false,
                      parkShowLabel: Boolean = true, parkLargeIcon: Boolean = false,
                      edge: Boolean = false, playback: Boolean? = null, faded: Boolean = false,
-                     settings: Boolean = false, settingsCard: Boolean = false) {
+                     settings: Boolean = false, settingsCard: Boolean = false,
+                     settingsContent: (@Composable (Color) -> Unit)? = null) {
     val colors = LocalAppearanceColors.current
     val stationButton = edge && text.startsWith("Станция")
     val tokens = controlColorTokens(enabled && !faded, selected)
@@ -372,9 +373,10 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
     val pressed = enabled && (touching || interactionPressed)
     val switcher = label == EfirLabel.Switcher
     val pressedPlate = pressed && label is EfirLabel.Plate
+    val highlighted = settingsContent != null && selected && enabled
     val foreground = colors[when {
         waiting && pressed -> "text"
-        waiting && enabled -> "accentText"
+        highlighted || waiting && enabled -> "accentText"
         else -> tokens.foreground
     }]
     val overlay = remember {
@@ -391,7 +393,8 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         }
         .clip(shape)
         .then(if (outlined) Modifier.border(tokenDp("line.stroke"), colors[if (enabled) "edge" else "disabledText"], shape) else Modifier)
-        .background(colors[controlBackgroundToken(enabled, selected, waiting, outlined, faded)], shape)
+        .then(if (highlighted) Modifier.border(tokenDp("line.stroke"), foreground, shape) else Modifier)
+        .background(colors[if (highlighted) "accentSoft" else controlBackgroundToken(enabled, selected, waiting, outlined, faded)], shape)
         .drawWithContent {
             val tintBackground = pressedPlate || playback != null || switcher
             if (pressed && tintBackground) drawRect(overlay)
@@ -434,7 +437,8 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         }
         .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = if (parkIcon || stationButton) 0.dp else tokenDp("space.plateGap")), contentAlignment = Alignment.Center) {
-        if (edge || playback != null) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (settingsContent != null) settingsContent(foreground)
+        else if (edge || playback != null) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
             val icon = if (playback != null) { if (playback) "■" else "▶" } else if (text.contains("◀")) "◀" else "▶"
             val iconSize = if (playback != null) "size.icon.l" else if (stationButton) "size.icon.xl" else "font.style.band.size"
             BasicText(icon, style = designTextStyle("band", foreground).copy(fontSize = DesignTokens.number(iconSize).sp,

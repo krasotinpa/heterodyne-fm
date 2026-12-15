@@ -356,25 +356,25 @@ class StationsSession(
 
     fun selectRegion(id: String) {
         val revision = screen.directory?.revision
-        edit {
+        edit { valid ->
             if (revision != null && revision != current.directory?.revision) return@edit
             val state = current.state ?: return@edit
             if (current.directory?.regions?.containsKey(id) != true && id !in state.regions) return@edit // устаревшее действие UI отбрасывается молча, как в changeRegion
-            save(state.selectCity(id))
+            save(state.selectCity(id), valid = valid)
         }
     }
 
     fun deleteObsoleteRegion(id: String) {
-        edit {
+        edit { valid ->
             val state = current.state ?: return@edit
             if (id !in state.regions || current.directory?.regions?.containsKey(id) == true) return@edit
             val selected = state.selectedRegion?.takeUnless { it == id }
             save(state.copy(selectedRegion = selected, regions = state.regions - id, regionNames = state.regionNames - id,
-                regionAreaNames = state.regionAreaNames - id, cityVisits = state.cityVisits.filterNot { it.id == id }))
+                regionAreaNames = state.regionAreaNames - id, cityVisits = state.cityVisits.filterNot { it.id == id }), valid = valid)
         }
     }
 
-    private fun save(state: StationsState, force: Boolean = false): Boolean {
+    private fun save(state: StationsState, force: Boolean = false, valid: () -> Boolean = { true }): Boolean {
         val directory = current.directory ?: return false
         val known = state.regions.keys.mapNotNull(directory.regions::get)
         val named = state.copy(regionNames = state.regionNames + known.associate { it.id to it.name },
@@ -384,6 +384,7 @@ class StationsSession(
         val selected = try {
             if (next.selectedRegion == current.state?.selectedRegion) current.catalog else directory.catalog(next.selectedRegion)
         } catch (_: Exception) {
+            if (!valid()) return false
             loadFailed()
             publish()
             return false
@@ -391,6 +392,7 @@ class StationsSession(
         val obsolete = next.regions.keys - directory.regions.keys
         val index = if (obsolete == current.state?.regions.orEmpty().keys - directory.regions.keys) current.regionIndex
             else RegionIndex(sortedRegions(directory, next))
+        if (!valid()) return false
         val saved = repository.save(next)
         if (saved) pendingLastPlayed = null
         current = if (saved) current.copy(state = next, catalog = selected, regionIndex = index, dataIssue = null, editIssue = null, error = null, nameError = null, frequencyError = null)

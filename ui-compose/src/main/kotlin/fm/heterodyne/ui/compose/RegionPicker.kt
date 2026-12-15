@@ -3,7 +3,6 @@ package fm.heterodyne.ui.compose
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.*
@@ -14,12 +13,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -79,9 +82,9 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
         screen.dataIssue?.let { Label(it.text(), 18) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             val button = Modifier.width(tokenDp("size.setSwitcher.widthLarge"))
-            Control(if (skip) "Пропустить" else "← Настройки", true, close, button, settings = true)
+            Control(if (skip) "Пропустить" else "← Настройки", true, close, button.pickerFocus(colors["text"]), settings = true)
             val hint = "Поиск по региону и городу"
-            BasicTextField(query, { query = it }, Modifier.weight(1f).testTag("city-query").semantics { contentDescription = hint },
+            BasicTextField(query, { query = it }, Modifier.weight(1f).pickerFocus(colors["text"]).testTag("city-query").semantics { contentDescription = hint },
                 textStyle = designTextStyle("settingsBody", colors["text"]), cursorBrush = SolidColor(colors["text"]), singleLine = true,
                 decorationBox = { field ->
                     Box(Modifier.fillMaxWidth().heightIn(min = tokenDp("size.settings.target"))
@@ -91,7 +94,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
                         field()
                     }
                 })
-            if (searching) Control("Очистить", true, { query = ""; focus.clearFocus() }, button, settings = true)
+            if (searching) Control("Очистить", true, { query = ""; focus.clearFocus() }, button.pickerFocus(colors["text"]), settings = true)
             else if (screen.frequentIds.isNotEmpty()) Control(if (quick) "К городам" else "Частые", true, {
                 focus.clearFocus()
                 if (quick) {
@@ -99,7 +102,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
                     left.requestScrollToItem(areas.indexOf(area).coerceAtLeast(0))
                 }
                 quick = !quick
-            }, button, settings = true)
+            }, button.pickerFocus(colors["text"]), settings = true)
         }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
             if (!searching) Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -132,7 +135,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
                             if (city.obsolete) Control("Удалить", Control.DeleteObsoleteRegion in enabled, {
                                 focus.clearFocus()
                                 deleting = city
-                            }, Modifier.width(tokenDp("size.setSwitcher.width")), description = "Удалить Регион ${city.place}", settings = true)
+                            }, Modifier.width(tokenDp("size.setSwitcher.width")).pickerFocus(colors["text"]), description = "Удалить Регион ${city.place}", settings = true)
                         }
                     }
                 }
@@ -141,11 +144,11 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
         deleting?.let { target ->
             Label("Удалить Регион «${target.place}» и все его Подборки?", 18)
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Control("Отмена", true, { deleting = null }, Modifier.weight(1f), settings = true)
+                Control("Отмена", true, { deleting = null }, Modifier.weight(1f).pickerFocus(colors["text"]), settings = true)
                 Control("Удалить Регион и Подборки", Control.DeleteObsoleteRegion in enabled, {
                     send(RadioAction.DeleteObsoleteRegion(target.id))
                     deleting = null
-                }, Modifier.weight(1f), settings = true)
+                }, Modifier.weight(1f).pickerFocus(colors["text"]), settings = true)
             }
         }
     }
@@ -163,22 +166,30 @@ private fun Heading(title: String, count: String) {
 private fun PickerRow(title: String, count: String?, modifier: Modifier, selected: Boolean,
                       subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = LocalAppearanceColors.current
-    val shape = RoundedCornerShape(tokenDp("radius.m"))
-    val accent = colors["accentText"]
-    val color = if (selected) accent else colors[if (enabled) "text" else "disabledText"]
-    val gap = tokenDp("size.settings.gap")
-    Row(modifier.heightIn(min = tokenDp("size.settings.regionRow")).clip(shape)
-        .background(colors[if (selected) "accentSoft" else "surface2"])
-        .then(if (selected) Modifier.border(tokenDp("line.stroke"), accent, shape) else Modifier)
-        .semantics { this.selected = selected }
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = gap, vertical = if (subtitle == null) tokenDp("space.plateGap") else 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        Column(Modifier.weight(1f)) {
-            BasicText(title, style = designTextStyle("cardTitle", color))
-            if (subtitle != null) Label(subtitle, 16, if (selected) accent else colors["muted"])
+    val focusColor = colors[if (selected) "accentText" else "text"]
+    Control(title, enabled, onClick, modifier.pickerFocus(focusColor), selected = selected, settings = true) { color ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+            Column(Modifier.weight(1f)) {
+                BasicText(title, style = designTextStyle("cardTitle", color))
+                if (subtitle != null) Label(subtitle, 16, if (selected) color else colors["muted"])
+            }
+            if (count != null) BasicText(count, Modifier.widthIn(min = tokenDp("size.touch.min")),
+                style = designTextStyle("body", color).copy(textAlign = TextAlign.End))
         }
-        if (count != null) BasicText(count, Modifier.widthIn(min = tokenDp("size.touch.min")),
-            style = designTextStyle("body", color).copy(textAlign = TextAlign.End))
+    }
+}
+
+@Composable
+private fun Modifier.pickerFocus(color: Color): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return onFocusChanged { focused = it.isFocused }.drawWithContent {
+        drawContent()
+        if (focused) {
+            val width = tokenDp("line.focus").toPx()
+            val inset = tokenDp("line.focusOffset").toPx() + width / 2
+            drawRoundRect(color, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset),
+                CornerRadius(tokenDp("radius.m").toPx() - inset), style = Stroke(width))
+        }
     }
 }

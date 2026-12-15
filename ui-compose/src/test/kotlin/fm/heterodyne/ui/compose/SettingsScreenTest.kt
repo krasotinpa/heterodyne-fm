@@ -306,6 +306,26 @@ class SettingsScreenTest {
         compose.onNodeWithText("Север 22 ✓").assertIsDisplayed()
     }
 
+    @Test fun pressingEitherColumnShowsFeedbackWithoutSelectingOnTouchDown() {
+        val city = RegionView("a", "Пугачев", false, "Саратовская область", 1)
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent {
+            RegionPicker(stationsView().copy(regionIndex = RegionIndex(listOf(city))),
+                setOf(Control.SelectRegion), false, sent::add, {})
+        }
+        for (text in listOf(city.name, city.areaName!!)) {
+            val row = compose.onNode(hasText(text) and hasClickAction())
+            val before = row.fetchSemanticsNode().boundsInRoot
+            row.performTouchInput { down(center) }
+            compose.waitForIdle()
+            assertEquals(before.width * .98f, row.fetchSemanticsNode().boundsInRoot.width, 1f)
+            row.performTouchInput { cancel() }
+            compose.waitForIdle()
+            assertEquals(before.width, row.fetchSemanticsNode().boundsInRoot.width, 1f)
+        }
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun bothSaratovResultsFitAboveTheKeyboardAtLargeFont() {
         val cities = listOf(RegionView("a", "Пугачев", false, "Саратовская область", 1),
             RegionView("b", "Пугачёв", false, "Саратовская область", 6))
