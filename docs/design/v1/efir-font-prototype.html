@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Эфир · Сравнение шрифтов</title>
+<!-- Исследовательский макет для сравнения с кадром P13. ?variant=0,A,B,C,D -->
+<style>
+@font-face{font-family:Golos;src:url(../../../ui-compose/src/main/res/font/golos_text.ttf);font-weight:100 900}
+*{box-sizing:border-box}
+body{margin:0;background:#17191e;color:#f8f6f1;font:16px Golos,sans-serif}
+header,footer,.legend{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px}
+header{margin:12px auto}button{border:none;background:#373941;color:inherit;font:inherit;border-radius:10px;padding:10px 15px;cursor:pointer}
+button:hover{background:#565965}button[aria-pressed=true]{background:#ffd6bf;color:#361506}
+header b{margin-right:14px}.legend{margin:8px;color:#cad0d9;text-align:center}
+footer{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);flex-wrap:nowrap;background:#25262b;padding:6px;border-radius:16px;box-shadow:0 6px 25px #0005;width:max-content;max-width:99vw}
+footer button{white-space:nowrap} footer button:first-child,footer button:last-child{font-size:20px}
+@media(max-width:670px){footer button{padding:10px 8px}footer{gap:4px}footer span{display:none}header{font-size:14px}.legend{font-size:13px}}
+#wrap{margin:0 auto 92px;position:relative}
+#stage{width:1960px;transform-origin:top left;position:absolute}
+.ref{padding:0 22px;display:flex;align-items:center;gap:34px;background:#0d1523;height:76px;color:#f8fafc;font-size:34px}
+.ref small{color:#bac9d9;font-size:21px}.ref span{margin-left:auto;font-size:30px}
+main{--bg:#f4f1ec;--fg:#191714;--low:#57514a;--tile:#e6e1d9;--band:white;--red:#b23a1f;--on:#fff;--err:#b3261e;background:var(--bg);color:var(--fg);height:1160px;padding:16px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:12px}
+.dark main{--bg:#121110;--fg:#f3efe9;--low:#b5ada3;--tile:#2a2724;--band:#1e1c1a;--red:#ff8466;--on:#200a05;--err:#ff7a6b}
+.top,.row,.tape,section,.edge,.center,.plate,.key,.seek{display:flex}
+.top{align-items:center;gap:16px;height:var(--top)}
+.freq{width:160px;font-size:60px;font-weight:600;letter-spacing:-.02em}
+.song{flex:1;align-self:flex-start;font-weight:600;font-size:var(--title);line-height:var(--titleH)}
+.status{font-size:var(--city);line-height:var(--cityH);font-weight:500;color:var(--low)}
+.warn .status{color:var(--err);font-size:var(--reason);line-height:var(--reasonH);font-weight:600}
+.seek{width:224px;justify-content:space-between;align-items:center;font-size:var(--seek)}
+.key,.plate{border-radius:14px;align-items:center;background:var(--tile);justify-content:center;font-weight:700;font-size:var(--btn);flex-direction:column}
+.seek .key{width:52px;height:48px;font-size:15px;line-height:20px}
+[data-variant="A"] .seek .key{font-size:17px;line-height:22px}
+.park{width:138px;height:56px}.park b{border:3px solid;border-radius:10px;font-size:28px;width:42px;text-align:center}
+section,.center,.edge{gap:12px;min-height:0;min-width:0;flex:1}
+.edge,.center{flex-direction:column}
+.edge{flex:0 0 var(--side)}.edge .key{flex:1}.edge i{font:30px sans-serif;margin-bottom:5px}
+.edge .stop,.blank{flex:0 0 var(--stop)}.edge .step{flex:0 0 112px}
+.active,.stop{background:var(--red);color:var(--on)}
+.spectrum{flex:0 0 56px}
+.scale{height:84px;flex:none;position:relative;border-radius:14px;background:var(--band);padding:0 24px}
+.line{position:relative;top:61px;height:2px;background:var(--low);display:flex;justify-content:space-between;font-size:14px;font-weight:600}
+.line em{position:absolute;background:var(--low);height:24px;width:3px;bottom:-10px}
+.line .fav{background:var(--red);height:36px;width:5px;bottom:-16px}
+.line b{position:absolute;background:var(--red);color:var(--on);left:13.66%;bottom:32px;transform:translateX(-50%);padding:4px 10px;border-radius:6px;font-size:16px}
+.line b:after{content:"";position:absolute;top:100%;left:50%;width:4px;height:32px;background:var(--red)}
+.row,.tape{gap:8px;min-width:0}.row{height:var(--h);flex:none}.row .key{font-size:var(--cap);flex:0 0 var(--switch);align-items:flex-start;padding:8px}
+.tape,.grid{overflow:auto;position:relative;scrollbar-width:none}.plate{height:var(--h);padding:0 8px;min-width:0;align-items:center}
+.tape .plate{flex:0 0 var(--w)}.plate div{max-width:100%}
+strong{font-size:var(--name);line-height:var(--lh);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.plate small{font-size:var(--number);font-weight:600;display:block;line-height:var(--ln);color:var(--low)}
+.active small{color:inherit}.cap{font-size:var(--cap);line-height:var(--cl);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:8px;flex:1;align-content:start}
+.line b{font-size:15px;width:54px;height:26px;padding:0;line-height:26px;text-align:center}.line{font-size:14px}
+[data-variant="A"] .line{font-size:16px}[data-variant="A"] .line b{font-size:17px}
+[data-variant="D"] .row .key{font-size:19px}
+[data-variant="C"] .step{font-size:22px}
+[data-variant="0"] .step,[data-variant="B"] .step{font-size:16px}
+[data-variant="A"] .step{font-size:18px}
+[data-variant="D"].warn .top{height:92px}
+</style>
+<header><b>Эфир · Макет по фото ГУ</b><button id="theme">Тёмная тема</button><button id="warning">Длинная причина</button><button id="zoom">Размер 1:1</button></header>
+<div class="legend" id="summary" aria-live="polite"></div>
+<div id="wrap"><div id="stage">
+<div class="ref"><small>Ориентир ГУ · оценка по фото</small>Heterodyne FM<span>Нажмите, чтобы говорить</span></div>
+<main>
+<div class="top"><div class="freq">90,3</div><div class="song">Авторадио<div class="status">Москва</div></div><div class="seek"><div class="key">◀</div>Поиск<div class="key">▶</div></div><div class="key park"><b>P</b></div></div>
+<section>
+<div class="edge"><div class="key stop"><i>■</i>Стоп</div><div class="key"><i>◀</i>Станция</div><div class="key step"><i>◀</i>Шаг</div></div>
+<div class="center">
+<div class="spectrum"></div><div class="scale"><div class="line"><span>87,5</span><span>108,0</span><b>90,3</b></div></div>
+<div class="row"><div class="key">Подборка<br>Основной</div><div class="tape"></div></div>
+<div class="cap">Справочник</div><div class="grid"></div></div>
+<div class="edge"><div class="blank"></div><div class="key"><i>▶</i>Станция</div><div class="key step"><i>▶</i>Шаг</div></div>
+</section>
+</main></div></div>
+<footer><button id="prev" aria-label="Предыдущий вариант">←</button><button data-v="0">Сейчас</button><button data-v="A">A<span> · Стили</span></button><button data-v="B">B<span> · Крупный режим</span></button><button data-v="C">C<span> · 32 sp</span></button><button data-v="D">D<span> · 30 sp</span></button><button id="next" aria-label="Следующий вариант">→</button></footer>
+<script>
+const stations=[[875, "Бизнес FM"], [879, "Like FM"], [883, "Ретро FM"], [887, "Юмор FM"], [891, "Радио Джаз"], [895, "Калина красная"], [899, "Радио Рекорд"], [903, "Авторадио"], [908, "Релакс FM"], [912, "Радио Спутник"], [916, "Радио Культура"], [920, "Москва FM"], [924, "Радио Дача"], [928, "Радио РБК"], [932, "Studio 21"], [936, "Коммерсантъ FM"], [940, "Восток FM"], [944, "Первое Спортивное радио"], [948, "Говорит Москва"], [952, "Rock FM"], [956, "Радио Звезда"], [960, "Дорожное радио"], [964, "Такси FM"], [968, "Детское радио"], [972, "Радио КП"], [976, "Вести FM"], [980, "Радио Шоколад"], [984, "Новое радио"], [988, "Радио Романтика"], [992, "Радио Орфей"], [996, "Радио Русский хит"], [1001, "Серебряный дождь"], [1005, "Жара FM"], [1009, "Радио Вера"], [1012, "DFM"], [1015, "Радио России"], [1018, "Наше радио"], [1021, "Радио Монте-Карло"], [1025, "Comedy Radio"], [1030, "Радио Шансон"], [1034, "Маяк"], [1037, "Радио Максимум"], [1042, "NRJ"], [1047, "Радио 7"], [1050, "Радио Гордость"], [1053, "Радио Москвы"], [1057, "Русское радио"], [1062, "Европа+"], [1066, "Love Радио"], [1070, "Маруся FM"], [1074, "Хит FM"], [1078, "Милицейская волна"]];
+const presets=[899,920,988,1012,1034,883,891,887,908,996,936];
+const $=s=>document.querySelector(s);
+const props='name lh number ln w h cols side switch top stop title city reason btn cap cl seek titleH cityH reasonH'.split(' ');
+const variants={
+  '0':[17,22,14,18,160,64,5,96,148,88,72,26,16,17,15,15,20,14,32,22,22],
+  A:[19,24,16,20,160,64,5,96,148,88,72,28,18,19,17,17,22,16,34,24,24],
+  B:[24,30,18,22,240,64,4,96,148,96,72,30,20,22,15,17,22,14,36,26,28],
+  C:[32,38,22,26,280,72,5,128,184,112,84,36,26,28,21,21,26,14,44,32,34],
+  D:[30,35,22,25,244,64,5,96,148,88,72,34,22,24,20,20,24,20,40,26,28]
+};
+function plate([f,n],prefix=''){
+ const moveNumber=document.body.dataset.variant==="D";
+ return '<div class="plate '+(f===903?'active':'')+'"><div><strong>'+(moveNumber?'':prefix)+n+'</strong><small>'+(moveNumber?prefix:'')+Math.floor(f/10)+','+f%10+'</small></div></div>'
+}
+$('.grid').innerHTML=stations.map(s=>plate(s)).join('');
+
+$('.line').insertAdjacentHTML('beforeend',stations.filter(([f])=>f!==903).map(([f])=>'<em style="left:'+((f-875)/205*100)+'%" class="'+(presets.includes(f)?'fav':'')+'"></em>').join(''));
+let full=false;
+function fit(){
+ let k=full?1:Math.min((innerWidth-16)/1960,Math.max(240,innerHeight-$('#wrap').offsetTop-92)/1236);
+ $('#stage').style.transform='scale('+k+')';
+ $('#wrap').style.cssText='width:'+1960*k+'px;height:'+1236*k+'px'
+}
+function select(v){
+ const sizes=variants[v];document.body.dataset.variant=v;
+ $('.tape').innerHTML=presets.map((f,i)=>plate(stations.find(s=>s[0]===f),(i+1)+' · ')).join('');
+ props.forEach((s,i)=>$('main').style.setProperty('--'+s,sizes[i]+(s==='cols'?'':'px')));
+ document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+ $('.tape').scrollLeft=$('.grid').scrollTop=0;
+ const row=Math.floor(($('.grid').clientHeight+8)/(sizes[5]+8));
+ const cards=Math.floor(($('.tape').clientWidth+8)/(sizes[4]+8));
+ $('#summary').textContent='Название '+sizes[0]+' sp · частота '+sizes[2]+' sp · в Подборке '+cards+' целых плашек · в Справочнике '+row*sizes[6]+' из '+stations.length+' · модель 1960 × 1160, масштаб 1,0';
+ fit();const u=new URL(location);u.searchParams.set('variant',v);history.replaceState(null,'',u)
+}
+const keys=Object.keys(variants);
+function move(dir){select(keys[(keys.indexOf(document.body.dataset.variant)+dir+keys.length)%keys.length])}
+$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1);
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>select(b.dataset.v));
+onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();move(e.key==='ArrowRight'?1:-1)}};
+$('#theme').onclick=e=>e.target.textContent=document.body.classList.toggle('dark')?'Светлая тема':'Тёмная тема';
+$('#warning').onclick=e=>{
+ const w=document.body.classList.toggle('warn');
+ $('.status').textContent=w?'Модуль не отвечает, переподключите USB':'Москва';
+ e.target.setAttribute('aria-pressed',w);
+};
+$('#zoom').onclick=e=>{full=!full;e.target.textContent=full?'Вписать':'Размер 1:1';fit()};
+onresize=fit;
+const requested=new URL(location).searchParams.get('variant');
+select(keys.includes(requested)?requested:'D');document.fonts.ready.then(fit);
+</script></html>
