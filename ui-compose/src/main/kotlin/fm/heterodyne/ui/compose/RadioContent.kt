@@ -2,7 +2,6 @@ package fm.heterodyne.ui.compose
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fm.heterodyne.ui.contract.*
@@ -35,11 +34,10 @@ fun RadioSnapshot(state: RadioUiState, send: (RadioAction) -> Unit, modifier: Mo
         Column(modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (state.mode == ScreenMode.Efir) {
-                    EfirScreen(state, send)
-                    DeveloperBadge(state.diagnostics.developerEnabled, Modifier.align(Alignment.BottomEnd))
+                    EfirScreen(state, send, rejected)
                 } else ParkingScreen(state, onToolsClosed, send)
             }
-            (rejected ?: state.actionIssue?.reason)?.let { Label(it.text(), 18) }
+            if (state.mode != ScreenMode.Efir) (rejected ?: state.actionIssue?.reason)?.let { Label(it.text(), 18) }
         }
     }
 }

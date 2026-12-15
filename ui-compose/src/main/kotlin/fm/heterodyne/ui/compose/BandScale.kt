@@ -172,8 +172,21 @@ internal fun BandScale(
                         .testTag("band-scale-preview-target")
                         .semantics { contentDescription = "${if (visiblePreview != null) "Цель Лупы" else "Цель"} ${frequencyText(target)}" })
                 } else {
+                    // Separate nearby flag labels without changing either frequency or touch geometry.
+                    val shift = if (marker == ScaleMarker.Flag && cursor != null) {
+                        val currentX = bandFraction(cursor.frequencyKhz) * width
+                        val targetX = bandFraction(target) * width
+                        val distance = with(density) { (tokenDp("size.scale.marker.flagWidth") + 4.dp).toPx() }
+                        val right = currentX + distance
+                        val left = currentX - distance
+                        when {
+                            targetX !in left..right -> 0
+                            left < 0 || targetX >= currentX && right <= width -> (right - targetX).roundToInt()
+                            else -> (left - targetX).roundToInt()
+                        }
+                    } else 0
                     ScaleMarkerShape(marker, target, true, false,
-                        markerPosition(target).testTag("band-scale-preview-target"))
+                        markerPosition(target).testTag("band-scale-preview-target"), flagShiftPx = shift)
                 }
             }
         }

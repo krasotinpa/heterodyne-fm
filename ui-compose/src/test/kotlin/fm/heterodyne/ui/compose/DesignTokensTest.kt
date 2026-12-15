@@ -2,6 +2,9 @@ package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +33,29 @@ class DesignTokensTest {
         Palette.entries.forEach { palette -> ResolvedTheme.entries.forEach { theme ->
             assertEquals(palette.title, DesignTokens.values.getValue("color.palettes.${palette.name.lowercase()}.name"))
             assertEquals(15, DesignTokens.values.keys.count { it.startsWith("color.palettes.${palette.name.lowercase()}.${theme.name.lowercase()}.") })
+        } }
+    }
+
+    @Test fun efirLoupeAndPressedPlatesKeepContrastAfterBlending() {
+        val rgba = DesignTokens.values.getValue("state.pressed.overlay")
+            .removePrefix("rgba(").removeSuffix(")").split(',').map(String::toFloat)
+        val overlay = Color(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, rgba[3])
+        Palette.entries.forEach { palette -> ResolvedTheme.entries.forEach { theme ->
+            val colors = AppearanceColors(palette, theme)
+            fun check(foreground: Color, background: Color, min: Float = 4.5f) {
+                val a = foreground.luminance()
+                val b = background.luminance()
+                val ratio = (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+                assertTrue("$palette/$theme $ratio < $min", ratio >= min)
+            }
+            val surface = colors["surface"]
+            check(colors["text"].copy(alpha = DesignTokens.number("size.loupe.neighbourAlpha"))
+                .compositeOver(surface), surface)
+            check(colors["accentText"], colors["accentSoft"])
+            check(colors["text"], overlay.compositeOver(colors["surface2"]))
+            check(colors["text"], overlay.compositeOver(colors["accentSoft"]))
+            check(colors["accentText"], overlay.compositeOver(colors["accentSoft"]), 3f)
+            check(colors["onAccent"], overlay.compositeOver(colors["accent"]))
         } }
     }
 

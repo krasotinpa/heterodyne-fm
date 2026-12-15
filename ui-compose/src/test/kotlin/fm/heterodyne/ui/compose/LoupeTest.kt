@@ -25,13 +25,13 @@ class LoupeTest {
                      playing: Boolean = false, play: () -> Unit = {}) {
         compose.setContent {
             EfirScreen(sampleRadio(stationsView(catalog = stations), tuning(confirmed = confirmed),
-                playing = playing)) { action ->
+                playing = playing), { action ->
                 when (action) {
                     is RadioAction.SelectStation -> selected(action.ref)
                     RadioAction.Start -> play()
                     else -> Unit
                 }
-            }
+            })
         }
     }
     @Test fun currentStationReleaseStartsStoppedAudioWithoutSelecting() {
@@ -103,7 +103,7 @@ class LoupeTest {
         var calls = 0
         compose.setContent {
             EfirScreen(sampleRadio(stationsView(catalog = stations).copy(dataIssue = error.value),
-                snapshot.value, connected.value)) { calls++ }
+                snapshot.value, connected.value), { calls++ })
         }
         fun rejected() {
             compose.onNodeWithTag("band-scale").performTouchInput { down(center) }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -21,7 +22,7 @@ import androidx.compose.ui.semantics.semantics
 /** Non-interactive decoration: its tip stays at the frequency on the scale. */
 @Composable
 internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: Boolean, faded: Boolean,
-                              modifier: Modifier = Modifier, saved: Boolean = false) {
+                              modifier: Modifier = Modifier, saved: Boolean = false, flagShiftPx: Int = 0) {
     val colors = LocalAppearanceColors.current
     val ink = colors[if (faded) "disabledText" else "accent"]
     val title = frequencyText(frequencyKhz)
@@ -45,17 +46,24 @@ internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: B
                     drawCircle(ink, px("pinHead") / 2, Offset(x, bottom - px("pinHeadCenter")), style = style)
                 }
                 ScaleMarker.Flag -> {
-                    stem(px("flagStem"), if (outline) px("flagBottom") else px("flagStemHeight"))
+                    stem(px("flagStem"), when {
+                        flagShiftPx != 0 -> px("flagBottom") - px("flagTip")
+                        outline -> px("flagBottom")
+                        else -> px("flagStemHeight")
+                    })
                     val flagWidth = px("flagWidth")
                     val flagHeight = px("flagHeight")
                     val flagBottom = bottom - px("flagBottom")
-                    drawRoundRect(ink, Offset(x - flagWidth / 2, flagBottom - flagHeight),
+                    val center = x + flagShiftPx
+                    drawRoundRect(ink, Offset(center - flagWidth / 2, flagBottom - flagHeight),
                         Size(flagWidth, flagHeight), CornerRadius(px("flagRadius")), style = style)
                     val tip = px("flagTip")
                     drawPath(Path().apply {
-                        moveTo(x - tip, flagBottom); lineTo(x + tip, flagBottom)
-                        lineTo(x, flagBottom + tip); close()
+                        moveTo(center - tip, flagBottom); lineTo(center + tip, flagBottom)
+                        lineTo(center, flagBottom + tip); close()
                     }, ink, style = style)
+                    if (flagShiftPx != 0) drawLine(ink, Offset(center, flagBottom + tip),
+                        Offset(x, flagBottom + tip), stroke)
                 }
                 ScaleMarker.Needle -> {
                     val center = Offset(x, bottom - px("needleHeadCenter"))
@@ -84,7 +92,7 @@ internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: B
             }
         }
         if (marker == ScaleMarker.Flag) {
-            Box(Modifier.align(Alignment.TopCenter)
+            Box(Modifier.align(Alignment.TopCenter).offset { IntOffset(flagShiftPx, 0) }
                 .padding(top = tokenDp("size.scale.marker.flagTop"))
                 .size(tokenDp("size.scale.marker.flagWidth"), tokenDp("size.scale.marker.flagHeight")),
                 contentAlignment = Alignment.Center) {

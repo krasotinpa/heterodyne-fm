@@ -46,6 +46,57 @@ class BandScaleTest {
         }
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun largeFlagFitsAtBothBandEdges() {
+        val frequency = mutableStateOf(108000)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(confirmed = station(frequency.value)), marker = ScaleMarker.Flag)
+            }
+        }
+        for (khz in listOf(108000, 87500)) {
+            compose.runOnIdle { frequency.value = khz }
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            val label = compose.onNode(hasText(frequencyText(khz)) and hasAnyAncestor(hasTestTag("band-scale-marker")),
+                useUnmergedTree = true)
+            label.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(frequencyText(khz).length, layout.getLineEnd(0, visibleEnd = true))
+            assertTrue(layout.getLineRight(0) <= layout.size.width)
+            assertTrue(layout.getLineBottom(0) <= layout.size.height)
+            val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
+            val text = label.fetchSemanticsNode().boundsInRoot
+            assertTrue(text.left >= scale.left && text.right <= scale.right)
+        }
+    }
+
+    @Test @Config(qualifiers = "w728dp-h300dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun closeFlagsKeepBothFrequenciesInsideScaleWithoutMovingTheTargetStem() {
+        val pair = mutableStateOf(97700 to 98000)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(TuningPhase.Waiting, pair.value.second,
+                    station(pair.value.first)), marker = ScaleMarker.Flag)
+            }
+        }
+        val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
+        val inset = DesignTokens.number("size.scale.inset")
+        fun label(khz: Int, tag: String) = compose.onNode(hasText(frequencyText(khz)) and
+            hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for ((current, target) in listOf(97700 to 98000, 107900 to 108000, 87600 to 87500, 108000 to 107900)) {
+            compose.runOnIdle { pair.value = current to target }
+            val confirmed = label(current, "band-scale-marker")
+            val pending = label(target, "band-scale-preview-target")
+            assertFalse("$confirmed overlaps $pending", confirmed.overlaps(pending))
+            assertTrue(pending.left >= scale.left && pending.right <= scale.right)
+            val stem = compose.onNodeWithTag("band-scale-preview-target").fetchSemanticsNode().boundsInRoot.center.x
+            assertEquals(scale.left + inset + bandFraction(target) * (scale.width - 2 * inset), stem, 1f)
+        }
+    }
+
     @Test fun targetBeforeFirstConfirmationUsesOutlineWithoutConfirmedMarker() {
         compose.setContent {
             BandScale(emptyList(), emptyList(), tuning(
@@ -112,7 +163,7 @@ class BandScaleTest {
         val catalog = stations + CatalogStationView("test", 108000, "Тестовая")
         val snapshot = mutableStateOf(tuning(TuningPhase.Idle, null, station(97750)))
         compose.setContent {
-            EfirScreen(sampleRadio(stations = stationsView(catalog = catalog), tuning = snapshot.value)) {}
+            EfirScreen(sampleRadio(stations = stationsView(catalog = catalog), tuning = snapshot.value), {})
         }
         val scale = compose.onNodeWithTag("band-scale").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         fun marker() = compose.onNodeWithTag("band-scale-marker").fetchSemanticsNode().boundsInRoot.center.x
