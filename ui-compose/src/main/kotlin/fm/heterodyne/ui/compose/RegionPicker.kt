@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import fm.heterodyne.ui.contract.*
 
 private val RegionView.place get() = areaName?.let { "$it / $name" } ?: name
@@ -67,12 +68,13 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
     var deleting by remember(index, area, quick, query) { mutableStateOf<RegionView?>(null) }
     BackHandler { if (deleting != null) deleting = null else close() }
 
-    Column(Modifier.fillMaxSize().background(colors["bg"]).imePadding().padding(gap),
-        verticalArrangement = Arrangement.spacedBy(gap)) {
+    val spacing = if (searching) 4.dp else gap
+    Column(Modifier.fillMaxSize().background(colors["bg"]).imePadding().padding(horizontal = gap, vertical = spacing),
+        verticalArrangement = Arrangement.spacedBy(spacing)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            Label(if (searching) "Во всех регионах · ${rows.size}" else "Выберите город", 24)
+            if (searching) Label("Во всех регионах · ${rows.size}", 16) else Label("Выберите город", 24)
             Spacer(Modifier.weight(1f))
-            Label(active?.markedName ?: "Город не выбран", 18, colors["accentText"])
+            Label(active?.markedName ?: "Город не выбран", if (searching) 16 else 18, colors["accentText"])
         }
         screen.dataIssue?.let { Label(it.text(), 18) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -170,7 +172,7 @@ private fun PickerRow(title: String, count: String?, modifier: Modifier, selecte
         .then(if (selected) Modifier.border(tokenDp("line.stroke"), accent, shape) else Modifier)
         .semantics { this.selected = selected }
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = gap, vertical = tokenDp("space.plateGap")),
+        .padding(horizontal = gap, vertical = if (subtitle == null) tokenDp("space.plateGap") else 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
         Column(Modifier.weight(1f)) {
             BasicText(title, style = designTextStyle("cardTitle", color))

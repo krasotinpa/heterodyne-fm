@@ -306,6 +306,26 @@ class SettingsScreenTest {
         compose.onNodeWithText("Север 22 ✓").assertIsDisplayed()
     }
 
+    @Test fun bothSaratovResultsFitAboveTheKeyboardAtLargeFont() {
+        val cities = listOf(RegionView("a", "Пугачев", false, "Саратовская область", 1),
+            RegionView("b", "Пугачёв", false, "Саратовская область", 6))
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                // Remaining height measured above the API 30 landscape keyboard at 1280 × 720.
+                Box(Modifier.requiredSize(1100.dp, 258.dp)) {
+                    RegionPicker(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = "a"),
+                        setOf(Control.SelectRegion), false, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithTag("city-query").performTextReplacement("пугачев")
+        val list = compose.onNodeWithTag("settings-regions").getUnclippedBoundsInRoot()
+        for (city in cities) {
+            val row = compose.onNodeWithTag("city:${city.id}").getUnclippedBoundsInRoot()
+            assertTrue("$row outside $list", row.top >= list.top && row.bottom <= list.bottom)
+        }
+    }
+
     @Test fun regionsPreservePublishedRussianOrder() {
         val catalogs = listOf("Ель", "ель", "ёлка", "Ёлка", "Жуков").mapIndexed { i, name ->
             RegionView("r$i", name, false)

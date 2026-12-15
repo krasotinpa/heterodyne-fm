@@ -160,6 +160,7 @@ class Run4UiTest {
             openCities()
             field.assertIsNotFocused()
             if (id == "pugachev-65") {
+                field.performClick()
                 val (filtered, _) = drawTimes(field, { root -> root.containsNode { node ->
                     node.config.getOrNull(SemanticsProperties.TestTag) == "city:$id"
                 } }, text = query)
