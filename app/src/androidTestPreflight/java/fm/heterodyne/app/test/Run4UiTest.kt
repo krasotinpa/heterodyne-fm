@@ -43,6 +43,7 @@ class Run4UiTest {
     private fun parked() {
         waitFor { app.session.screen.state != null }
         compose.onNodeWithContentDescription("Стоянка").performClick()
+        if (app.radio.state.value.stations.activeRegionId == null) click("Пропустить")
     }
     private val moscow = "Москва / Москва"
     private val yaroslavl = "Ярославская область / Ярославль"
@@ -52,14 +53,19 @@ class Run4UiTest {
     private fun openCities() { regionButton().performClick() }
 
     private fun cityRow(id: String, label: String): SemanticsNodeInteraction {
+        val area = label.substringBefore(" / ")
+        val areas = app.radio.state.value.stations.regionIndex.areas
+        compose.onNodeWithTag("settings-areas").performScrollToIndex(areas.keys.indexOf(area))
+        compose.onNodeWithTag("area:$area").performClick()
         compose.onNodeWithTag("settings-regions").performScrollToKey(id)
-        return compose.onNodeWithText(label)
+        return compose.onNodeWithTag("city:$id").assert(hasText(label.substringAfter(" / ")))
     }
 
     private fun selectCity(id: String, label: String) {
         openCities()
         cityRow(id, label).performClick()
         waitFor { app.radio.state.value.stations.activeRegionId == id }
+        click("← Настройки")
     }
 
     private fun SemanticsNode.containsNode(matches: (SemanticsNode) -> Boolean): Boolean =
@@ -102,7 +108,10 @@ class Run4UiTest {
     @Test fun offlineFullCatalog() {
         parked()
         assertNull(app.session.screen.state!!.selectedRegion)
-        assertEquals(2506, app.radio.state.value.stations.regions.size)
+        val index = app.radio.state.value.stations.regionIndex
+        assertEquals(2506, index.cities.size)
+        assertEquals(85, index.areas.size)
+        assertEquals(8937, index.cities.sumOf { it.stationCount!! })
         click("Настройки")
         fun listVisible(root: SemanticsNode) = root.containsNode {
             it.config.getOrNull(SemanticsProperties.TestTag) == "settings-regions" && !it.boundsInRoot.isEmpty
@@ -116,11 +125,13 @@ class Run4UiTest {
         for ((index, place) in places.withIndex()) {
             val (id, label, count) = place
             if (index > 0) openCities()
-            val (response, data) = drawTimes(cityRow(id, label), { !listVisible(it) }) { root ->
+            val (response, data) = drawTimes(cityRow(id, label), { root ->
                 app.radio.state.value.stations.activeRegionId == id && root.containsNode { node ->
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Регион: $label ›" }
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
                 }
-            }
+            })
+            compose.onNodeWithTag("city:$id").assertIsSelected()
+            click("← Настройки")
             setting("Регион: $label ›").assertIsDisplayed()
             val screen = app.radio.state.value.stations
             assertEquals(count, screen.catalog.size)
@@ -135,10 +146,11 @@ class Run4UiTest {
         click("Настройки")
         waitFor { app.radio.state.value.tuning.confirmed != null }
         val frequency = app.radio.state.value.tuning.confirmed!!.frequencyKhz
+        val sends = app.fakeTransport.sendCount
         val field = compose.onNodeWithTag("city-query")
         val samples = listOf(
-            Triple("ПУГАЧЁВ", "Саратовская область / Пугачев · 1 станция", "pugachev-65"),
-            Triple("пугачев", "Саратовская область / Пугачёв · 6 станций", "pugachyov-65"),
+            Triple("ПУГАЧЁВ", "Саратовская область / Пугачев", "pugachev-65"),
+            Triple("пугачев", "Саратовская область / Пугачёв", "pugachyov-65"),
             Triple("светлый", "Архангельская область / Светлый", "svetlyy-32"),
             Triple("све орен", "Оренбургская область / Светлый", "svetlyy-58"),
             Triple("светлый", "Республика Саха (Якутия) / Светлый", "svetlyy-14"),
@@ -149,12 +161,29 @@ class Run4UiTest {
             field.assertIsNotFocused()
             if (id == "pugachev-65") {
                 val (filtered, _) = drawTimes(field, { root -> root.containsNode { node ->
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
+                    node.config.getOrNull(SemanticsProperties.TestTag) == "city:$id"
                 } }, text = query)
+                compose.onNodeWithTag("city:pugachev-65").assertTextEquals("Пугачев", "Саратовская область", "1 станция")
+                compose.onNodeWithTag("city:pugachyov-65").assertTextEquals("Пугачёв", "Саратовская область", "6 станций")
+                val before = app.radio.state.value.stations
+                val block = java.io.File(app.filesDir, "stations.json.tmp")
+                assertTrue(block.mkdir())
+                try {
+                    compose.onNodeWithTag("city:$id").performClick()
+                    waitFor { app.radio.state.value.stations.dataIssue == fm.heterodyne.ui.contract.DataIssue.SaveFailed }
+                    compose.onNodeWithText("Не удалось сохранить состояние").assertIsDisplayed()
+                    assertEquals(before.activeRegionId, app.radio.state.value.stations.activeRegionId)
+                    assertEquals(before.frequentIds, app.radio.state.value.stations.frequentIds)
+                } finally { block.delete() }
                 note("FILTER_CITY_DRAW_MS=$filtered")
             } else field.performTextReplacement(query)
-            click(label)
+            compose.onNodeWithTag("settings-regions").performScrollToKey(id)
+            val row = compose.onNodeWithTag("city:$id")
+            row.performClick().performClick()
             waitFor { app.radio.state.value.stations.activeRegionId == id }
+            row.assertIsSelected()
+            field.assertTextEquals(query)
+            click("← Настройки")
             regionButton().assertTextEquals("Регион: $label ›")
             val screen = app.radio.state.value.stations
             assertEquals(when (id) { "pugachyov-65" -> 6; "svetlyy-81" -> 2; else -> 1 }, screen.catalog.size)
@@ -165,12 +194,16 @@ class Run4UiTest {
         field.performTextReplacement("гггщщщ")
         compose.onNodeWithText("Ничего не найдено").assertIsDisplayed()
         click("Очистить")
-        compose.onNodeWithText(samples.last().second + " ✓").assertIsDisplayed()
+        compose.onNodeWithTag("city:svetlyy-81").assertIsSelected().assertIsDisplayed()
+        click("Частые")
+        compose.onNodeWithTag("city:svetlyy-81").performClick().assertIsSelected()
+        compose.onNodeWithText("К городам").assertIsDisplayed()
         field.performTextReplacement("саратовская")
         instrumentation.runOnMainSync { app.module.updateDriving(true) }
         compose.onNodeWithTag("settings-regions").assertDoesNotExist()
         compose.onNodeWithContentDescription("Стоянка").assertIsNotEnabled()
         assertEquals("svetlyy-81", app.radio.state.value.stations.activeRegionId)
+        assertEquals(sends, app.fakeTransport.sendCount)
         assertEquals(frequency, app.radio.state.value.tuning.confirmed!!.frequencyKhz)
     }
 
@@ -223,6 +256,7 @@ class Run4UiTest {
         openCities()
         cityRow("moskva", "$moscow ✓").assertIsDisplayed()
         snap("regions")
+        click("← Настройки")
         click("Подборки")
         compose.onNodeWithText("Справочник →").assertIsDisplayed()
         snap("stations")
@@ -344,6 +378,7 @@ class Run4UiTest {
         cityRow("moskva", "$moscow ✓").assertIsDisplayed()
         cityRow("yaroslavl", yaroslavl).assertIsDisplayed()
         cityRow("moskva", "$moscow ✓").performClick()
+        click("← Настройки")
         click("Подборки")
         verifyEntry()
         click("Настройки")

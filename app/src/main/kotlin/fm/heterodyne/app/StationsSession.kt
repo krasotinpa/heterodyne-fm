@@ -27,7 +27,7 @@ data class StationsScreenState(
     val state: StationsState? = null,
     val directory: CatalogSet? = null,
     val catalog: Catalog? = null,
-    val regions: List<RegionView> = emptyList(),
+    val regionIndex: RegionIndex = RegionIndex(emptyList()),
     val recovered: Boolean = false,
     val error: String? = null,
     val nameError: String? = null,
@@ -37,7 +37,9 @@ data class StationsScreenState(
     val update: CatalogUpdate = CatalogUpdate.Idle,
     val catalogUpdateBusy: Boolean = false,
     val catalogUpdateResult: String? = null,
-)
+) {
+    val regions get() = regionIndex.cities
+}
 
 internal fun sortedRegions(directory: CatalogSet, state: StationsState): List<RegionView> {
     val obsolete = (state.regions.keys - directory.regions.keys).map { Region(it, state.regionNames[it] ?: it, state.regionAreaNames[it]) }
@@ -48,10 +50,8 @@ internal fun sortedRegions(directory: CatalogSet, state: StationsState): List<Re
     }
     val keys = mutableMapOf<String, java.text.CollationKey>()
     fun key(text: String) = keys.getOrPut(text) { order.getCollationKey(text) }
-    fun namesake(city: Region) = city.areaName to normalizedRegionName(city.name)
-    val counts = cities.groupingBy(::namesake).eachCount()
     return cities.sortedWith(compareBy({ key(it.areaName.orEmpty()) }, { key(it.name) }, { it.id })).map { city ->
-        val stationCount = if (counts.getValue(namesake(city)) > 1) directory.catalog(city.id)?.stations?.size else null
+        val stationCount = directory.stationCounts[city.id]
         RegionView(city.id, city.name, city.id !in directory.regions, city.areaName, stationCount)
     }.readOnly()
 }
@@ -300,7 +300,7 @@ class StationsSession(
         val loaded = repository.load()
         val state = loaded.state.withAvailableSelection(directory)
         current = current.copy(state = state, directory = directory, catalog = directory.catalog(state.selectedRegion),
-            regions = sortedRegions(directory, state), recovered = loaded.status == LoadStatus.RECOVERED,
+            regionIndex = RegionIndex(sortedRegions(directory, state)), recovered = loaded.status == LoadStatus.RECOVERED,
             dataIssue = null, error = null)
         if (loaded.status == LoadStatus.MISSING) {
             val seeds = listOfNotNull(directory.catalog("moskva"), directory.catalog("yaroslavl"))
@@ -355,11 +355,12 @@ class StationsSession(
     }
 
     fun selectRegion(id: String) {
+        val revision = screen.directory?.revision
         edit {
+            if (revision != null && revision != current.directory?.revision) return@edit
             val state = current.state ?: return@edit
             if (current.directory?.regions?.containsKey(id) != true && id !in state.regions) return@edit // устаревшее действие UI отбрасывается молча, как в changeRegion
-            val next = state.copy(selectedRegion = id, regions = state.regions + (id to state.regionSelections(id)))
-            save(next)
+            save(state.selectCity(id))
         }
     }
 
@@ -369,7 +370,7 @@ class StationsSession(
             if (id !in state.regions || current.directory?.regions?.containsKey(id) == true) return@edit
             val selected = state.selectedRegion?.takeUnless { it == id }
             save(state.copy(selectedRegion = selected, regions = state.regions - id, regionNames = state.regionNames - id,
-                regionAreaNames = state.regionAreaNames - id))
+                regionAreaNames = state.regionAreaNames - id, cityVisits = state.cityVisits.filterNot { it.id == id }))
         }
     }
 
@@ -388,11 +389,11 @@ class StationsSession(
             return false
         }
         val obsolete = next.regions.keys - directory.regions.keys
-        val regions = if (obsolete == current.state?.regions.orEmpty().keys - directory.regions.keys) current.regions
-            else sortedRegions(directory, next)
+        val index = if (obsolete == current.state?.regions.orEmpty().keys - directory.regions.keys) current.regionIndex
+            else RegionIndex(sortedRegions(directory, next))
         val saved = repository.save(next)
         if (saved) pendingLastPlayed = null
-        current = if (saved) current.copy(state = next, catalog = selected, regions = regions, dataIssue = null, editIssue = null, error = null, nameError = null, frequencyError = null)
+        current = if (saved) current.copy(state = next, catalog = selected, regionIndex = index, dataIssue = null, editIssue = null, error = null, nameError = null, frequencyError = null)
         else current.copy(dataIssue = DataIssue.SaveFailed, error = "Не удалось сохранить состояние")
         publish()
         return saved

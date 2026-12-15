@@ -13,6 +13,17 @@ abstract class RadioUiContractTest {
     protected abstract fun detachBeforeReply()
     protected abstract fun advance(millis: Long)
 
+    @Test fun areasKeepPublishedOrderAndSearchIncludesCitiesWithoutAnArea() {
+        val cities = listOf(RegionView("old", "Старый", true),
+            RegionView("a", "Пугачев", false, "Саратовская область", 1),
+            RegionView("b", "Пугачёв", false, "Саратовская область", 6))
+        val index = RegionIndex(cities)
+        assertEquals(listOf(null, "Саратовская область"), index.areas.keys.toList())
+        assertEquals(cities.takeLast(2), index.areas["Саратовская область"])
+        assertEquals(cities.takeLast(2), cities.matchingRegions("сара ПУГАЧЕВ"))
+        assertEquals(cities.take(1), cities.matchingRegions("СТАР"))
+    }
+
     @Test fun tuneKeepsLastObservationUntilReplyAndStopPreservesTheStation() = runBlocking {
         val radio = openRadio()
         val before = radio.state.value

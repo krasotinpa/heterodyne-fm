@@ -26,7 +26,7 @@ class CatalogStore(
                 val reader = DirectoryCatalogReader(pointed)
                 if (areaLabel == null) loadCatalogSet(reader) else {
                     val pointer = FullCatalogPointer.parse(reader.readPointer())
-                    pointer.open(File(pointed, pointer.file), areaLabel, verifyCities = false)
+                    pointer.open(File(pointed, pointer.file), areaLabel, verifyCities = false, countsFile = File(pointed, "counts"))
                 }
             }.getOrNull()
             if (installed != null && installed.revision > bundled.revision) return@synchronized installed
@@ -41,17 +41,17 @@ class CatalogStore(
         dir.listFiles()?.filter { it == tmp || oldBuiltinTemporary.matches(it.name) }?.forEach { it.delete() }
         val cached = File(dir, "builtin-${pointer.hash}.zip")
         if (cached.isFile) {
-            runCatching { pointer.open(cached, labels, verifyCities = false) }.getOrNull()?.let { return it }
+            runCatching { pointer.open(cached, labels, verifyCities = false, countsFile = File(dir, "counts")) }.getOrNull()?.let { return it }
         }
         val raw = builtin.readZip(pointer.tag, pointer.file)
         pointer.verify(raw)
         try {
             writer(tmp, raw)
-            pointer.open(tmp, labels, verifyCities = true)
+            pointer.open(tmp, labels, verifyCities = true, countsFile = File(dir, "counts"))
             Files.move(tmp.toPath(), cached.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { tmp.delete() }
         removeBuiltinCopies(keep = cached)
-        return pointer.open(cached, labels, verifyCities = false)
+        return pointer.open(cached, labels, verifyCities = false, countsFile = File(dir, "counts"))
     }
 
     internal fun install(release: FullCatalogRelease, publish: (() -> Unit) -> Unit = { it() }): Result<CatalogSet> =
@@ -61,7 +61,7 @@ class CatalogStore(
             require(FullCatalogPointer.parse(DirectoryCatalogReader(next).readPointer()) == pointer)
             val archive = File(next, pointer.file)
             writer(archive, release.archive)
-            pointer.open(archive, requireNotNull(areaLabel), verifyCities = true)
+            pointer.open(archive, requireNotNull(areaLabel), verifyCities = true, countsFile = File(next, "counts"))
         }
 
     fun install(reader: CatalogReader, publish: (() -> Unit) -> Unit = { it() }): Result<CatalogSet> = runCatching {

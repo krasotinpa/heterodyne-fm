@@ -12,7 +12,7 @@ internal fun tuning(phase: TuningPhase = TuningPhase.Idle, targetKhz: Int? = nul
     TuningView(confirmed, targetKhz, saved, phase, pause, null)
 
 internal fun stationsView(entries: List<StationView> = emptyList(), catalog: List<CatalogStationView> = emptyList()) =
-    StationsView(true, if (catalog.isEmpty()) emptyList() else listOf(RegionView("moskva", "Москва", false)),
+    StationsView(true, RegionIndex(if (catalog.isEmpty()) emptyList() else listOf(RegionView("moskva", "Москва", false))),
         "moskva", listOf(SelectionView("Основной", entries)), "Основной", catalog, null, null, null, CatalogUpdate.Idle)
 
 internal val sampleSettings = SettingsView(ThemeChoice.Auto, ResolvedTheme.Dark, Palette.Coral,

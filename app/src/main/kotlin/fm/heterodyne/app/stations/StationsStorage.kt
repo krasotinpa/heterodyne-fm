@@ -13,6 +13,9 @@ object StationsJson {
         .put("band", "FM")
         .put("regionNames", JSONObject(state.regionNames))
         .put("regionAreaNames", JSONObject(state.regionAreaNames))
+        .put("cityVisits", JSONArray().apply {
+            state.cityVisits.forEach { put(JSONObject().put("id", it.id).put("count", it.count)) }
+        })
         .put("lastPlayed", state.lastPlayed)
         .put("lastStation", state.lastStation?.let {
             JSONObject().put("band", "FM").put("frequencyKhz", it.frequencyKhz)
@@ -81,11 +84,19 @@ object StationsJson {
         fun savedNames(key: String) = root.optJSONObject(key)?.let { names ->
             names.keys().asSequence().filter { it in regions }.associateWith { names.getString(it) }
         }.orEmpty()
+        val visits = root.optJSONArray("cityVisits")?.let { rows ->
+            (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                val id = row.optString("id")
+                val count = row.optLong("count")
+                if (id in regions && count in 1 until Long.MAX_VALUE) CityVisit(id, count) else null
+            }.distinctBy { it.id }
+        }.orEmpty()
         val selected = root.get("selectedRegion")
         require(selected is String || selected == JSONObject.NULL)
         return StationsState(selected as? String, regions, lastStation,
             lastPlayed = lastPlayed && !(schema >= 2 && !root.isNull("lastStation") && lastStation == null),
-            regionNames = savedNames("regionNames"), regionAreaNames = savedNames("regionAreaNames"))
+            regionNames = savedNames("regionNames"), regionAreaNames = savedNames("regionAreaNames"), cityVisits = visits)
     }
 }
 

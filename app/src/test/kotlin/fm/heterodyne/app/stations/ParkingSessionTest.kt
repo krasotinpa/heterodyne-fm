@@ -243,7 +243,7 @@ class ParkingSessionTest {
         // Both operations are pending while the UI still holds the Moscow snapshot.
         assertEquals("moskva", session.screen.state!!.selectedRegion)
         drain(queued)
-        assertEquals(initial.copy(selectedRegion = "yaroslavl",
+        assertEquals(initial.copy(selectedRegion = "yaroslavl", cityVisits = listOf(CityVisit("yaroslavl", 1)),
             regionNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославль"),
             regionAreaNames = mapOf("moskva" to "Москва", "yaroslavl" to "Ярославская область")), session.screen.state)
     }

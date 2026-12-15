@@ -236,6 +236,8 @@ class CatalogSessionTest {
             assertEquals("moskva", updated.screen.state!!.selectedRegion)
             val retired = updated.screen.regions.single { it.id == "moskva" }
             assertTrue(retired.obsolete)
+            assertNull(retired.stationCount)
+            assertEquals(2, updated.screen.regions.single { it.id == "test" }.stationCount)
             assertEquals("Москва", retired.areaName)
             assertEquals(selections.getValue("moskva").active.entries, updated.activeEntries)
             store.reset()
@@ -245,6 +247,28 @@ class CatalogSessionTest {
             assertEquals("moskva", restored.screen.state!!.selectedRegion)
             assertEquals(selections, restored.screen.state!!.regions)
         } finally { dir.deleteRecursively(); file.delete() }
+    }
+
+    @Test fun cityKeepsVisitsAndSelectionsWhenItMovesToAnotherArea() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = androidCatalogStore(context)
+        store.install(catalogFixtureReader()).getOrThrow()
+        fun open() = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() }).also {
+            it.load {}
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val session = open()
+        session.selectRegion("test")
+        session.createSelection("test", "Лето")
+        shadowOf(Looper.getMainLooper()).idle()
+        val before = session.screen.state!!
+        assertEquals("Москва", before.regionAreaNames["test"])
+        store.install(catalogFixtureReader("2026-12-01", area = "yaroslavskaya")).getOrThrow()
+        val moved = open().screen.state!!
+        assertEquals("Ярославская область", moved.regionAreaNames["test"])
+        assertEquals("test", moved.selectedRegion)
+        assertEquals(before.regions, moved.regions)
+        assertEquals(listOf(CityVisit("test", 1)), moved.cityVisits)
     }
 
     @Test fun namesakeCitiesKeepIndependentCopiesAcrossUpdateAndReturn() {
@@ -303,7 +327,12 @@ class CatalogSessionTest {
         val session = session()
         session.load {}; idle()
         session.selectRegion("retired"); idle()
+        val before = session.screen.state
         fail = true
+        session.selectRegion("moskva"); idle()
+        assertEquals("retired", session.screen.state!!.selectedRegion)
+        assertEquals(before, session.screen.state)
+        assertEquals(fm.heterodyne.ui.contract.DataIssue.SaveFailed, session.screen.dataIssue)
         session.deleteObsoleteRegion("retired"); idle()
         assertEquals(selections, session.screen.state!!.regions.getValue("retired"))
         assertNotNull(session.screen.error)
@@ -316,6 +345,7 @@ class CatalogSessionTest {
         val restarted = session()
         restarted.load {}; idle()
         assertFalse("retired" in restarted.screen.state!!.regions)
+        assertTrue(restarted.screen.state!!.cityVisits.isEmpty())
     }
 
     @Test fun obsoleteRegionCanBeSelectedAndKeepsSelectionsAfterRestart() {
@@ -371,12 +401,12 @@ class CatalogSessionTest {
 }
 
 internal fun catalogFixtureReader(revision: String = "2026-11-30",
-    editDirectory: (JSONObject) -> Unit = {}): CatalogReader {
+    area: String = "moskva", editDirectory: (JSONObject) -> Unit = {}): CatalogReader {
     val city = File("src/test/resources/catalog-fixtures/valid/test.json").readBytes()
-    val path = "regions/moskva/test.json"
-    val row = JSONObject().put("id", "test").put("areaId", "moskva").put("name", "Тест").put("file", path)
+    val path = "regions/$area/test.json"
+    val row = JSONObject().put("id", "test").put("areaId", area).put("name", "Тест").put("file", path)
         .put("revision", "2026-01-01").put("sha256", sha256(city))
-    val directory = JSONObject().put("schema", 2).put("revision", revision).put("areas", JSONArray(listOf("moskva")))
+    val directory = JSONObject().put("schema", 2).put("revision", revision).put("areas", JSONArray(listOf(area)))
         .put("regions", JSONArray().put(row)).apply(editDirectory)
     val output = java.io.ByteArrayOutputStream()
     java.util.zip.ZipOutputStream(output).use { zip ->

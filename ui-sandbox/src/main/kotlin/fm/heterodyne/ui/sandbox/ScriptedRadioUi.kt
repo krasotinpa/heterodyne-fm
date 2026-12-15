@@ -8,6 +8,11 @@ import kotlin.time.TestTimeSource
 
 /** One in-memory receiver, driven only by gestures and the scenario clock on the UI thread. */
 internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
+    private val cityVisits = linkedMapOf<String, Int>()
+    private var failCityWrite = false
+    fun failNextCityWrite() { failCityWrite = true }
+    private fun frequentIds() = cityVisits.keys.reversed().sortedByDescending(cityVisits::getValue).take(5)
+
     private val clock = TestTimeSource()
     private val origin = clock.markNow()
     val elapsedMillis get() = origin.elapsedNow().inWholeMilliseconds
@@ -181,13 +186,21 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
             is RadioAction.SelectRegion -> {
                 val city = current.stations.regions.firstOrNull { it.id == action.id }
                     ?: return Admission.Rejected(RejectReason.StaleContext)
-                publish(current.copy(stations = current.stations.selectSandboxCity(city)))
+                if (failCityWrite) {
+                    failCityWrite = false
+                    publish(current.copy(stations = current.stations.copy(dataIssue = DataIssue.SaveFailed)))
+                } else {
+                    if (city.id != current.stations.activeRegionId) cityVisits[city.id] = (cityVisits.remove(city.id) ?: 0) + 1
+                    publish(current.copy(stations = current.stations.selectSandboxCity(city)
+                        .copy(frequentIds = frequentIds(), dataIssue = null)))
+                }
             }
             is RadioAction.DeleteObsoleteRegion -> {
                 val stations = current.stations
                 val city = stations.regions.firstOrNull { it.id == action.id && it.obsolete }
                     ?: return Admission.Rejected(RejectReason.StaleContext)
-                val remaining = stations.copy(regions = stations.regions - city)
+                cityVisits.remove(city.id)
+                val remaining = stations.copy(regionIndex = RegionIndex(stations.regions - city), frequentIds = frequentIds())
                 publish(current.copy(stations = if (city.id == stations.activeRegionId)
                     remaining.copy(activeRegionId = null, catalog = emptyList(), selections = emptyList(), activeSelectionName = null)
                     else remaining))
