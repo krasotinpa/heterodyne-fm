@@ -37,7 +37,7 @@ fun RadioSnapshot(state: RadioUiState, send: (RadioAction) -> Unit, modifier: Mo
                     EfirScreen(state, send, rejected)
                 } else ParkingScreen(state, onToolsClosed, send)
             }
-            if (state.mode != ScreenMode.Efir) (rejected ?: state.actionIssue?.reason)?.let { Label(it.text(), 18) }
+            if (state.mode != ScreenMode.Efir) (rejected ?: state.actionIssue?.reason)?.let { ParkingText(it.text()) }
         }
     }
 }

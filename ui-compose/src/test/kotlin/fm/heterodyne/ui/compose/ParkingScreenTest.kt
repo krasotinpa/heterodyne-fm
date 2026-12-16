@@ -98,7 +98,7 @@ class ParkingScreenTest {
         compose.onNodeWithTag("station-name").performTextReplacement("Новое имя")
         compose.onNodeWithText("Сохранить Станцию").performClick()
         compose.onNodeWithTag("station-name").assertDoesNotExist()
-        compose.onNodeWithText("Новое имя · 101700 кГц").assertExists()
+        compose.onNodeWithTag("station:101700").assertTextContains("Новое имя").assertTextContains("101700 кГц")
     }
 
     @Test fun currentFrequencyPreservesKhzAndRejectsFrequencyOutsideStep() {
@@ -493,7 +493,7 @@ class ParkingScreenTest {
         compose.onNodeWithTag("station-name").assertTextContains(title).performTextReplacement("Чăваш Ен")
         compose.onNodeWithText("Сохранить Станцию").performClick()
         assertEquals(SelectionEdit.Add(SelectionRef("moskva", "Основной"), station(92000, "Чăваш Ен"), "city-ch"), changes.single())
-        compose.onNodeWithText("$title · 92000 кГц").assertExists()
+        compose.onNodeWithText(title).assert(hasAnySibling(hasText("92000 кГц")))
     }
 
     @Test fun aboutOpensTheReleaseSourceWhenNoCitySuppliesASource() {

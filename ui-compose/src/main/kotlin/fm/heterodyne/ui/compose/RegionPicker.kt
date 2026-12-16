@@ -71,15 +71,15 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
     var deleting by remember(index, area, quick, query) { mutableStateOf<RegionView?>(null) }
     BackHandler { if (deleting != null) deleting = null else close() }
 
-    val spacing = if (searching) 4.dp else gap
+    val spacing = if (searching) 2.dp else gap
     Column(Modifier.fillMaxSize().background(colors["bg"]).imePadding().padding(horizontal = gap, vertical = spacing),
         verticalArrangement = Arrangement.spacedBy(spacing)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            if (searching) Label("Во всех регионах · ${rows.size}", 16) else Label("Выберите город", 24)
-            Spacer(Modifier.weight(1f))
-            Label(active?.markedName ?: "Город не выбран", if (searching) 16 else 18, colors["accentText"])
+            if (searching) ParkingNote("Во всех регионах · ${rows.size}") else ParkingHeading("Выберите город")
+            BasicText(active?.markedName ?: "Город не выбран", Modifier.weight(1f),
+                style = designTextStyle(if (searching) "settingsNote" else "settingsBody", colors["accentText"]).copy(textAlign = TextAlign.End))
         }
-        screen.dataIssue?.let { Label(it.text(), 18) }
+        screen.dataIssue?.let { ParkingText(it.text()) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             val button = Modifier.width(tokenDp("size.setSwitcher.widthLarge"))
             Control(if (skip) "Пропустить" else "← Настройки", true, close, button.pickerFocus(colors["text"]), settings = true)
@@ -90,7 +90,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
                     Box(Modifier.fillMaxWidth().heightIn(min = tokenDp("size.settings.target"))
                         .background(colors["surface"], RoundedCornerShape(gap)).border(tokenDp("line.stroke"), colors["edge"], RoundedCornerShape(gap))
                         .padding(horizontal = tokenDp("space.section")), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Label(hint, 18, colors["muted"])
+                        if (query.isEmpty()) ParkingText(hint, colors["muted"])
                         field()
                     }
                 })
@@ -120,7 +120,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
             Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(gap)) {
                 if (!searching) Heading(if (quick) "Часто выбираете" else area ?: "Без территории",
                     rows.size.quantity("город", "города", "городов"))
-                if (rows.isEmpty()) Label("Ничего не найдено", 18)
+                if (rows.isEmpty()) ParkingText("Ничего не найдено")
                 LazyColumn(Modifier.fillMaxWidth().testTag("settings-regions"), state = right,
                     verticalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
                     items(rows, key = if (quick) null else { city -> city.id }) { city ->
@@ -142,7 +142,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
             }
         }
         deleting?.let { target ->
-            Label("Удалить Регион «${target.place}» и все его Подборки?", 18)
+            ParkingText("Удалить Регион «${target.place}» и все его Подборки?")
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Control("Отмена", true, { deleting = null }, Modifier.weight(1f).pickerFocus(colors["text"]), settings = true)
                 Control("Удалить Регион и Подборки", Control.DeleteObsoleteRegion in enabled, {
@@ -157,8 +157,8 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
 @Composable
 private fun Heading(title: String, count: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("space.section"))) {
-        Label(title, 16, modifier = Modifier.weight(1f))
-        Label(count, 16, LocalAppearanceColors.current["muted"])
+        ParkingHeading(title, Modifier.weight(1f))
+        ParkingNote(count, LocalAppearanceColors.current["muted"])
     }
 }
 
@@ -171,11 +171,11 @@ private fun PickerRow(title: String, count: String?, modifier: Modifier, selecte
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
             Column(Modifier.weight(1f)) {
-                BasicText(title, style = designTextStyle("cardTitle", color))
-                if (subtitle != null) Label(subtitle, 16, if (selected) color else colors["muted"])
+                ParkingText(title, color)
+                if (subtitle != null) ParkingNote(subtitle, if (selected) color else colors["muted"])
             }
             if (count != null) BasicText(count, Modifier.widthIn(min = tokenDp("size.touch.min")),
-                style = designTextStyle("body", color).copy(textAlign = TextAlign.End))
+                style = designTextStyle("settingsNote", color).copy(textAlign = TextAlign.End))
         }
     }
 }

@@ -27,10 +27,10 @@ internal fun DeveloperToolsScreen(view: DiagnosticsView, enabled: Set<Control>, 
     val detail = view.detail ?: return
     val counters = detail.audio
     val colors = LocalAppearanceColors.current
-    val style = designTextStyle("body", colors["text"])
+    val style = designTextStyle("settingsNote", colors["text"])
     val monoStyle = designTextStyle("mono", colors["text"])
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
-        item { Label("Режим разработчика", 24) }
+        item { ParkingHeading("Режим разработчика") }
         items(detail.environmentLines) { BasicText(it, style = style) }
         item { BasicText("Звук: байты ${counters.bytes ?: "—"}, ошибки ${counters.badPackets ?: "—"}, выравнивания ${counters.realignments ?: "—"}, underrun ${counters.underruns ?: "—"}", style = style) }
         item { BasicText("Звук: максимальная пауза в Playing ${counters.maxReadGapMillis ?: "—"} мс, пауз > 100 мс: ${counters.longPauses ?: "—"}, минимальный запас ${counters.minBufferedFrames ?: "—"} кадров", style = style) }
@@ -38,7 +38,7 @@ internal fun DeveloperToolsScreen(view: DiagnosticsView, enabled: Set<Control>, 
         item { BasicText("Байт +7 (0x24): ${detail.rawByte7 ?: "—"}", style = style) }
         items(DiagnosticAction.entries) { command ->
             Control(command.label(), Control.RunDiagnostic in enabled && command in detail.commands,
-                { send(RadioAction.RunDiagnostic(command)) }, Modifier.fillMaxWidth())
+                { send(RadioAction.RunDiagnostic(command)) }, Modifier.fillMaxWidth(), settings = true)
         }
         detail.commandResult?.let { item { BasicText("${it.action.label()}: ${it.outcome}", style = style) } }
         item { BasicText("Живой поток кадров (последние 100 записей USB)", style = style) }

@@ -9,9 +9,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -68,7 +67,6 @@ class VisualRegressionTest {
         catalog = listOf(CatalogStationView("mayak", 97700, "Радио Маяк"),
             CatalogStationView("vesna", 101700, "Радио Весна")),
     )
-    private lateinit var focusManager: FocusManager
 
     @Before fun startFromFixedTime() {
         assertTrue(SystemClock.setCurrentTimeMillis(1_000L))
@@ -219,6 +217,26 @@ class VisualRegressionTest {
         }
     }
 
+    @Test @Config(qualifiers = COMPACT)
+    fun parkingKeepsFullFrequenciesBesideLongNamesInBothColumns() {
+        val title = "Длинное название радиостанции"
+        val data = stationsView(entries = listOf(station(108000, title)),
+            catalog = listOf(CatalogStationView("long", 108000, title)))
+        render(parking(data), ResolvedTheme.Light, 1.3f)
+        compose.onNodeWithText("Подборки", useUnmergedTree = true).checkStyle(24, 30)
+        openEditor()
+        compose.onNodeWithText("Справочник →").checkStyle(28, 34)
+        val names = compose.onAllNodesWithText(title, useUnmergedTree = true).assertCountEquals(2)
+        val frequencies = compose.onAllNodesWithText("108000 кГц", useUnmergedTree = true).assertCountEquals(2)
+        repeat(2) { i ->
+            names[i].checkStyle(24, 30, ellipsis = true)
+            frequencies[i].checkStyle(20, 26)
+            val name = names[i].fetchSemanticsNode().boundsInRoot
+            val frequency = frequencies[i].fetchSemanticsNode().boundsInRoot
+            assertTrue(name.right <= frequency.left && frequency.center.y in name.top..name.bottom)
+        }
+    }
+
     private fun parkedState() = parking(stations, confirmed, connected = true)
 
     private fun parkingMenu(theme: ResolvedTheme, fontScale: Float) {
@@ -240,9 +258,9 @@ class VisualRegressionTest {
             compose.onNodeWithText("Добавить Станцию").performClick()
             assertStationEditorRow()
             compose.onNodeWithTag("station-name").performTextReplacement("Новая")
-            compose.onNodeWithTag("station-frequency").performTextReplacement("200,0")
+            compose.onNodeWithTag("station-frequency").performClick().performTextReplacement("200,0")
             compose.onNodeWithText("Сохранить Станцию").performClick()
-            compose.runOnIdle { focusManager.clearFocus() }
+            compose.onNodeWithTag("station-frequency").assertIsNotFocused()
             assertStationEditorRow()
             val layouts = mutableListOf<TextLayoutResult>()
             val hint = compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
@@ -280,6 +298,7 @@ class VisualRegressionTest {
         checkReference("diagnostics", theme) {
             compose.onNodeWithText("Диагностика").performClick()
             compose.onNodeWithTag("diagnostics-version").assertExists()
+            compose.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2048 байт").checkStyle(20, 26)
         }
     }
 
@@ -288,7 +307,6 @@ class VisualRegressionTest {
         compose.setContent {
             assertEquals(fontScale, LocalDensity.current.fontScale)
             assertEquals(1f, LocalDensity.current.density)
-            focusManager = LocalFocusManager.current
             RadioSnapshot(state.copy(settings = state.settings.copy(resolvedTheme = theme)), {})
         }
     }

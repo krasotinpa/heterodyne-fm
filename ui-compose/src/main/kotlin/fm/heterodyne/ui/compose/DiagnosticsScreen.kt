@@ -21,52 +21,52 @@ import androidx.compose.ui.unit.dp
 internal fun DiagnosticsScreen(state: RadioUiState, send: (RadioAction) -> Unit) {
     val view = state.diagnostics
     val receiver = state.receiver
-    val message = when (val export = view.export) {
-        is ExportState.Exported -> "Журнал сохранён: ${export.path}, ${export.sizeBytes} байт"
-        ExportState.Failed -> "Не удалось записать Журнал"
-        else -> null
-    }
     val name = receiver.availableProfiles.firstOrNull { it.id == receiver.selected }?.displayName ?: receiver.selected?.value
     DiagnosticsContent(view.buildVersion, name, receiver.connection == Connection.Observing, view.developerEnabled,
-        view.export == ExportState.InProgress, message, Control.SetDeveloper in state.enabled, Control.ExportJournal in state.enabled,
+        view.export, Control.SetDeveloper in state.enabled, Control.ExportJournal in state.enabled,
         { send(RadioAction.SetDeveloper(it)) }, { send(RadioAction.ExportJournal) }, view.rdsGroups)
 }
 
 @Composable
 internal fun DiagnosticsContent(version: String, receiverName: String?, connected: Boolean, developerEnabled: Boolean,
-                                exportBusy: Boolean, message: String?, canSetDeveloper: Boolean, canExport: Boolean,
+                                exportState: ExportState, canSetDeveloper: Boolean, canExport: Boolean,
                                 setDeveloper: (Boolean) -> Unit, export: () -> Unit, rdsGroups: RdsGroupRate? = null) {
     val colors = LocalAppearanceColors.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
-        Label("Диагностика", 24)
+        ParkingHeading("Диагностика")
         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
             ParkingCard(Modifier.weight(1f).testTag("diagnostics-version")) {
-                Label("Версия приложения", 16)
-                Label(version, 22)
+                ParkingNote("Версия приложения")
+                ParkingHeading(version)
             }
             ParkingCard(Modifier.weight(1f)) {
-                Label(receiverName ?: "Приёмник не выбран", 16)
-                Label("Связь с приёмником", 16)
-                Label(if (connected) "Приёмник подключён" else "Приёмник не подключён", 22)
+                ParkingNote(receiverName ?: "Приёмник не выбран")
+                ParkingNote("Связь с приёмником")
+                ParkingHeading(if (connected) "Приёмник подключён" else "Приёмник не подключён")
             }
         }
         rdsGroups?.let { rate ->
             ParkingCard(Modifier.fillMaxWidth()) {
-                Label("Группы RDS за последние 60 с", 16)
+                ParkingNote("Группы RDS за последние 60 с")
                 val result = if (rate.possible == 0) "Нет отсчётов IQ" else {
                     val percent = (rate.accepted * 100 + rate.possible / 2) / rate.possible
                     "${rate.accepted} из ${rate.possible} возможных · $percent %"
                 }
-                Label(result, 22)
+                ParkingHeading(result)
             }
         }
         ParkingCard(Modifier.fillMaxWidth()) {
-            Label("Журнал сохраняется в Download внутренней памяти.", 16)
-            Label("Скопируйте файл на SSD файловым менеджером.", 16)
+            ParkingNote("Журнал сохраняется в Download внутренней памяти.")
+            ParkingNote("Скопируйте файл на SSD файловым менеджером.")
+            val exportBusy = exportState == ExportState.InProgress
             Control(if (exportBusy) "Экспорт…" else "Экспорт Журнала",
-                canExport && !exportBusy, export)
-            message?.let { Label(it, 16) }
+                canExport && !exportBusy, export, settings = true)
+            when (exportState) {
+                is ExportState.Exported -> ParkingNote("Журнал сохранён: ${exportState.path}, ${exportState.sizeBytes} байт")
+                ExportState.Failed -> ParkingText("Не удалось записать Журнал")
+                ExportState.Idle, ExportState.InProgress -> Unit
+            }
         }
         ParkingCard(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = DesignTokens.number("size.touch.min").dp)
@@ -75,7 +75,7 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecte
                     if (canSetDeveloper) setDeveloper(it)
                 }, verticalAlignment = Alignment.CenterVertically) {
                 BasicText("Режим разработчика: ${if (developerEnabled) "Вкл" else "Выкл"}",
-                    Modifier.weight(1f), style = designTextStyle("body", colors["text"]))
+                    Modifier.weight(1f), style = designTextStyle("settingsBody", colors["text"]))
                 Canvas(Modifier.size(DesignTokens.number("size.touch.min").dp)) {
                     val inset = DesignTokens.number("space.section").dp.toPx()
                     val radius = DesignTokens.number("space.plateGap").dp.toPx()
@@ -86,7 +86,7 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecte
                         center = Offset(if (developerEnabled) size.width - inset else inset, size.height / 2))
                 }
             }
-            Label("Поток кадров, счётчики звука и кнопки команд. В Эфире виден значок «РАЗРАБОТЧИК».", 16)
+            ParkingNote("Поток кадров, счётчики звука и кнопки команд. В Эфире виден значок «РАЗРАБОТЧИК».")
         }
     }
 }
