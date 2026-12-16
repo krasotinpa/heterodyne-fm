@@ -292,7 +292,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         }
                     } else screen.editIssue.frequencyMessage()?.let { ParkingText(it, colors["danger"]) }
                     if (!formOpen) ParkingNote("Активная Подборка: ${active.name}. Для порядка удерживайте Станцию и перетащите её.",
-                        modifier = Modifier.heightIn(max = tokenDp("size.settings.target")).verticalScroll(rememberScrollState()))
+                        modifier = Modifier.heightIn(max = tokenDp("size.settings.target")).verticalScroll(rememberScrollState())
+                            .padding(vertical = 2.dp))
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.window").dp)) {
                         Column(Modifier.weight(1f)) {
                             ParkingHeading("Справочник →")
