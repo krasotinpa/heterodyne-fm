@@ -90,8 +90,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
             .testTag("parking-menu").background(colors["surface"])
             .padding(DesignTokens.number("space.window").dp)) {
             Control("← Эфир", Control.ExitParking in state.enabled, ::back, Modifier.fillMaxWidth()
-                .height(DesignTokens.number("size.parkMenu.back").dp), selected = true)
-            Label("Режим стоянки", 16)
+                .height(DesignTokens.number("size.parkMenu.back").dp), selected = true, settings = true)
+            ParkingNote("Режим стоянки")
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val destinations = listOf("Подборки", "Настройки", "Диагностика", "О приложении") +
                     if (toolsAvailable) listOf("Режим разработчика") else emptyList()
@@ -99,20 +99,20 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     ParkingMenuItem(destination, page == destination) { navigate(destination) }
                 }
             }
-            Label(if (connected) "Приёмник: подключён" else "Приёмник: не подключён", 16)
+            ParkingNote(if (connected) "Приёмник: подключён" else "Приёмник: не подключён")
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(
             horizontal = DesignTokens.number("space.parkContent.1").dp,
             vertical = DesignTokens.number("space.parkContent.0").dp),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
-            screen.dataIssue?.let { Label(it.text(), 18) }
+            screen.dataIssue?.let { ParkingText(it.text()) }
             when (screen.editIssue) {
-                EditIssue.LastSelection -> Label("Нельзя удалить последнюю Подборку", 18)
-                EditIssue.NotFound -> Label("Подборка или Станция не найдены", 18)
+                EditIssue.LastSelection -> ParkingText("Нельзя удалить последнюю Подборку")
+                EditIssue.NotFound -> ParkingText("Подборка или Станция не найдены")
                 else -> Unit
             }
             when (page) {
-                "Меню стоянки" -> Label("Режим стоянки", 24)
+                "Меню стоянки" -> ParkingHeading("Режим стоянки")
                 "Диагностика" -> DiagnosticsScreen(state, send)
                 "Режим разработчика" -> if (toolsAvailable) {
                     DisposableEffect(onToolsClosed) { onDispose(onToolsClosed) }
@@ -122,7 +122,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     val gap = tokenDp("size.settings.gap")
                     // Keep scroll state only for this visit; rememberScrollState uses rememberSaveable.
                     val scroll = remember { androidx.compose.foundation.ScrollState(0) }
-                    Column(Modifier.width(tokenDp("size.settings.contentWidth")).weight(1f)
+                    Column(Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
                         if (receiver.availableProfiles.size > 1) {
                             SettingsGroup("Приёмник", first = true)
@@ -133,21 +133,20 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         Control("Играть последнюю Станцию при запуске", canSet,
                             { setting(SettingChange.Autostart(!settings.autostart)) }, Modifier.fillMaxWidth(),
                             selected = settings.autostart, settings = true)
-                        SettingsText("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
+                        ParkingNote("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
                         if (settings.transitionSignal != null || settings.seekLimitSeconds != null) {
                             SettingsGroup("Поиск и Переход")
                             if (settings.transitionSignal != null) {
-                                SettingsText("Сигнал Перехода")
+                                ParkingText("Сигнал Перехода")
                                 SettingsOptions(SignalChoice.entries, { it.title }, { it == settings.transitionSignal },
                                     { setting(SettingChange.TransitionSignal(it)) }, enabled = canSet)
                             }
                             if (settings.seekLimitSeconds != null) {
-                                SettingsText("Предел Поиска")
+                                ParkingText("Предел Поиска")
                                 val columns = DesignTokens.number("size.settings.seekLimitColumns").toInt()
-                                val cellWidth = (tokenDp("size.settings.contentWidth") - gap * (columns - 1)) / columns
                                 (10..60 step 5).chunked(columns).forEach { row ->
                                     SettingsOptions(row, { "$it с" }, { it == settings.seekLimitSeconds },
-                                        { setting(SettingChange.SeekLimit(it)) }, enabled = canSet, width = cellWidth)
+                                        { setting(SettingChange.SeekLimit(it)) }, enabled = canSet, columns = columns)
                                 }
                             }
                         }
@@ -164,15 +163,13 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             SettingsOptions(ThemeChoice.entries, { it.title }, { it == settings.theme }, { setting(SettingChange.Theme(it)) }, enabled = canSet)
                         }
                         SettingsRow("Палитра") {
-                            SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, enabled = canSet,
-                                width = tokenDp("size.settings.paletteCard"), card = true)
+                            SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, enabled = canSet)
                         }
                         SettingsRow("Отметка на шкале") {
-                            SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker }, { setting(SettingChange.Marker(it)) }, enabled = canSet,
-                                width = tokenDp("size.settings.markerCard"), card = true)
+                            SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker }, { setting(SettingChange.Marker(it)) }, enabled = canSet)
                         }
                         SettingsRow("Кнопка «Стоянка»") {
-                            SettingsText("Подпись")
+                            ParkingText("Подпись")
                             SettingsOptions(listOf(true, false), { if (it) "Вкл" else "Выкл" },
                                 { it == settings.parkShowLabel }, { setting(SettingChange.ParkLabel(it)) }, enabled = canSet)
                         }
@@ -184,15 +181,15 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         Control(if (screen.catalogUpdate == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
                             Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
                         when (val update = screen.catalogUpdate) {
-                            CatalogUpdate.NoUpdate -> SettingsText("Нет обновлений")
-                            CatalogUpdate.AppUpdateRequired -> SettingsText("Для новой территории обновите приложение")
-                            CatalogUpdate.Failed -> SettingsText("Не удалось обновить Справочник")
-                            is CatalogUpdate.Updated -> SettingsText("Справочник обновлён: Ревизия ${update.revision}")
+                            CatalogUpdate.NoUpdate -> ParkingText("Нет обновлений")
+                            CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
+                            CatalogUpdate.Failed -> ParkingText("Не удалось обновить Справочник")
+                            is CatalogUpdate.Updated -> ParkingText("Справочник обновлён: Ревизия ${update.revision}")
                             else -> Unit
                         }
                         SettingsGroup("Регион")
                         Control("Регион: ${screen.regionIndex.byId[regionId]?.markedName ?: "Выбрать город"} ›", true, { regionsOpen = true },
-                            Modifier.fillMaxWidth().testTag("region-button"), settings = true, settingsCard = true)
+                            Modifier.fillMaxWidth().testTag("region-button"), settings = true)
                     }
                 }
                 "Подборки" -> if (regionId != null && active != null) {
@@ -220,19 +217,19 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                         items(screen.selections, key = { it.name }) { option ->
-                            Control(option.name, true, { if (selection.name != option.name) clearIssue(); editing = option.name; renamedTo = null }, selected = selection.name == option.name)
+                            Control(option.name, true, { if (selection.name != option.name) clearIssue(); editing = option.name; renamedTo = null }, selected = selection.name == option.name, settings = true)
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                         Column(Modifier.width(DesignTokens.number("size.segment.width").dp)) {
                             BasicTextField(name, { name = it; clearIssue() }, Modifier.fillMaxWidth().heightIn(min = DesignTokens.number("size.segment.height").dp)
-                                .background(colors["surface2"]).padding(DesignTokens.number("space.section").dp), textStyle = designTextStyle("body", colors["text"]), singleLine = true)
-                            if (!formOpen) screen.editIssue.nameMessage(formOpen)?.let { Label(it, 18, colors["danger"]) }
+                                .background(colors["surface2"]).padding(DesignTokens.number("space.section").dp), textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
+                            if (!formOpen) screen.editIssue.nameMessage(formOpen)?.let { ParkingText(it, colors["danger"]) }
                         }
-                        Control("Создать", canEdit, { formOpen = false; edit(SelectionEdit.Create(SelectionRef(regionId, name))) })
-                        Control("Переименовать", canEdit, { formOpen = false; editing = selection.name; renamedTo = name; edit(SelectionEdit.Rename(ref, name)) })
-                        Control("Удалить Подборку", canEdit && screen.selections.size > 1, { formOpen = false; renamedTo = null; edit(SelectionEdit.Delete(ref)) })
-                        Control("Сделать активной", Control.ActivateSelection in state.enabled && selection.name != active.name, { send(RadioAction.ActivateSelection(regionId, selection.name)) })
+                        Control("Создать", canEdit, { formOpen = false; edit(SelectionEdit.Create(SelectionRef(regionId, name))) }, settings = true)
+                        Control("Переименовать", canEdit, { formOpen = false; editing = selection.name; renamedTo = name; edit(SelectionEdit.Rename(ref, name)) }, settings = true)
+                        Control("Удалить Подборку", canEdit && screen.selections.size > 1, { formOpen = false; renamedTo = null; edit(SelectionEdit.Delete(ref)) }, settings = true)
+                        Control("Сделать активной", Control.ActivateSelection in state.enabled && selection.name != active.name, { send(RadioAction.ActivateSelection(regionId, selection.name)) }, settings = true)
                     }
                     fun openForm(entry: StationView?, target: String, edit: Boolean, catalogId: String? = null) {
                         clearIssue()
@@ -244,35 +241,35 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         targetSelection = target
                         formOpen = true
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
-                        Control("Добавить Станцию", canEdit, { openForm(null, selection.name, false) })
+                    if (!formOpen) Row(horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
+                        Control("Добавить Станцию", canEdit, { openForm(null, selection.name, false) }, settings = true)
                         Control("Сохранить текущую частоту", canEdit && confirmed != null, {
                             confirmed?.let { openForm(it, active.name, false) }
-                        })
+                        }, settings = true)
                     }
                     if (formOpen) {
                         BackHandler { formOpen = false; clearIssue() }
                         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                             val fieldColumn = Modifier.weight(1f).alignBy(StationInputTop)
-                            val button = Modifier.alignBy { 0 }
+                            val button = Modifier.alignBy { 0 }.widthIn(max = tokenDp("size.setSwitcher.widthLarge"))
                             Column(fieldColumn) {
-                                Label("Имя Станции", 18)
+                                ParkingText("Имя Станции")
                                 BasicTextField(stationName, {
                                     stationName = it; localNameError = null; clearIssue()
                                 }, stationInput.testTag("station-name").background(colors["surface2"])
                                     .padding(DesignTokens.number("space.section").dp),
-                                    textStyle = designTextStyle("body", colors["text"]), singleLine = true)
-                                (localNameError ?: screen.editIssue.nameMessage(formOpen))?.let { Label(it, 18, colors["danger"]) }
+                                    textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
+                                (localNameError ?: screen.editIssue.nameMessage(formOpen))?.let { ParkingText(it, colors["danger"]) }
                             }
                             Column(fieldColumn) {
-                                Label("Частота, МГц", 18)
+                                ParkingText("Частота, МГц")
                                 BasicTextField(frequencyText, {
                                     frequencyText = it; localFrequencyError = null; clearIssue()
                                 }, stationInput.testTag("station-frequency").background(colors["surface2"])
                                     .padding(DesignTokens.number("space.section").dp), enabled = stationFrequency == null,
-                                    textStyle = designTextStyle("body", colors["text"]), singleLine = true)
+                                    textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
                                 (localFrequencyError ?: screen.editIssue.frequencyMessage())?.let {
-                                    BasicText(it, style = designTextStyle("cardTitle", colors["danger"]))
+                                    ParkingText(it, colors["danger"])
                                 }
                             }
                             Control("Сохранить Станцию", canEdit, {
@@ -287,19 +284,19 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                     if (stationFrequency != null && sourceId == null) edit(SelectionEdit.EditName(target, frequency, trimmed))
                                     else edit(SelectionEdit.Add(target, StationView(frequency, trimmed), sourceId))
                                 }
-                            }, button)
-                            Control("Отмена", true, { formOpen = false; clearIssue() }, button)
+                            }, button, settings = true)
+                            Control("Отмена", true, { formOpen = false; clearIssue() }, button, settings = true)
                         }
-                    } else screen.editIssue.frequencyMessage()?.let { Label(it, 18, colors["danger"]) }
-                    Label("Активная Подборка: ${active.name}. Для порядка удерживайте Станцию и перетащите её.", 18)
+                    } else screen.editIssue.frequencyMessage()?.let { ParkingText(it, colors["danger"]) }
+                    if (!formOpen) ParkingNote("Активная Подборка: ${active.name}. Для порядка удерживайте Станцию и перетащите её.")
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.window").dp)) {
                         Column(Modifier.weight(1f)) {
-                            Label("Справочник →", 22)
+                            ParkingHeading("Справочник →")
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                                 items(screen.catalog, key = { it.id }) { station ->
                                     Row(Modifier.fillMaxWidth().height(DesignTokens.number("size.editorRow.height").dp)
                                         .background(colors["surface2"]), verticalAlignment = Alignment.CenterVertically) {
-                                        Label("${station.name} · ${station.frequencyKhz} кГц", 16, modifier = Modifier.weight(1f))
+                                        StationLabel(station.name, station.frequencyKhz)
                                         EditorIcon("+", "Добавить ${station.name}", canEdit) {
                                             val copy = StationView(station.frequencyKhz, station.name)
                                             if (station.name.trim().length > 32) openForm(copy, selection.name, false, station.id)
@@ -315,7 +312,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         val target = dragging?.let { dragTargetIndex(it, distance, stride, selection.entries.size) }
                         Column(Modifier.weight(1f).then(if (dragging != null)
                             Modifier.border(DesignTokens.number("line.stroke").dp, colors["accent"]) else Modifier)) {
-                            Label("Подборка: ${selection.name}", 22)
+                            ParkingHeading("Подборка: ${selection.name}")
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                                 itemsIndexed(selection.entries, key = { _, entry -> "${entry.frequencyKhz}" }) { index, entry ->
                                     val active = dragging == index
@@ -355,7 +352,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                                     onDrag = { change, amount -> change.consume(); distance += amount.y },
                                                 )
                                             }, verticalAlignment = Alignment.CenterVertically) {
-                                            Label("${entry.name ?: "Без имени"} · ${entry.frequencyKhz} кГц", 16, modifier = Modifier.weight(1f))
+                                            StationLabel(entry.name ?: "Без имени", entry.frequencyKhz)
                                             EditorIcon("×", "Удалить Станцию ${entry.name ?: entry.frequencyKhz}", canEdit) {
                                                 edit(SelectionEdit.Remove(ref, entry.frequencyKhz))
                                             }
@@ -384,15 +381,9 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
 }
 
 @Composable
-private fun SettingsText(text: String) {
-    androidx.compose.foundation.text.BasicText(text,
-        style = designTextStyle("settingsBody", LocalAppearanceColors.current["text"]))
-}
-
-@Composable
 private fun SettingsRow(label: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
-        SettingsText(label)
+        ParkingText(label)
         content()
     }
 }
@@ -403,20 +394,21 @@ private fun SettingsGroup(text: String, first: Boolean = false) {
     Column(Modifier.fillMaxWidth()) {
         if (!first) Box(Modifier.fillMaxWidth().height(tokenDp("line.edge")).background(colors["edge"]))
         Spacer(Modifier.height(tokenDp("size.settings.groupTop")))
-        androidx.compose.foundation.text.BasicText(text, style = designTextStyle("settingsGroup", colors["text"]))
+        ParkingHeading(text)
     }
 }
 
 @Composable
 private fun <T> SettingsOptions(options: List<T>, title: (T) -> String, selected: (T) -> Boolean,
-                                select: (T) -> Unit, width: androidx.compose.ui.unit.Dp? = null,
-                                card: Boolean = false, enabled: Boolean, description: ((T) -> String)? = null) {
+                                select: (T) -> Unit, columns: Int = options.size,
+                                enabled: Boolean, description: ((T) -> String)? = null) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
         options.forEach { option ->
             Control(title(option), enabled, { select(option) },
-                if (width == null) Modifier.weight(1f) else Modifier.width(width),
-                selected = selected(option), description = description?.invoke(option), settings = true, settingsCard = card)
+                Modifier.weight(1f),
+                selected = selected(option), description = description?.invoke(option), settings = true)
         }
+        repeat(columns - options.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 

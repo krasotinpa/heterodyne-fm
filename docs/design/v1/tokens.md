@@ -97,19 +97,20 @@
 | `font.style.band` | 32 | 32 | 800 | ui | Не используется: кнопки нет (ADR 0008) |
 | `font.style.bandBack` | 16 | 16 | 800 | ui | Не используется: кнопки нет (ADR 0008) |
 | `font.style.title` | 26 | 32 | 600 | ui | Имя Станции |
-| `font.style.heading` | 24 | 30 | 700 | ui | Заголовок экрана стоянки |
+| `font.style.heading` | 24 | 30 | 700 | ui | Прежний заголовок Стоянки |
 | `font.style.loupeSel` | 22 | 26 | 700 | ui | Выбранная Станция в Лупе |
 | `font.style.loupe` | 18 | 22 | 700 | ui | Соседние Станции в Лупе |
 | `font.style.cardTitle` | 18 | 24 | 600 | ui | Заголовок карточки |
 | `font.style.plate` | 17 | 22 | 600 | ui | Имя на плашке Станции |
-| `font.style.settingsGroup` | 22 | 28 | 700 | ui | Заголовок группы в «Настройках» (#243) |
-| `font.style.settingsBody` | 18 | 24 | 600 | ui | Подписи кнопок и значений в «Настройках» (#243) |
+| `font.style.settingsGroup` | 28 | 34 | 700 | ui | Заголовки и крупные значения Стоянки |
+| `font.style.settingsBody` | 24 | 30 | 600 | ui | Названия, поля, кнопки и ошибки Стоянки |
+| `font.style.settingsNote` | 20 | 26 | 500 | ui | Пояснения, состояние, счётчики и частоты Стоянки |
 | `font.style.body` | 16 | 22 | 500 | ui | Строки, кнопки, статус |
 | `font.style.button` | 15 | 20 | 700 | ui | Подписи Старт/Стоп, кнопок |
 | `font.style.label` | 14 | 18 | 600 | ui | Частота на плашке, подписи |
 | `font.style.caption` | 13 | 16 | 500 | ui | Минимум; только вторичное |
 | `font.style.indicator` | 12 | 16 | 700 | ui | Значок «РАЗРАБОТЧИК» (трекинг 0.04 em) |
-| `font.style.mono` | 13 | 20 | 400 | mono | Поток кадров |
+| `font.style.mono` | 20 | 26 | 400 | mono | Поток кадров и Журнал |
 | `font.style.monoButton` | 14 | 20 | 500 | mono | Кнопки команд |
 
 ## 4. Размеры, dp
@@ -204,14 +205,11 @@
 | `size.editorRow.stride` | 64 |
 | `size.editorRow.iconButton` | 48 |
 | `size.parkMenu.width` | 236 |
-| `size.parkMenu.item` | 52 |
+| `size.parkMenu.item` | 52 (минимум) |
 | `size.parkMenu.back` | 56 |
 | `size.settings.target` | 64 (минимальная высота цели нажатия в «Настройках») |
 | `size.settings.gap` | 12 |
 | `size.settings.groupTop` | 24 (отступ сверху у заголовка группы) |
-| `size.settings.contentWidth` | 816 (864 минус отступы 24) |
-| `size.settings.paletteCard` | 195 (ширина; 4 × 195 + 3 × 12 = 816) |
-| `size.settings.markerCard` | 153 (ширина; 5 × 153 + 4 × 12 = 813) |
 | `size.settings.seekLimitColumns` | 6 (ряды 6 + 5 для 11 значений) |
 | `size.settings.regionRow` | 64 |
 | `size.chip.height` | 48 |

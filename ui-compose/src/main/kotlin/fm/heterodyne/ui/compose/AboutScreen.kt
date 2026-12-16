@@ -15,18 +15,18 @@ internal fun AboutScreen(version: String, source: CatalogSourceView?) {
     var error by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
-        Label("О приложении", 24)
+        ParkingHeading("О приложении")
         ParkingCard(Modifier.fillMaxWidth()) {
-            Label("Heterodyne FM", 22)
-            Label("Версия $version", 18)
+            ParkingHeading("Heterodyne FM")
+            ParkingText("Версия $version")
         }
         ParkingCard(Modifier.fillMaxWidth()) {
-            Label("Справочник Станций", 18)
+            ParkingText("Справочник Станций")
             val link = source ?: CatalogSourceView("vcfm.ru", "https://vcfm.ru/")
             Control("Источник: ${link.name}", true, {
                 try { uri.openUri(link.url) } catch (_: Exception) { error = true }
-            })
-            if (error) Label("Нет приложения для открытия ссылки", 18)
+            }, settings = true)
+            if (error) ParkingText("Нет приложения для открытия ссылки")
         }
     }
 }

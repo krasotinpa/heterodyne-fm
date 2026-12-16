@@ -361,7 +361,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                      parkIcon: Boolean = false,
                      parkShowLabel: Boolean = true, parkLargeIcon: Boolean = false,
                      edge: Boolean = false, playback: Boolean? = null, faded: Boolean = false,
-                     settings: Boolean = false, settingsCard: Boolean = false,
+                     settings: Boolean = false,
                      settingsContent: (@Composable (Color) -> Unit)? = null) {
     val colors = LocalAppearanceColors.current
     val stationButton = edge && text.startsWith("Станция")
@@ -383,7 +383,8 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         val values = DesignTokens.values.getValue("state.pressed.overlay").removePrefix("rgba(").removeSuffix(")").split(',').map { it.toFloat() }
         Color(values[0] / 255f, values[1] / 255f, values[2] / 255f, values[3])
     }
-    Box(modifier.defaultMinSize(minWidth = tokenDp("size.touch.min"), minHeight = tokenDp(if (settings) "size.settings.target" else "size.touch.min"))
+    Box(modifier.then(if (settings && settingsContent == null) Modifier.width(IntrinsicSize.Max) else Modifier)
+        .defaultMinSize(minWidth = tokenDp("size.touch.min"), minHeight = tokenDp(if (settings) "size.settings.target" else "size.touch.min"))
         .graphicsLayer {
             if (pressed) {
                 scaleX = DesignTokens.number("state.pressed.scale")
@@ -481,18 +482,6 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             style = designTextStyle(if (settings) "settingsBody" else if (switcher) "efirSelection" else "button", foreground).let {
                 if (settings) it.copy(textAlign = TextAlign.Center) else it
             },
-            maxLines = if (switcher || settingsCard) 2 else if (settings) 1 else 3,
-            softWrap = !settings || settingsCard, overflow = TextOverflow.Ellipsis)
+            maxLines = if (switcher || settings) 2 else 3, overflow = TextOverflow.Ellipsis)
     }
-}
-
-@Composable
-internal fun Label(text: String, size: Int, color: Color = LocalAppearanceColors.current["text"], modifier: Modifier = Modifier) {
-    val token = when (size) {
-        24 -> "heading"
-        22 -> "title"
-        18 -> "cardTitle"
-        else -> "body"
-    }
-    BasicText(text, modifier, designTextStyle(token, color), maxLines = 3, overflow = TextOverflow.Ellipsis)
 }

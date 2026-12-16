@@ -211,7 +211,7 @@ class Run4UiTest {
     private fun verifyEntry() {
         compose.onNodeWithText("Подборка: $selectionName").assertIsDisplayed()
         compose.onNodeWithTag("station:90500").assertIsDisplayed()
-        compose.onNodeWithText("Тест FM 2 · 90500 кГц").assertIsDisplayed()
+            .assertTextContains("Тест FM 2").assertTextContains("90500 кГц")
         assertEquals(1, app.session.activeEntries.size)
     }
 

@@ -219,6 +219,26 @@ class VisualRegressionTest {
         }
     }
 
+    @Test @Config(qualifiers = COMPACT)
+    fun parkingKeepsFullFrequenciesBesideLongNamesInBothColumns() {
+        val title = "Длинное название радиостанции"
+        val data = stationsView(entries = listOf(station(108000, title)),
+            catalog = listOf(CatalogStationView("long", 108000, title)))
+        render(parking(data), ResolvedTheme.Light, 1.3f)
+        compose.onNodeWithText("Подборки", useUnmergedTree = true).checkStyle(24, 30)
+        openEditor()
+        compose.onNodeWithText("Справочник →").checkStyle(28, 34)
+        val names = compose.onAllNodesWithText(title, useUnmergedTree = true).assertCountEquals(2)
+        val frequencies = compose.onAllNodesWithText("108000 кГц", useUnmergedTree = true).assertCountEquals(2)
+        repeat(2) { i ->
+            names[i].checkStyle(24, 30, ellipsis = true)
+            frequencies[i].checkStyle(20, 26)
+            val name = names[i].fetchSemanticsNode().boundsInRoot
+            val frequency = frequencies[i].fetchSemanticsNode().boundsInRoot
+            assertTrue(name.right <= frequency.left && frequency.center.y in name.top..name.bottom)
+        }
+    }
+
     private fun parkedState() = parking(stations, confirmed, connected = true)
 
     private fun parkingMenu(theme: ResolvedTheme, fontScale: Float) {

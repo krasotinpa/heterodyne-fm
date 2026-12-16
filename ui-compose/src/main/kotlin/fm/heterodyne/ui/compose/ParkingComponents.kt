@@ -9,6 +9,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -16,13 +18,36 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 
 @Composable
+internal fun ParkingText(text: String, color: Color = LocalAppearanceColors.current["text"], modifier: Modifier = Modifier) {
+    BasicText(text, modifier, style = designTextStyle("settingsBody", color))
+}
+
+@Composable
+internal fun ParkingNote(text: String, color: Color = LocalAppearanceColors.current["text"], modifier: Modifier = Modifier) {
+    BasicText(text, modifier, style = designTextStyle("settingsNote", color))
+}
+
+@Composable
+internal fun ParkingHeading(text: String, modifier: Modifier = Modifier) {
+    BasicText(text, modifier, style = designTextStyle("settingsGroup", LocalAppearanceColors.current["text"]))
+}
+
+@Composable
+internal fun RowScope.StationLabel(name: String, frequencyKhz: Int) {
+    val color = LocalAppearanceColors.current["text"]
+    BasicText(name, Modifier.weight(1f).padding(horizontal = tokenDp("space.plateGap")),
+        style = designTextStyle("settingsBody", color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    BasicText("$frequencyKhz кГц", style = designTextStyle("settingsNote", color), maxLines = 1)
+}
+
+@Composable
 internal fun ParkingMenuItem(text: String, active: Boolean, pick: () -> Unit) {
     val colors = LocalAppearanceColors.current
-    Box(Modifier.fillMaxWidth().height(DesignTokens.number("size.parkMenu.item").dp)
+    Box(Modifier.fillMaxWidth().heightIn(min = tokenDp("size.parkMenu.item"))
         .background(if (active) colors["accentSoft"] else colors["surface"], RoundedCornerShape(DesignTokens.number("radius.m").dp))
         .semantics { selected = active }.clickable(role = Role.Tab, onClick = pick)
-        .padding(horizontal = DesignTokens.number("space.section").dp), contentAlignment = Alignment.CenterStart) {
-        BasicText(text, style = designTextStyle("body", colors["text"]))
+        .padding(horizontal = tokenDp("space.plateGap")), contentAlignment = Alignment.CenterStart) {
+        BasicText(text, style = designTextStyle("settingsBody", colors["text"]), maxLines = 2)
     }
 }
 
