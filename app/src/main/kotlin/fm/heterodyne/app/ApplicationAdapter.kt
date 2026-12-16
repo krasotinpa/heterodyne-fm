@@ -169,7 +169,7 @@ class ApplicationAdapter internal constructor(
             Control.EnterParking -> RejectReason.WrongMode.takeIf { moving || parked }
             Control.ExitParking -> RejectReason.WrongMode.takeUnless { parked }
             Control.ActivateSelection -> RejectReason.StaleContext.takeIf { stations.activeRegionId == null }
-            Control.SelectRegion, Control.DeleteObsoleteRegion, Control.Edit, Control.UpdateCatalog,
+            Control.SelectRegion, Control.DeleteObsoleteRegion, Control.Edit, Control.UpdateCatalog, Control.ConfirmCatalog,
             Control.ChangeSetting, Control.SetDeveloper, Control.ExportJournal, Control.RefreshDiagnostics, Control.RunDiagnostic -> when {
                 !parked || moving -> RejectReason.WrongMode
                 control == Control.Edit && stations.activeRegionId == null -> RejectReason.StaleContext
@@ -178,6 +178,7 @@ class ApplicationAdapter internal constructor(
                 control == Control.RunDiagnostic && !connected -> RejectReason.NotConnected
                 control in listOf(Control.ExportJournal, Control.RunDiagnostic) && diagnostics.exportBusy -> RejectReason.Busy
                 control == Control.RefreshDiagnostics && reading -> RejectReason.Busy
+                control == Control.ConfirmCatalog && session.pendingCatalogId == null -> RejectReason.StaleContext
                 control == Control.UpdateCatalog && session.catalogBusy -> RejectReason.Busy
                 else -> null
             }
@@ -202,6 +203,14 @@ class ApplicationAdapter internal constructor(
         }
     }
 
+    internal fun importCatalog(read: (android.os.CancellationSignal) -> ByteArray): Boolean {
+        if (!parked && submit(RadioAction.EnterParking) != Admission.Accepted) return false
+        if (refusal(Control.UpdateCatalog) != null) return false
+        session.checkCatalog(read)
+        publish()
+        return true
+    }
+
     override suspend fun dispatch(action: RadioAction): Admission =
         withContext(Dispatchers.Main.immediate) { submit(action) }
 
@@ -215,7 +224,12 @@ class ApplicationAdapter internal constructor(
         validate(action)?.let { return Admission.Rejected(it) }
         val access = epoch
         val valid = capture()
-        if (!valid()) return Admission.Rejected(RejectReason.StaleContext)
+        // Parking and catalog actions have no receiver target. Their lifetime is the parking session.
+        val needsReceiver = when (control) {
+            Control.EnterParking, Control.ExitParking, Control.UpdateCatalog, Control.ConfirmCatalog -> false
+            else -> true
+        }
+        if (needsReceiver && !valid()) return Admission.Rejected(RejectReason.StaleContext)
         val request = (requests[control] ?: 0) + 1
         requests[control] = request
         fun completed(reason: RejectReason?) {
@@ -263,6 +277,8 @@ class ApplicationAdapter internal constructor(
             is RadioAction.ActivateSelection -> { cursor = null; session.activateSelection(action.name, action.regionId) }
             is RadioAction.Edit -> session.edit(action.change)
             RadioAction.UpdateCatalog -> session.updateCatalog()
+            is RadioAction.ConfirmCatalog -> session.confirmCatalog(action.requestId)
+            RadioAction.RestoreCatalog -> session.restoreCatalog()
             is RadioAction.ChangeSetting -> settings.apply(action.change) { id ->
                 module.cancelAutostart()
                 module.usb.selectReceiver(ReceiverKind(id.value), valid) { epoch == access }
@@ -300,6 +316,7 @@ class ApplicationAdapter internal constructor(
     }
 
     private fun validate(action: RadioAction): RejectReason? = when (action) {
+        is RadioAction.ConfirmCatalog -> RejectReason.StaleContext.takeIf { action.requestId != session.pendingCatalogId }
         is RadioAction.TuneFrequency -> RejectReason.InvalidInput.takeUnless { isSelectableFrequency(Band.FM, action.frequencyKhz) }
         is RadioAction.SelectStation -> RejectReason.StaleContext.takeIf { stations.resolve(action) == null }
         is RadioAction.ActivateSelection -> RejectReason.StaleContext.takeIf { action.regionId != stations.activeRegionId || stations.selections.none { it.name == action.name } }

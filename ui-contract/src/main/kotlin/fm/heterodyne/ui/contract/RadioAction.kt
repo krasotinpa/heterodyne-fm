@@ -17,6 +17,8 @@ sealed interface RadioAction {
     data class DeleteObsoleteRegion(val id: String) : RadioAction
     data class Edit(val change: SelectionEdit) : RadioAction
     data object UpdateCatalog : RadioAction
+    data class ConfirmCatalog(val requestId: Long) : RadioAction
+    data object RestoreCatalog : RadioAction
     data class ChangeSetting(val change: SettingChange) : RadioAction
     data class SetDeveloper(val enabled: Boolean) : RadioAction
     data object RefreshDiagnostics : RadioAction

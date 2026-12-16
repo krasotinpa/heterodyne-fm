@@ -33,7 +33,7 @@ open class AdapterFixture(
     val network = ArrayDeque<Runnable>()
     var catalogOpens = 0
     val session = StationsSession(context, main, storage = { storage.add(it) },
-        network = { network.add(it) }, onlineCatalog = {
+        network = { network.add(it) }, sharedFiles = { network.add(it) }, onlineCatalog = {
             catalogOpens++
             catalogFixtureReader()
         })

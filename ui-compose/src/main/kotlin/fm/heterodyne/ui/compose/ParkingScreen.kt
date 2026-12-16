@@ -47,9 +47,43 @@ internal fun dragTargetIndex(from: Int, distance: Float, rowHeight: Float, count
 }
 
 @Composable
+private fun SharedCatalog(update: CatalogUpdate.Shared, enabled: Set<Control>, send: (RadioAction) -> Unit) {
+    fun close() = send(RadioAction.ExitParking)
+    BackHandler { close() }
+    Column(Modifier.fillMaxSize().background(LocalAppearanceColors.current["bg"])
+        .verticalScroll(rememberScrollState()).padding(tokenDp("space.window")),
+        verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+        ParkingHeading("Справочник из ZIP")
+        when (update) {
+            CatalogUpdate.CheckingZip -> ParkingText("Проверяем ZIP…")
+            is CatalogUpdate.ZipReady -> {
+                ParkingText("Установить Справочник от ${update.revision}?")
+                ParkingNote("Подборки сохранятся. Устанавливайте ZIP только из доверенного источника.")
+                Control("Установить", Control.ConfirmCatalog in enabled,
+                    { send(RadioAction.ConfirmCatalog(update.requestId)) }, Modifier.fillMaxWidth(), settings = true)
+            }
+            CatalogUpdate.InstallingZip -> ParkingText("Устанавливаем Справочник…")
+            is CatalogUpdate.ZipResult -> when (val result = update.outcome) {
+                CatalogUpdate.NoUpdate -> ParkingText("ZIP проверен. Нет обновлений")
+                CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
+                CatalogUpdate.Failed -> ParkingText("Не удалось прочитать или установить Справочник из ZIP")
+                is CatalogUpdate.Updated -> ParkingText("Справочник обновлён: Ревизия ${result.revision}")
+            }
+        }
+        Control(if (update is CatalogUpdate.ZipResult || update == CatalogUpdate.InstallingZip) "Закрыть" else "Отмена",
+            Control.ExitParking in enabled, ::close, Modifier.fillMaxWidth(), settings = true)
+    }
+}
+
+@Composable
 internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, send: (RadioAction) -> Unit) {
     if (state.moving) return
     val screen = state.stations
+    val update = screen.catalogUpdate
+    if (update is CatalogUpdate.Shared) {
+        SharedCatalog(update, state.enabled, send)
+        return
+    }
     val settings = state.settings
     val diagnostics = state.diagnostics
     val receiver = state.receiver
@@ -179,9 +213,13 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
                         }
                         SettingsGroup("Справочник")
-                        Control(if (screen.catalogUpdate == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
-                            Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
-                        when (val update = screen.catalogUpdate) {
+                        screen.catalogRevision?.let { ParkingNote("Ревизия $it") }
+                        val canUpdate = Control.UpdateCatalog in state.enabled && update != CatalogUpdate.InProgress
+                        Control(if (update == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
+                            canUpdate, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
+                        Control("Вернуть встроенный Справочник", canUpdate,
+                            { send(RadioAction.RestoreCatalog) }, Modifier.fillMaxWidth(), settings = true)
+                        when (update) {
                             CatalogUpdate.NoUpdate -> ParkingNote("Нет обновлений")
                             CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
                             CatalogUpdate.Failed -> ParkingText("Не удалось обновить Справочник")

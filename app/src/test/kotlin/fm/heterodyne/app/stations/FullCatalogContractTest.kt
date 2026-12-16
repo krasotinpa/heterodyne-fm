@@ -30,6 +30,23 @@ class FullCatalogContractTest {
     private fun reader(example: String) = DirectoryCatalogReader(File(fixtures, example))
     private fun store(example: String) = CatalogStore(temp.newFolder(), reader(example), areaLabel = labels::get)
 
+    @Test fun sharedArchiveNeedsNoPointerButMustPassEveryCityCheckBeforeConfirmation() {
+        val store = CatalogStore(temp.newFolder(), catalogFixtureReader("2026-11-28"), areaLabel = labels::get)
+        val before = store.active()
+        val zip = FullCatalogRelease.download(reader("control")).archive
+        val candidate = store.preview(zip)
+        assertEquals("2026-11-29", candidate.pointer.revision)
+        assertEquals(sha256(zip), candidate.pointer.hash)
+        for (case in File(fixtures, "invalid").list()!!) {
+            val invalid = FullCatalogRelease.download(reader("invalid/$case")).archive
+            assertThrows(Exception::class.java) { store.preview(invalid) }
+        }
+        assertThrows(Exception::class.java) { store.preview(zip.copyOf(zip.size / 2)) }
+        assertEquals(before, store.active())
+        store.install(candidate).getOrThrow()
+        assertEquals(store("control").active(), store.active())
+    }
+
     @Test fun sameControlZipLoadsFromApkAndManualDownload() {
         val control = DirectoryCatalogReader(File(fixtures, "control"))
         val bundled = CatalogStore(temp.newFolder(), control, areaLabel = labels::get).active()
@@ -140,6 +157,22 @@ class FullCatalogContractTest {
         zip.writeBytes(original)
         assertEquals("ZIP SHA-256", store.install(DirectoryCatalogReader(release)).exceptionOrNull()?.message)
         assertEquals(active, store.active())
+    }
+
+    @Test fun resetValidatesBundledBytesAndChecksParkingBeforeChangingThePointer() {
+        var fail = false
+        val builtin = reader("control")
+        val store = CatalogStore(temp.newFolder(), CatalogReader { path ->
+            if (fail && path.endsWith(".zip")) error("unavailable")
+            builtin.read(path)
+        }, areaLabel = labels::get)
+        val installed = store.install(catalogFixtureReader()).getOrThrow()
+        fail = true
+        assertThrows(IllegalStateException::class.java) { store.reset() }
+        fail = false
+        assertEquals(installed, store.active())
+        assertThrows(IllegalStateException::class.java) { store.reset { /* lost parking access */ } }
+        assertEquals(installed, store.active())
     }
 
     @Test fun resetReadsTheBundledControlArchiveAgain() {

@@ -63,6 +63,7 @@ data class StationsView(
     val editIssue: EditIssue?,
     val catalogUpdate: CatalogUpdate,
     val frequentIds: List<String> = emptyList(),
+    val catalogRevision: String? = null,
 ) {
     val regions get() = regionIndex.cities
 }
@@ -100,7 +101,7 @@ enum class DisabledReason { Unresponsive, Disconnected, PermissionPending, Conne
 enum class Control {
     TuneFrequency, SelectStation, MoveInSelection, Step, Seek, Start, Stop, CheckConnection,
     RetryPermission, EnterParking, ExitParking, ActivateSelection, SelectRegion,
-    DeleteObsoleteRegion, Edit, UpdateCatalog, ChangeSetting, SetDeveloper,
+    DeleteObsoleteRegion, Edit, UpdateCatalog, ConfirmCatalog, ChangeSetting, SetDeveloper,
     RefreshDiagnostics, ExportJournal, RunDiagnostic
 }
 
@@ -119,10 +120,17 @@ enum class EditIssue { InvalidName, DuplicateName, InvalidFrequency, DuplicateFr
 sealed interface CatalogUpdate {
     data object Idle : CatalogUpdate
     data object InProgress : CatalogUpdate
-    data object AppUpdateRequired : CatalogUpdate
-    data object NoUpdate : CatalogUpdate
-    data class Updated(val revision: String) : CatalogUpdate
-    data object Failed : CatalogUpdate
+    sealed interface Outcome : CatalogUpdate
+    data object AppUpdateRequired : Outcome
+    data object NoUpdate : Outcome
+    data class Updated(val revision: String) : Outcome
+    data object Failed : Outcome
+
+    sealed interface Shared : CatalogUpdate
+    data object CheckingZip : Shared
+    data class ZipReady(val requestId: Long, val revision: String) : Shared
+    data object InstallingZip : Shared
+    data class ZipResult(val outcome: Outcome) : Shared
 }
 sealed interface ExportState {
     data object Idle : ExportState

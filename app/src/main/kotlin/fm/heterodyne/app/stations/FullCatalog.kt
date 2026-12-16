@@ -41,6 +41,19 @@ internal data class FullCatalogPointer(val revision: String, val tag: String, va
 
 internal class FullCatalogRelease private constructor(val pointer: FullCatalogPointer, val rawPointer: ByteArray, val archive: ByteArray) {
     companion object {
+        // A shared ZIP carries no release pointer. Bind the local pointer to the bytes we checked.
+        fun shared(file: File, archive: ByteArray, labels: (String) -> String?): FullCatalogRelease {
+            val revision = ZipFile(file).use { zip ->
+                date(json(zip.bytes(DIRECTORY, DIRECTORY_LIMIT), DIRECTORY_LIMIT).get("revision"))
+            }
+            val raw = org.json.JSONObject().put("schema", 2).put("revision", revision)
+                .put("tag", "v$revision").put("file", "catalog-full-$revision.zip")
+                .put("size", archive.size).put("sha256", sha256(archive)).toString().toByteArray()
+            val pointer = FullCatalogPointer.parse(raw)
+            pointer.open(file, labels, verifyCities = true)
+            return FullCatalogRelease(pointer, raw, archive)
+        }
+
         fun download(reader: CatalogReader) = requireNotNull(downloadIfNewer(reader, null))
 
         fun downloadIfNewer(reader: CatalogReader, activeRevision: String?,
