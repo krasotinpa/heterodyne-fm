@@ -150,6 +150,13 @@ Hardware blocked не превращается в passed.
 Для правок только документации проверь diff и локальные ссылки. Android/Python gate не требуется, если код и сборка не меняются.
 Независимое review всей ветки остаётся обязательным.
 
+## Bluetooth и радио на штатном ГУ
+
+[Сигналы и ограничения Журнала](acceptance/bluetooth-420/SIGNALS.md) · [Инструкция для владельца](acceptance/bluetooth-420/CHECK-HU.md) · [Бланк](acceptance/bluetooth-420/REPORT.md)
+
+Для [#420](https://github.com/krasotinpa/heterodyne-fm/issues/420) сравниваем музыку телефона с плеером ГУ, подсказкой и звонком.
+Отдельно проверяем окончание музыки после полной остановки радио и открытие приложения во время воспроизведения.
+
 ## Проверка источников движения на ГУ
 
 [Инструкция для владельца](acceptance/motion-hu/CHECK-HU.md) · [Бланк результата](acceptance/motion-hu/REPORT.md)
