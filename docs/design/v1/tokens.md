@@ -111,7 +111,7 @@
 | `font.style.caption` | 13 | 16 | 500 | ui | Минимум; только вторичное |
 | `font.style.indicator` | 12 | 16 | 700 | ui | Значок «РАЗРАБОТЧИК» (трекинг 0.04 em) |
 | `font.style.mono` | 20 | 26 | 400 | mono | Поток кадров и Журнал |
-| `font.style.monoButton` | 14 | 20 | 500 | mono | Кнопки команд |
+| `font.style.monoButton` | 14 | 20 | 500 | mono | Прежний стиль команд. Кнопки используют `settingsBody` |
 
 ## 4. Размеры, dp
 

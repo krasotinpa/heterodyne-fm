@@ -48,7 +48,7 @@ class DiagnosticsScreenTest {
         val enabled = mutableStateOf(false)
         var exports = 0
         compose.setContent {
-            DiagnosticsContent("test-version", "Модуль", true, enabled.value, false, null, true, true,
+            DiagnosticsContent("test-version", "Модуль", true, enabled.value, ExportState.Idle, true, true,
                 { enabled.value = it }, { exports++ })
         }
         compose.onNodeWithTag("diagnostics-version").assertIsDisplayed()
@@ -67,7 +67,7 @@ class DiagnosticsScreenTest {
     @Test fun drivingDisablesSwitchAndExport() {
         var changes = 0
         compose.setContent {
-            DiagnosticsContent("test-version", null, false, false, false, null, false, false, { changes++ }, { changes++ })
+            DiagnosticsContent("test-version", null, false, false, ExportState.Idle, false, false, { changes++ }, { changes++ })
         }
         compose.onNodeWithTag("developer-switch").assertIsNotEnabled().performClick()
         compose.onNodeWithText("Экспорт Журнала").assertIsNotEnabled().performClick()
@@ -75,17 +75,15 @@ class DiagnosticsScreenTest {
     }
 
     @Test fun busyExportDisablesButtonAndShowsSavedPathAndSize() {
-        val busy = mutableStateOf(true)
-        val message = mutableStateOf<String?>(null)
+        val state = mutableStateOf<ExportState>(ExportState.InProgress)
         var exports = 0
         compose.setContent {
-            DiagnosticsContent("test-version", "Модуль", true, false, busy.value, message.value, true, !busy.value, {}, { exports++ })
+            DiagnosticsContent("test-version", "Модуль", true, false, state.value, true, true, {}, { exports++ })
         }
         compose.onNodeWithText("Экспорт…").assertIsNotEnabled().performClick()
         assertEquals(0, exports)
         compose.runOnIdle {
-            busy.value = false
-            message.value = "Журнал сохранён: Download/heterodyne-diagnostic-123.log, 13 байт"
+            state.value = ExportState.Exported("Download/heterodyne-diagnostic-123.log", 13)
         }
         compose.onNodeWithText("Экспорт Журнала").assertIsEnabled()
         compose.onNodeWithText("Журнал сохранён: Download/heterodyne-diagnostic-123.log, 13 байт").assertIsDisplayed()

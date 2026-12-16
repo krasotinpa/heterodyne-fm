@@ -33,7 +33,7 @@ class SettingsScreenTest {
 
     private fun textLayout(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(text, useUnmergedTree = true)
+        compose.onAllNodesWithText(text, useUnmergedTree = true).onFirst()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
     }
@@ -45,6 +45,23 @@ class SettingsScreenTest {
             val width = getLineRight(line) - getLineLeft(line)
             assertTrue("$text line=$width box=$size paragraph=${multiParagraph.width}", width <= size.width)
         }
+    }
+
+    @Test fun longSelectionNameKeepsStationsVisible() {
+        val name = "Длинное имя Подборки ".repeat(20)
+        val data = stationsView().copy(activeSelectionName = name,
+            selections = listOf(SelectionView(name, listOf(station(108000, "Маяк")))))
+        compose.setContent { ParkingScreen(parking(data)) {} }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithTag("station:108000").assertIsDisplayed()
+    }
+
+    @Test fun catalogStatusIsSecondaryText() {
+        val data = stationsView().copy(catalogUpdate = CatalogUpdate.NoUpdate)
+        compose.setContent { ParkingScreen(parking(data)) {} }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Нет обновлений").performScrollTo()
+        assertEquals(20f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
     }
 
     @Test fun firstCityChoiceWaitsForLoadAndReturnsOnEachParkingEntryUntilSelected() {
@@ -164,7 +181,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("Играть последнюю Станцию при запуске").performScrollTo().assertWidthIsEqualTo(916.dp)
     }
 
-    @Test fun largeMenuKeepsLongDeveloperLabelAndBackButton() {
+    @Test @Config(sdk = [30, 35]) fun largeMenuKeepsLongDeveloperLabelAndBackButton() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                 ParkingScreen(parking(diagnostics = sampleDiagnostics.copy(developerEnabled = true))) {}
@@ -178,7 +195,7 @@ class SettingsScreenTest {
         }
     }
 
-    @Test fun segmentLabelsFitAtNormalAndLargeFontScale() {
+    @Test @Config(sdk = [30, 35]) fun segmentLabelsFitAtNormalAndLargeFontScale() {
         val scale = mutableStateOf(1f)
         compose.setContent {
             val density = LocalDensity.current.density
@@ -304,12 +321,7 @@ class SettingsScreenTest {
         compose.onNodeWithTag("area:$north").assertTextEquals(north, "108").performClick()
         assertEquals("south", state.value.activeRegionId)
         compose.onNodeWithText("Южная / Юг").assertIsDisplayed()
-        for (text in listOf(north, "108")) {
-            val result = mutableListOf<TextLayoutResult>()
-            compose.onAllNodesWithText(text, useUnmergedTree = true).onFirst()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
-            result.single().assertFits(text)
-        }
+        for (text in listOf(north, "108")) textLayout(text).assertFits(text)
         val list = compose.onNodeWithTag("settings-regions")
         list.performScrollToIndex(19)
         val top = compose.onNodeWithTag("city:n20").getUnclippedBoundsInRoot().top
@@ -352,7 +364,7 @@ class SettingsScreenTest {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun bothSaratovResultsFitAboveTheKeyboardAtLargeFont() {
+    @Test @Config(sdk = [30, 35]) fun bothSaratovResultsFitAboveTheKeyboardAtLargeFont() {
         val cities = listOf(RegionView("a", "Пугачев", false, "Саратовская область", 1),
             RegionView("b", "Пугачёв", false, "Саратовская область", 6))
         compose.setContent {

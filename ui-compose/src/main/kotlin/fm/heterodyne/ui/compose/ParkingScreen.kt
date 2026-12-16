@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 
 private val StationInputTop = HorizontalAlignmentLine(::minOf)
@@ -181,10 +182,10 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         Control(if (screen.catalogUpdate == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
                             Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
                         when (val update = screen.catalogUpdate) {
-                            CatalogUpdate.NoUpdate -> ParkingText("Нет обновлений")
+                            CatalogUpdate.NoUpdate -> ParkingNote("Нет обновлений")
                             CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
                             CatalogUpdate.Failed -> ParkingText("Не удалось обновить Справочник")
-                            is CatalogUpdate.Updated -> ParkingText("Справочник обновлён: Ревизия ${update.revision}")
+                            is CatalogUpdate.Updated -> ParkingNote("Справочник обновлён: Ревизия ${update.revision}")
                             else -> Unit
                         }
                         SettingsGroup("Регион")
@@ -248,6 +249,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         }, settings = true)
                     }
                     if (formOpen) {
+                        val focus = LocalFocusManager.current
                         BackHandler { formOpen = false; clearIssue() }
                         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                             val fieldColumn = Modifier.weight(1f).alignBy(StationInputTop)
@@ -273,6 +275,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 }
                             }
                             Control("Сохранить Станцию", canEdit, {
+                                focus.clearFocus()
                                 val trimmed = stationName.trim()
                                 val frequency = stationFrequency ?: parseStationFrequency(frequencyText)
                                 localNameError = if (trimmed.isEmpty() || trimmed.length > 32)
@@ -288,7 +291,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             Control("Отмена", true, { formOpen = false; clearIssue() }, button, settings = true)
                         }
                     } else screen.editIssue.frequencyMessage()?.let { ParkingText(it, colors["danger"]) }
-                    if (!formOpen) ParkingNote("Активная Подборка: ${active.name}. Для порядка удерживайте Станцию и перетащите её.")
+                    if (!formOpen) ParkingNote("Активная Подборка: ${active.name}. Для порядка удерживайте Станцию и перетащите её.",
+                        modifier = Modifier.heightIn(max = tokenDp("size.settings.target")).verticalScroll(rememberScrollState()))
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.window").dp)) {
                         Column(Modifier.weight(1f)) {
                             ParkingHeading("Справочник →")
@@ -312,7 +316,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         val target = dragging?.let { dragTargetIndex(it, distance, stride, selection.entries.size) }
                         Column(Modifier.weight(1f).then(if (dragging != null)
                             Modifier.border(DesignTokens.number("line.stroke").dp, colors["accent"]) else Modifier)) {
-                            ParkingHeading("Подборка: ${selection.name}")
+                            ParkingHeading("Подборка: ${selection.name}", Modifier.horizontalScroll(rememberScrollState()))
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
                                 itemsIndexed(selection.entries, key = { _, entry -> "${entry.frequencyKhz}" }) { index, entry ->
                                     val active = dragging == index
