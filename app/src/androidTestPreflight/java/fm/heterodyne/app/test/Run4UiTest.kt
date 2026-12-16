@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.os.SystemClock
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -141,6 +142,29 @@ class Run4UiTest {
         }
     }
 
+    private fun waitForKeyboard(visible: Boolean) {
+        val window = compose.activity.window
+        waitFor { compose.runOnUiThread { window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime()) == visible } }
+    }
+
+    private fun assertAboveKeyboard(vararg tags: String) {
+        waitForKeyboard(true)
+        val window = compose.activity.window
+        val top = compose.runOnUiThread {
+            window.decorView.height - window.decorView.rootWindowInsets.getInsets(WindowInsets.Type.ime()).bottom
+        }
+        val root = compose.onRoot().fetchSemanticsNode()
+        if (top - root.boundsInWindow.top < 320 * root.layoutInfo.density.density) {
+            compose.onNodeWithText("Найдено · 2").assertDoesNotExist()
+        }
+        for (tag in tags) {
+            val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+            val bounds = node.boundsInWindow
+            assertEquals(tag, node.size.height.toFloat(), bounds.height, 1f)
+            assertTrue("$tag $bounds outside keyboard top $top", bounds.bottom <= top)
+        }
+    }
+
     @Test fun filterCitiesWithoutChangingTheConfirmedFrequency() {
         parked()
         click("Настройки")
@@ -161,11 +185,33 @@ class Run4UiTest {
             field.assertIsNotFocused()
             if (id == "pugachev-65") {
                 field.performClick()
-                val (filtered, _) = drawTimes(field, { root -> root.containsNode { node ->
-                    node.config.getOrNull(SemanticsProperties.TestTag) == "city:$id"
-                } }, text = query)
+                val area = "area:Саратовская область"
+                val firstRows = mutableSetOf<String>()
+                var countShown = false
+                fun collectRows(node: SemanticsNode) {
+                    val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+                    if (!node.boundsInRoot.isEmpty && (tag.startsWith("area:") || tag.startsWith("city:"))) {
+                        firstRows.add(tag)
+                        if (tag == area) countShown = node.containsNode { child ->
+                            child.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "2" }
+                        }
+                    }
+                    node.children.forEach(::collectRows)
+                }
+                // Stop at the first draw of the new query, even if a column still shows old rows.
+                val (filtered, _) = drawTimes(field, { root ->
+                    val entered = root.containsNode { it.config.getOrNull(SemanticsProperties.EditableText)?.text == query }
+                    if (entered) collectRows(root)
+                    entered
+                }, text = query)
+                assertEquals("First search frame", setOf(area, "city:pugachev-65", "city:pugachyov-65"), firstRows)
+                assertTrue("First search frame is missing the city count", countShown)
                 compose.onNodeWithTag("city:pugachev-65").assertTextEquals("Пугачев", "Саратовская область", "1 станция")
                 compose.onNodeWithTag("city:pugachyov-65").assertTextEquals("Пугачёв", "Саратовская область", "6 станций")
+                compose.onNodeWithTag(area).assertTextEquals("Саратовская область", "2")
+                assertAboveKeyboard(area, "city:pugachev-65", "city:pugachyov-65")
+                compose.onNodeWithTag(area).performClick().assertIsSelected()
+                waitForKeyboard(true)
                 val before = app.radio.state.value.stations
                 val block = java.io.File(app.filesDir, "stations.json.tmp")
                 assertTrue(block.mkdir())
@@ -183,6 +229,11 @@ class Run4UiTest {
             row.performClick().performClick()
             waitFor { app.radio.state.value.stations.activeRegionId == id }
             row.assertIsSelected()
+            if (id == "pugachev-65") {
+                waitForKeyboard(false)
+                compose.onNodeWithTag("area:Саратовская область").assertIsSelected()
+                compose.onNodeWithText(label).assertIsDisplayed()
+            }
             field.assertTextEquals(query)
             click("← Настройки")
             regionButton().assertTextEquals("Регион: $label ›")
@@ -192,9 +243,28 @@ class Run4UiTest {
             assertEquals(frequency, app.radio.state.value.tuning.confirmed!!.frequencyKhz)
         }
         openCities()
+        field.performClick()
+        field.performTextInput("све")
+        val orenburg = compose.onNodeWithTag("area:Оренбургская область")
+        compose.onNodeWithTag("settings-areas").performScrollToNode(hasTestTag("area:Оренбургская область"))
+        orenburg.performClick()
+        field.performTextInput("тлый")
+        orenburg.assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithTag("city:svetlyy-58").assertIsDisplayed()
+        compose.onNodeWithTag("city:svetlyy-32").assertDoesNotExist()
+        field.performTextInput(" якут")
+        orenburg.assertDoesNotExist()
+        compose.onNodeWithTag("city:svetlyy-14").assertIsDisplayed()
+        field.performTextReplacement("светлый")
+        orenburg.assertIsNotSelected()
+        compose.onNodeWithTag("city:svetlyy-32").assertIsDisplayed()
+        field.performTextClearance()
+        waitForKeyboard(true)
+        compose.onNodeWithTag("city:svetlyy-81").assertIsSelected().assertIsDisplayed()
         field.performTextReplacement("гггщщщ")
         compose.onNodeWithText("Ничего не найдено").assertIsDisplayed()
-        click("Очистить")
+        compose.onNodeWithContentDescription("Очистить поиск").performClick()
+        waitForKeyboard(false)
         compose.onNodeWithTag("city:svetlyy-81").assertIsSelected().assertIsDisplayed()
         click("Частые")
         compose.onNodeWithTag("city:svetlyy-81").performClick().assertIsSelected()
