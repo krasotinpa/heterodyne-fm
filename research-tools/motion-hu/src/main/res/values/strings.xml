@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">Движение на ГУ</string>
+    <string name="heading">Движение на ГУ   /   %1$s</string>
+    <string name="instruction">Только на стоянке в P со стояночным тормозом. Проверьте разрешения, сделайте отметку и подождите 30 секунд.</string>
+    <string name="access">1. Проверить разрешения</string>
+    <string name="park">2. Автомобиль стоит, P</string>
+    <string name="done">3. Завершить и сохранить</string>
+    <string name="copy">Сохранить копию…</string>
+    <string name="recording">Идёт запись</string>
+    <string name="resumed">Запись продолжена</string>
+    <string name="marked">Отметка P записана. Наблюдение продолжается.</string>
+    <string name="permissions">Разрешения проверены. Отказы также попадут в журнал.</string>
+    <string name="saving">Сохранение…</string>
+    <string name="saved">Сохранено · %1$d байт\n%2$s</string>
+    <string name="write_failed">Ошибка записи журнала. Проверьте свободное место.</string>
+    <string name="export_failed">Не удалось сохранить файл. Выберите папку для копии.</string>
+    <string name="no_picker">ГУ не открыло выбор папки. Журнал остался в приложении.</string>
+    <string name="selected">Выбранный файл</string>
+    <style name="Step" parent="android:style/Widget.Material.Button">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">68dp</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+</resources>

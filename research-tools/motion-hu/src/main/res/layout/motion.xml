@@ -1,0 +1,25 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true" android:background="#101C29">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="24dp" android:orientation="vertical">
+        <TextView android:id="@+id/title" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#77E3DA" android:textSize="24sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingVertical="12dp" android:text="@string/instruction" android:textSize="19sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/access" style="@style/Step" android:text="@string/access" />
+            <Button android:id="@+id/park" style="@style/Step" android:text="@string/park" />
+            <Button android:id="@+id/done" style="@style/Step" android:text="@string/done" />
+        </LinearLayout>
+        <TextView android:id="@+id/status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="21sp" android:textColor="#FFF1AD"
+            android:paddingVertical="12dp" android:accessibilityLiveRegion="polite" />
+        <Button android:id="@+id/copy" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/copy" android:visibility="gone" />
+        <TextView android:id="@+id/values" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:background="#203245" android:padding="16dp"
+            android:lineSpacingExtra="4dp" android:textSize="19sp" android:textColor="#F4F7FF" />
+    </LinearLayout>
+</ScrollView>
