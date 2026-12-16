@@ -1,6 +1,9 @@
 package fm.heterodyne.app
 
 import android.os.Handler
+import android.os.CancellationSignal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import fm.heterodyne.ui.contract.*
 import fm.heterodyne.app.stations.ChangeError
 import fm.heterodyne.app.module.Band
@@ -71,6 +74,7 @@ class StationsSession(
     private val network: Executor = Executors.newSingleThreadExecutor(),
     private val onlineCatalog: () -> fm.heterodyne.app.stations.CatalogReader = { fm.heterodyne.app.stations.HttpsCatalogReader() },
     private val catalogStore: CatalogStore = androidCatalogStore(context),
+    private val sharedFiles: Executor = Dispatchers.IO.asExecutor(),
 ) {
     private val repository = StationsRepository(file)
     // Storage writes immutable snapshots. The receiver worker can validate a station reference.
@@ -109,8 +113,12 @@ class StationsSession(
     private val updateLock = Any()
     private var updateAllowed = false
     private var updateGeneration = 0L
+    private var storageGeneration = 0L
     @Volatile private var updating = false
     internal val catalogBusy get() = updating
+    private var sharedRead: CancellationSignal? = null
+    private var pendingCatalog: FullCatalogRelease? = null
+    internal val pendingCatalogId get() = synchronized(updateLock) { updateGeneration.takeIf { pendingCatalog != null } }
     private var download: fm.heterodyne.app.stations.CatalogReader? = null
 
     /** Вызывается при выходе из стоянки, начале движения и уходе Activity в фон. */
@@ -118,89 +126,159 @@ class StationsSession(
         if (updateAllowed == allowed) return@synchronized
         updateAllowed = allowed
         if (!allowed) {
-            updateGeneration++
+            pendingCatalog = null
+            sharedRead?.let { signal -> Dispatchers.IO.asExecutor().execute { signal.cancel() } }
+            sharedRead = null
             download?.close()
             download = null
             updating = false
-            storage.execute {
-                current = current.copy(catalogUpdateBusy = false, update = CatalogUpdate.Idle)
-                publish()
-            }
+            startCatalogPhase(CatalogUpdate.Idle)
         }
     }
 
-    fun updateCatalog() = synchronized(updateLock) {
-        if (!updateAllowed || updating) return@synchronized
-        updating = true
-        val valid = captureAccess(true)
+    internal fun dismissCatalogResult() = synchronized(updateLock) {
+        if (screen.update is CatalogUpdate.ZipResult && !updating) startCatalogPhase(CatalogUpdate.Idle)
+    }
+
+    // Clear the previous offer immediately, even when storage still has old work to publish.
+    private fun startCatalogPhase(progress: CatalogUpdate): Long {
         val generation = ++updateGeneration
+        fun StationsScreenState.start() = copy(update = progress, catalogUpdateBusy = progress != CatalogUpdate.Idle,
+            catalogUpdateResult = null)
+        screen = screen.start()
         storage.execute {
-            current = current.copy(update = CatalogUpdate.InProgress, catalogUpdateBusy = true, catalogUpdateResult = null)
+            storageGeneration = generation
+            current = current.start()
             publish()
         }
+        return generation
+    }
+
+    fun updateCatalog() {
+        val update = beginCatalogUpdate(CatalogUpdate.InProgress) ?: return
         network.execute {
             val result = runCatching {
                 val reader = synchronized(updateLock) {
-                    check(valid() && updateAllowed && generation == updateGeneration)
+                    update.checkAccess()
                     onlineCatalog().also { download = it }
                 }
                 reader.use {
                     val revision = current.directory?.revision ?: catalogStore.active().revision
-                    FullCatalogRelease.downloadIfNewer(it, revision) {
-                        synchronized(updateLock) { check(valid() && updateAllowed && generation == updateGeneration) }
-                    }
+                    FullCatalogRelease.downloadIfNewer(it, revision, update::checkAccess)
                 }
             }
-            storage.execute {
-                val outcome = runCatching {
-                    synchronized(updateLock) { check(valid() && updateAllowed && generation == updateGeneration) }
-                    val candidate = result.getOrThrow()
-                    if (candidate == null || candidate.pointer.revision <= catalogStore.active().revision) null
-                    else catalogStore.install(candidate,
-                        publish = { commit ->
-                            synchronized(updateLock) {
-                                check(valid() && updateAllowed && generation == updateGeneration)
-                                commit()
-                            }
-                        }).getOrThrow()
+            update.apply(result)
+        }
+    }
+
+    internal fun checkCatalog(read: (CancellationSignal) -> ByteArray) {
+        val signal = CancellationSignal()
+        val update = synchronized(updateLock) {
+            val operation = beginCatalogUpdate(CatalogUpdate.CheckingZip) ?: return
+            sharedRead = signal
+            operation
+        }
+        // A provider can ignore cancellation. Keep it off both the HTTPS and storage queues.
+        sharedFiles.execute {
+            update.apply(runCatching {
+                update.checkAccess()
+                val bytes = read(signal)
+                update.checkAccess()
+                catalogStore.preview(bytes)
+            })
+        }
+    }
+
+    internal fun confirmCatalog(requestId: Long) {
+        val candidate = synchronized(updateLock) {
+            if (requestId != updateGeneration) return
+            pendingCatalog ?: return
+        }
+        beginCatalogUpdate(CatalogUpdate.InstallingZip, candidate)?.apply(Result.success(candidate))
+    }
+
+    internal fun restoreCatalog() {
+        beginCatalogUpdate(CatalogUpdate.InProgress)?.restore()
+    }
+
+    private fun beginCatalogUpdate(progress: CatalogUpdate, confirmed: FullCatalogRelease? = null) = synchronized(updateLock) {
+        if (!updateAllowed || updating && confirmed == null || confirmed !== pendingCatalog) return@synchronized null
+        pendingCatalog = null
+        updating = true
+        CatalogOperation(progress, startCatalogPhase(progress))
+    }
+
+    private inner class CatalogOperation(val progress: CatalogUpdate, val generation: Long) {
+        fun checkAccess() = synchronized(updateLock) { check(updateAllowed && generation == updateGeneration) }
+
+        private fun commit(swap: () -> Unit) = synchronized(updateLock) {
+            checkAccess()
+            swap()
+        }
+
+        fun restore() = storage.execute {
+            finish(runCatching {
+                checkAccess()
+                catalogStore.reset(::commit)
+            })
+        }
+
+        fun apply(result: Result<FullCatalogRelease?>) = storage.execute {
+            var preview: FullCatalogRelease? = null
+            val outcome = runCatching {
+                checkAccess()
+                val candidate = result.getOrThrow()
+                when {
+                    candidate == null || candidate.pointer.revision <= catalogStore.revisionFloor(current.directory) -> null
+                    progress == CatalogUpdate.CheckingZip -> {
+                        preview = candidate
+                        null
+                    }
+                    else -> catalogStore.install(candidate, current.directory, ::commit).getOrThrow()
                 }
-                // A successful pointer swap commits the catalog even if its UI context just closed.
-                val installed = outcome.getOrNull()
-                val refresh = installed != null || outcome.isSuccess && (current.state == null || current.dataIssue == DataIssue.LoadFailed)
-                if (refresh) {
-                    try {
-                        showDirectory(installed ?: catalogStore.active())
-                    } catch (_: Exception) {
-                        loadFailed()
-                    }
+            }
+            finish(outcome, preview)
+        }
+
+        private fun finish(outcome: Result<CatalogSet?>, preview: FullCatalogRelease? = null) {
+            // A successful pointer swap commits the catalog even if its UI context just closed.
+            val installed = outcome.getOrNull()
+            val refresh = installed != null || outcome.isSuccess && (current.state == null || current.dataIssue == DataIssue.LoadFailed)
+            if (refresh) {
+                try {
+                    showDirectory(installed ?: catalogStore.active())
+                } catch (_: Exception) {
+                    loadFailed()
                 }
-                synchronized(updateLock) {
-                    if (!updateAllowed || generation != updateGeneration) {
-                        if (refresh) publish()
-                        return@execute
-                    }
-                    download = null
-                    if (!valid()) {
-                        updating = false
-                        current = current.copy(catalogUpdateBusy = false, update = CatalogUpdate.Idle)
-                        publish()
-                        return@execute
-                    }
-                    val message = when {
-                        outcome.exceptionOrNull() is UnknownCatalogArea -> "Для новой территории обновите приложение"
-                        outcome.isFailure -> "Не удалось обновить Справочник"
-                        installed == null -> "Нет обновлений"
-                        else -> "Справочник обновлён: Ревизия ${installed.revision}"
-                    }
-                    updating = false
-                    current = current.copy(catalogUpdateBusy = false, catalogUpdateResult = message, update = when {
+            }
+            synchronized(updateLock) {
+                if (!updateAllowed || generation != updateGeneration) {
+                    if (refresh) publish()
+                    return
+                }
+                download = null
+                sharedRead = null
+                if (preview != null) {
+                    pendingCatalog = preview
+                    current = current.copy(update = CatalogUpdate.ZipReady(generation, preview.pointer.revision))
+                } else {
+                    val result = when {
                         outcome.exceptionOrNull() is UnknownCatalogArea -> CatalogUpdate.AppUpdateRequired
                         outcome.isFailure -> CatalogUpdate.Failed
                         installed == null -> CatalogUpdate.NoUpdate
                         else -> CatalogUpdate.Updated(installed.revision)
-                    })
-                    publish()
+                    }
+                    val message = when (result) {
+                        CatalogUpdate.AppUpdateRequired -> "Для новой территории обновите приложение"
+                        CatalogUpdate.Failed -> "Не удалось обновить Справочник"
+                        CatalogUpdate.NoUpdate -> "Нет обновлений"
+                        is CatalogUpdate.Updated -> "Справочник обновлён: Ревизия ${result.revision}"
+                    }
+                    updating = false
+                    current = current.copy(catalogUpdateBusy = false, catalogUpdateResult = message,
+                        update = if (progress is CatalogUpdate.Shared) CatalogUpdate.ZipResult(result) else result)
                 }
+                publish()
             }
         }
     }
@@ -408,9 +486,14 @@ class StationsSession(
 
     private fun publish() {
         val snapshot = current
+        val generation = storageGeneration
         val valid = editIssueAccess
         main.post {
-            screen = if (valid()) snapshot else snapshot.withoutEditIssue()
+            val next = if (valid()) snapshot else snapshot.withoutEditIssue()
+            synchronized(updateLock) {
+                screen = if (generation == updateGeneration) next else next.copy(update = screen.update,
+                    catalogUpdateBusy = screen.catalogUpdateBusy, catalogUpdateResult = screen.catalogUpdateResult)
+            }
             changed()
         }
     }

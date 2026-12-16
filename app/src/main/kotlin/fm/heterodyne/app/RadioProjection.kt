@@ -75,7 +75,7 @@ internal fun StationsScreenState.view(): StationsView {
         id, selections?.selections.orEmpty().map { SelectionView(it.name, it.entries.map(StationEntry::view).readOnly()) }.readOnly(),
         selections?.activeName, catalog?.stations.orEmpty().map { CatalogStationView(it.id, it.frequencyKhz, it.name) }.readOnly(),
         catalog?.source?.let { CatalogSourceView(it.text, it.url) }, typedDataIssue,
-        editIssue, update, state?.frequentIds.orEmpty())
+        editIssue, update, state?.frequentIds.orEmpty(), directory?.revision)
 }
 
 internal fun StationsView.station(khz: Int): StationView {
@@ -117,7 +117,8 @@ internal val RadioAction.control: Control get() = when (this) {
     is RadioAction.SelectRegion -> Control.SelectRegion
     is RadioAction.DeleteObsoleteRegion -> Control.DeleteObsoleteRegion
     is RadioAction.Edit -> Control.Edit
-    RadioAction.UpdateCatalog -> Control.UpdateCatalog
+    RadioAction.UpdateCatalog, RadioAction.RestoreCatalog, RadioAction.DismissCatalogResult -> Control.UpdateCatalog
+    is RadioAction.ConfirmCatalog -> Control.ConfirmCatalog
     is RadioAction.ChangeSetting -> Control.ChangeSetting
     is RadioAction.SetDeveloper -> Control.SetDeveloper
     RadioAction.RefreshDiagnostics -> Control.RefreshDiagnostics

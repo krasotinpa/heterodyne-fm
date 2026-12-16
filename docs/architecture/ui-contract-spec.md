@@ -98,6 +98,7 @@ data class StationsView(
     val editIssue: EditIssue?,
     val catalogUpdate: CatalogUpdate,
     val frequentIds: List<String> = emptyList(),
+    val catalogRevision: String? = null,
 ) {
     val regions get() = regionIndex.cities
 }
@@ -178,6 +179,9 @@ sealed interface RadioAction {
     data class DeleteObsoleteRegion(val id: String) : RadioAction
     data class Edit(val change: SelectionEdit) : RadioAction
     data object UpdateCatalog : RadioAction
+    data class ConfirmCatalog(val requestId: Long) : RadioAction
+    data object DismissCatalogResult : RadioAction
+    data object RestoreCatalog : RadioAction
     data class ChangeSetting(val change: SettingChange) : RadioAction
     data class SetDeveloper(val enabled: Boolean) : RadioAction
     data object RefreshDiagnostics : RadioAction
@@ -196,7 +200,7 @@ enum class DisabledReason { Unresponsive, Disconnected, PermissionPending, Conne
 enum class Control {
     TuneFrequency, SelectStation, MoveInSelection, Step, Seek, Start, Stop, CheckConnection,
     RetryPermission, EnterParking, ExitParking, ActivateSelection, SelectRegion,
-    DeleteObsoleteRegion, Edit, UpdateCatalog, ChangeSetting, SetDeveloper,
+    DeleteObsoleteRegion, Edit, UpdateCatalog, ConfirmCatalog, ChangeSetting, SetDeveloper,
     RefreshDiagnostics, ExportJournal, RunDiagnostic
 }
 enum class RejectReason {
@@ -248,9 +252,17 @@ enum class EditIssue { InvalidName, DuplicateName, InvalidFrequency, DuplicateFr
 sealed interface CatalogUpdate {
     data object Idle : CatalogUpdate
     data object InProgress : CatalogUpdate
-    data object NoUpdate : CatalogUpdate
-    data class Updated(val revision: String) : CatalogUpdate
-    data object Failed : CatalogUpdate
+    sealed interface Outcome : CatalogUpdate
+    data object AppUpdateRequired : Outcome
+    data object NoUpdate : Outcome
+    data class Updated(val revision: String) : Outcome
+    data object Failed : Outcome
+
+    sealed interface Shared : CatalogUpdate
+    data object CheckingZip : Shared
+    data class ZipReady(val requestId: Long, val revision: String) : Shared
+    data object InstallingZip : Shared
+    data class ZipResult(val outcome: Outcome) : Shared
 }
 sealed interface ExportState {
     data object Idle : ExportState
@@ -283,7 +295,10 @@ data class AudioMetrics(
 | EnterParking / ExitParking | EnterParking передаёт одно нажатие из Эфира на переднем плане. CancelParkingTaps прерывает серию при локальном действии UI, например открытии списка Подборок. При блокировке первые шесть нажатий дают Accepted без смены экрана. Седьмое за 5 с открывает Стоянку на один вход. ExitParking завершает вход. |
 | ActivateSelection | Эфир или Стоянка. Проверить Регион и имя. Замена Активной Подборки не отправляет настройку. |
 | SelectRegion / DeleteObsoleteRegion / Edit | Стоянка. Удаление Устаревшего Региона подтверждает пользователь. `Edit` поддерживает Create/Rename/Delete Подборки с Region ID и именем, Add/EditName/Remove/Move Станции с Region ID и именем Подборки. Ключ Станции — частота, Move дополнительно получает индекс в том же порядке, с нуля. Add получает имя, частоту и исходный ID при копировании Станции из Справочника. EditName сохраняет частоту. ClearIssue очищает ошибки формы. |
-| UpdateCatalog | Стоянка, одно ручное обновление по HTTPS. Загрузка включает индекс и файлы Регионов по ADR 0009. Нет фонового старта, импорта ZIP или возврата к снимку APK через этот контракт. |
+| UpdateCatalog | Стоянка, одно ручное обновление по HTTPS по [ADR 0009](../adr/0009-catalog-repository.md). Во время проверки ZIP, ожидания подтверждения и установки обновление занято. |
+| ConfirmCatalog | Android host принимает ZIP через «Поделиться». Передача прерывает серию нажатий. При блокировке доступ возможен только в уже открытой Стоянке. Стоянка показывает `CheckingZip`, затем `ZipReady` для проверенной новой Ревизии. Передайте её `requestId` один раз. После подтверждения экран показывает `InstallingZip`. Результат проверки или установки приходит в `ZipResult`. Для отмены используйте `ExitParking`. Выход, блокировка обычного входа по R21 и уход в фон отзывают допуск. |
+| DismissCatalogResult | Закрывает `ZipResult` в текущей Стоянке. Если город ещё не выбран, действует обычное предложение R19 один раз за вход. При новом входе и новой передаче приложение сразу убирает прежний запрос и результат. |
+| RestoreCatalog | Действие в Настройках Стоянки использует тот же допуск `Control.UpdateCatalog`. Приложение читает встроенный ZIP и заменяет Справочник. Активную Ревизию показывает `catalogRevision`. |
 | ChangeSetting | Стоянка. Закрытые варианты Theme/PaletteChoice/ParkLabel/ParkIcon/GpsLock/Marker/Autostart/SeekLimit/TransitionSignal/Receiver. Предел 10–60 с с шагом 5, по умолчанию 20. Сигнал и Предел доступны у Модуля. Смена Приёмника останавливает прежний поток и повторно проверяет допуск перед применением. |
 | SetDeveloper / RefreshDiagnostics / ExportJournal | Стоянка. Для деталей и RefreshDiagnostics дополнительно нужен Режим разработчика. Один экспорт и одно чтение за раз. Экспорт Журнала не останавливает звук. |
 | RunDiagnostic | Стоянка и включённый Режим разработчика. Разрешённый набор объявляет Adapter для выбранного профиля. Таблица ниже связывает действия со штатными кнопками. Payload, произвольный hex и идентификатор устройства отсутствуют. Guard и лимиты проверяет владелец операции. |

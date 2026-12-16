@@ -1,9 +1,17 @@
 package fm.heterodyne.app
 
+import android.content.ContentResolver
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.core.content.IntentCompat
+import fm.heterodyne.app.stations.ZIP_LIMIT
+import fm.heterodyne.app.stations.boundedBytes
 import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.RadioUi
 
@@ -15,6 +23,23 @@ open class MainActivity : ComponentActivity() {
         override fun run() {
             drivingMonitor.poll()
             drivingHandler.postDelayed(this, 1000)
+        }
+    }
+
+    private var sharedZip: Intent? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        sharedZip = intent.receiveLaunch(true, stations.module::openApplication)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val share = sharedZip ?: return
+        sharedZip = null
+        val resolver = contentResolver
+        if (!stations.radio.importCatalog { share.readSharedCatalog(resolver, it) }) {
+            Toast.makeText(this, "Импорт ZIP сейчас недоступен. Повторите передачу позже на Стоянке.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -49,7 +74,8 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val stations = application as StationsApplication
-        stations.module.openApplication(restoredActivity = savedInstanceState != null)
+        sharedZip = intent.receiveLaunch(savedInstanceState != null, stations.module::openApplication)
+            ?.takeIf { savedInstanceState == null }
         stations.diagnostics.updateProbeUiMode(resources.configuration.uiMode)
         val permissionPreferences = getSharedPreferences("diagnostics", MODE_PRIVATE)
         val probePermission = fm.heterodyne.app.host.ProbePermission(
@@ -70,5 +96,33 @@ open class MainActivity : ComponentActivity() {
     @Composable
     protected open fun RenderRadio(radio: RadioUi, onToolsClosed: () -> Unit) {
         RadioContent(radio, onToolsClosed = onToolsClosed)
+    }
+}
+
+// Reusing the Activity asks R25 to start only if no manual opening has happened yet.
+internal fun Intent.receiveLaunch(reused: Boolean, openApplication: (Boolean) -> Unit): Intent? {
+    if (action == Intent.ACTION_SEND) return takeIf { flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
+    if (action == Intent.ACTION_MAIN || !reused) openApplication(reused)
+    return null
+}
+
+internal fun Intent.readSharedCatalog(resolver: ContentResolver, signal: CancellationSignal): ByteArray {
+    require(action == Intent.ACTION_SEND && flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    require(type in setOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+    val stream = IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
+    val clip = clipData?.let {
+        require(it.itemCount == 1)
+        requireNotNull(it.getItemAt(0).uri)
+    }
+    val uri = requireNotNull(stream ?: clip)
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT && (clip == null || clip == uri))
+    return requireNotNull(resolver.openAssetFileDescriptor(uri, "r", signal)).use { descriptor ->
+        descriptor.createInputStream().use { input ->
+            signal.setOnCancelListener { runCatching { input.close() } }
+            try {
+                signal.throwIfCanceled()
+                input.boundedBytes(ZIP_LIMIT)
+            } finally { signal.setOnCancelListener(null) }
+        }
     }
 }

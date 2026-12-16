@@ -101,16 +101,15 @@ class CatalogSessionTest {
     @Test fun installedCatalogSurvivesContextLossImmediatelyAfterCommit() {
         val context = RuntimeEnvironment.getApplication()
         val dir = context.filesDir.resolve("committed-catalog")
-        var allowed = true
+        lateinit var session: StationsSession
         val store = CatalogStore(dir, AssetsCatalogReader { context.assets.open("catalogs/$it") }, areaLabel = { it },
             move = { from, to ->
                 java.nio.file.Files.move(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-                allowed = false
+                session.allowCatalogUpdate(false)
             })
         try {
-            val session = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
+            session = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() },
                 network = Executor { it.run() }, onlineCatalog = { catalogFixtureReader() }, catalogStore = store)
-            session.captureAccess = { { allowed } }
             session.load {}
             session.allowCatalogUpdate(true)
             session.updateCatalog()

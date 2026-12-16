@@ -17,6 +17,239 @@ import org.robolectric.annotation.Config
 class ApplicationAdapterTest : AdapterFixture() {
     @org.junit.After fun tearDown() = close()
 
+    private fun sharedZip(revision: String = "2026-11-30") =
+        fm.heterodyne.app.stations.catalogFixtureReader(revision).read("catalog-full-$revision.zip")
+
+    @Test fun sharedZipCancelsQueuedAutostartBeforeFocusOrPlayback() {
+        connect()
+        receive(28)
+        idleMain()
+        session.setLastPlayed(true)
+        drainStorage()
+        val manager = shadowOf(context.getSystemService(android.media.AudioManager::class.java))
+        module.openApplication()
+        assertTrue(adapter.importCatalog { sharedZip() })
+        drainStorage()
+        repeat(3) {
+            drainWorker()
+            idleMain()
+        }
+        assertNull(manager.lastAudioFocusRequest)
+        assertNull(shadowOf(context).nextStartedService)
+        assertEquals(0, starts)
+        assertEquals(0, transport.sendCount)
+    }
+
+    @Test fun sharedZipHidesPreviousConfirmationAndResultBeforeStorageCatchesUp() {
+        connect()
+        assertTrue(adapter.importCatalog { sharedZip() })
+        network.removeFirst().run()
+        drainStorage()
+        fun update() = radio.state.value.stations.catalogUpdate
+        assertTrue(update() is CatalogUpdate.ZipReady)
+        send(RadioAction.ExitParking)
+        send(RadioAction.EnterParking)
+        assertEquals(CatalogUpdate.Idle, update())
+        assertTrue(adapter.importCatalog { sharedZip("2026-11-29") })
+        network.removeFirst().run()
+        drainStorage()
+        assertTrue(update() is CatalogUpdate.ZipResult)
+        assertTrue(adapter.importCatalog { sharedZip() })
+        assertEquals(CatalogUpdate.CheckingZip, update())
+        send(RadioAction.ExitParking)
+        send(RadioAction.EnterParking)
+        assertEquals(CatalogUpdate.Idle, update())
+    }
+
+    @Test fun sharedZipCancellationStopsProviderOffMainAndDiscardsLateBytes() {
+        connect()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val released = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.CountDownLatch(1)
+        var cancelledOn: Thread? = null
+        assertTrue(adapter.importCatalog { signal ->
+            signal.setOnCancelListener {
+                cancelledOn = Thread.currentThread()
+                cancelled.countDown()
+                released.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            entered.countDown()
+            released.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            sharedZip()
+        })
+        val reading = Thread(network.removeFirst()).apply { start() }
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            adapter.foreground(false)
+            assertTrue(cancelled.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertNotSame(Thread.currentThread(), cancelledOn)
+        } finally {
+            released.countDown()
+            reading.join(5000)
+        }
+        drainStorage()
+        assertFalse(reading.isAlive)
+        assertEquals(CatalogUpdate.Idle, radio.state.value.stations.catalogUpdate)
+        assertEquals("2026-11-29", radio.state.value.stations.catalogRevision)
+    }
+
+    @Test fun sharedZipSurvivesFirstReceiverConnectionAndRefusesDowngradeOnDiskReadFailure() {
+        adapter.foreground(true)
+        session.load {}
+        drainStorage()
+        assertTrue(adapter.importCatalog { sharedZip("2026-12-01") })
+        module.usb.start()
+        drainWorker()
+        idleMain()
+        assertEquals(Connection.Observing, radio.state.value.receiver.connection)
+        network.removeFirst().run()
+        drainStorage()
+        val ready = radio.state.value.stations.catalogUpdate as CatalogUpdate.ZipReady
+        assertEquals(Admission.Accepted, send(RadioAction.ConfirmCatalog(ready.requestId)))
+        drainStorage()
+        val pointer = context.filesDir.resolve("catalog/active")
+        val previous = pointer.readText()
+        val archive = pointer.parentFile!!.resolve("$previous/catalog-full-2026-12-01.zip")
+        val bytes = archive.readBytes()
+        try {
+            archive.writeBytes(byteArrayOf())
+            assertTrue(adapter.importCatalog { sharedZip() })
+            network.removeFirst().run()
+            drainStorage()
+            assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.NoUpdate), radio.state.value.stations.catalogUpdate)
+            assertEquals("2026-12-01", radio.state.value.stations.catalogRevision)
+            val store = androidCatalogStore(context)
+            assertTrue(store.install(store.preview(sharedZip()), session.screen.directory).isFailure)
+            assertEquals(previous, pointer.readText())
+        } finally { archive.writeBytes(bytes) }
+        assertEquals("2026-12-01", androidCatalogStore(context).active().revision)
+    }
+
+    @Test fun sharedZipWaitsForConfirmationAndKeepsUserSelectionsAcrossInstallRestoreAndRestart() {
+        connect()
+        send(RadioAction.EnterParking)
+        send(RadioAction.Edit(SelectionEdit.Create(SelectionRef("moskva", "Поездка"))))
+        drainStorage()
+        val before = session.screen.state
+        assertTrue(radio.state.value.stations.selections.any { it.name == "Поездка" })
+        send(RadioAction.ExitParking)
+        assertTrue(adapter.importCatalog { sharedZip() })
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        network.removeFirst().run()
+        drainStorage()
+        val ready = radio.state.value.stations.catalogUpdate as CatalogUpdate.ZipReady
+        assertEquals("2026-11-30", ready.revision)
+        assertEquals("2026-11-29", androidCatalogStore(context).active().revision)
+        assertEquals(Admission.Rejected(RejectReason.Busy), send(RadioAction.UpdateCatalog))
+        assertEquals(Admission.Accepted, send(RadioAction.ConfirmCatalog(ready.requestId)))
+        drainStorage()
+        fun restart(revision: String) {
+            val next = StationsSession(context, main, storage = { it.run() })
+            next.load {}
+            idleMain()
+            assertEquals(revision, next.screen.directory!!.revision)
+            assertEquals(before, next.screen.state)
+            assertEquals(before, session.screen.state)
+        }
+        restart("2026-11-30")
+        assertEquals(Admission.Accepted, send(RadioAction.RestoreCatalog))
+        drainStorage()
+        restart("2026-11-29")
+        assertEquals(0, catalogOpens)
+        assertEquals(0, transport.sendCount)
+    }
+
+    @Test fun sharedZipRespectsGpsLockWithoutCountingAsAParkingTap() {
+        connect()
+        module.updateDriving(true)
+        assertTrue(adapter.importCatalog { sharedZip() }) // GPS lock is off after installation.
+        network.removeFirst().run()
+        drainStorage()
+        assertTrue(radio.state.value.stations.catalogUpdate is CatalogUpdate.ZipReady)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        drainStorage()
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        repeat(6) { send(RadioAction.EnterParking) }
+        assertFalse(adapter.importCatalog { error("must not read") })
+        assertTrue(network.isEmpty())
+        repeat(6) { send(RadioAction.EnterParking) }
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        send(RadioAction.EnterParking)
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        assertTrue(adapter.importCatalog { sharedZip() })
+        network.removeFirst().run()
+        drainStorage()
+        assertTrue(radio.state.value.stations.catalogUpdate is CatalogUpdate.ZipReady)
+    }
+
+    @Test fun sharedZipRejectsErrorsOlderDatesStaleConfirmationAndQueuedCommitAfterMovement() {
+        connect()
+        send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        val before = session.screen
+        fun checkZip(read: () -> ByteArray): CatalogUpdate {
+            assertTrue(adapter.importCatalog { read() })
+            network.removeFirst().run()
+            drainStorage()
+            return radio.state.value.stations.catalogUpdate
+        }
+        val failed = CatalogUpdate.ZipResult(CatalogUpdate.Failed)
+        assertEquals(failed, checkZip { throw SecurityException() })
+        assertEquals(failed, checkZip { sharedZip().copyOf(100) })
+        for (date in listOf("2026-11-28", "2026-11-29")) {
+            assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.NoUpdate), checkZip { sharedZip(date) })
+        }
+        val old = checkZip { sharedZip() } as CatalogUpdate.ZipReady
+        adapter.foreground(false)
+        adapter.foreground(true)
+        val ready = checkZip { sharedZip() } as CatalogUpdate.ZipReady
+        assertEquals(Admission.Rejected(RejectReason.StaleContext), send(RadioAction.ConfirmCatalog(old.requestId)))
+        assertEquals(Admission.Accepted, send(RadioAction.ConfirmCatalog(ready.requestId)))
+        module.updateDriving(true)
+        assertFalse(adapter.importCatalog { error("must not read") })
+        module.updateDriving(false)
+        send(RadioAction.EnterParking)
+        drainStorage()
+        assertEquals(CatalogUpdate.Idle, radio.state.value.stations.catalogUpdate)
+        assertEquals(before.directory!!.revision, androidCatalogStore(context).active().revision)
+        assertEquals(before.state, session.screen.state)
+    }
+
+    @Config(qualifiers = "w1024dp-h600dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun sharedZipOffersOnlyCheckedBytesBeforeTheCityPromptAndSupportsCancellationAndRestore() {
+        connect(selectMoscow = false)
+        fun checkZip() {
+            assertTrue(adapter.importCatalog { sharedZip() })
+            network.removeFirst().run()
+            drainStorage()
+        }
+        checkZip()
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            onNodeWithText("Установить Справочник от 2026-11-30?").assertIsDisplayed()
+            onNodeWithText("Отмена").performClick()
+            runOnIdle { assertEquals(ScreenMode.Efir, radio.state.value.mode) }
+            runOnUiThread {
+                drainStorage()
+                assertEquals("2026-11-29", session.screen.directory!!.revision)
+                checkZip()
+            }
+            onNodeWithText("Установить").performClick()
+            runOnUiThread { drainStorage() }
+            onNodeWithText("Справочник обновлён: Ревизия 2026-11-30").assertIsDisplayed()
+            onNodeWithText("Закрыть").performClick()
+            onNodeWithText("Пропустить").assertIsDisplayed().performClick()
+            runOnUiThread { drainStorage() }
+            onNodeWithText("Пропустить").assertDoesNotExist()
+            onNodeWithText("Настройки").performClick()
+            onNodeWithText("Ревизия 2026-11-30").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Вернуть встроенный Справочник").performScrollTo().performClick()
+            runOnUiThread { drainStorage() }
+            onNodeWithText("Ревизия 2026-11-29").performScrollTo().assertIsDisplayed()
+        }
+    }
+
     @Config(qualifiers = "w1600dp-h800dp-land")
     @OptIn(ExperimentalTestApi::class)
     @Test fun openingSelectionsInterruptsBlockedParkingTaps() {
