@@ -16,7 +16,7 @@ Manifest → PreflightApplication → ReceiverFixture
 
 `ReceiverFixture` заменяет транспорт, источник PCM и аудиопорт одним объектом.
 Обычная `StationsApplication` возвращает null и использует прежний Android USB backend.
-Конкретные синтетические реализации находятся только в `src/preflight/`; debug/release их не содержат.
+Имитации транспорта и PCM находятся в `src/synthetic/`. Их используют только preflight и [тест блокировки по GPS](../acceptance/gps-lock/CHECK-HU.md). В debug и release они не входят.
 Preflight не регистрирует USB broadcasts и не создаёт AndroidUsbTransport/UsbIsoSource.
 Его manifest сохраняет launcher и убирает USB attach intent filter обычного APK.
 

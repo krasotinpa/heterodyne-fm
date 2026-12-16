@@ -20,6 +20,11 @@ internal class RadioSettings(private val context: Context) {
     private val appearance = AppearancePreferences(prefs("appearance"))
     private val park = ParkButtonPreferences(prefs("park-button"))
     private val marker = ScaleMarkerPreferences(prefs("scale-marker"))
+    private val gps = prefs("gps-lock")
+    // Side-loaded updates can keep the same versionCode.
+    private val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    var gpsLock = gps.getLong("enabled-for-install", -1L) == installed
+        private set
     private val rds = prefs("rds")
     private var psDisplay = PsDisplay.entries.firstOrNull { it.name == rds.getString("ps-display", null) } ?: PsDisplay.Hidden
     private val start = AutostartPreferences(prefs("autostart"))
@@ -31,7 +36,7 @@ internal class RadioSettings(private val context: Context) {
         return SettingsView(ThemeChoice.valueOf(appearance.theme.name),
             ResolvedTheme.valueOf(resolveTheme(appearance.theme, night).name), Palette.valueOf(appearance.palette.name),
             park.showLabel, park.largeIcon, ScaleMarker.valueOf(marker.marker.name), start.enabled,
-            seek.seconds.takeIf { module }, SignalChoice.valueOf(signal.method.name).takeIf { module }, psDisplay)
+            seek.seconds.takeIf { module }, SignalChoice.valueOf(signal.method.name).takeIf { module }, psDisplay, gpsLock)
     }
     fun apply(change: SettingChange, selectReceiver: (ReceiverId) -> Unit) {
         when (change) {
@@ -39,6 +44,10 @@ internal class RadioSettings(private val context: Context) {
             is SettingChange.PaletteChoice -> appearance.selectPalette(enumValueOf(change.value.name))
             is SettingChange.ParkLabel -> park.selectShowLabel(change.show)
             is SettingChange.ParkIcon -> park.selectLargeIcon(change.large)
+            is SettingChange.GpsLock -> {
+                gpsLock = change.enabled
+                gps.edit().putLong("enabled-for-install", if (gpsLock) installed else -1L).apply()
+            }
             is SettingChange.Ps -> {
                 psDisplay = change.value
                 rds.edit().putString("ps-display", change.value.name).apply()
@@ -102,7 +111,7 @@ internal val RadioAction.control: Control get() = when (this) {
     RadioAction.Stop -> Control.Stop
     RadioAction.CheckConnection -> Control.CheckConnection
     RadioAction.RetryPermission -> Control.RetryPermission
-    RadioAction.EnterParking -> Control.EnterParking
+    RadioAction.EnterParking, RadioAction.CancelParkingTaps -> Control.EnterParking
     RadioAction.ExitParking -> Control.ExitParking
     is RadioAction.ActivateSelection -> Control.ActivateSelection
     is RadioAction.SelectRegion -> Control.SelectRegion

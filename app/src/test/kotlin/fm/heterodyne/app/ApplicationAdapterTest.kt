@@ -19,6 +19,25 @@ class ApplicationAdapterTest : AdapterFixture() {
 
     @Config(qualifiers = "w1600dp-h800dp-land")
     @OptIn(ExperimentalTestApi::class)
+    @Test fun openingSelectionsInterruptsBlockedParkingTaps() {
+        connect()
+        receive(28)
+        idleMain()
+        send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        module.updateDriving(true)
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            val parking = onNodeWithContentDescription("Стоянка")
+            repeat(6) { parking.performClick() }
+            onNodeWithText("Подборка: Основной").performClick()
+            parking.performClick()
+            runOnIdle { assertEquals(ScreenMode.Efir, radio.state.value.mode) }
+        }
+    }
+
+    @Config(qualifiers = "w1600dp-h800dp-land")
+    @OptIn(ExperimentalTestApi::class)
     @Test fun unsetCityKeepsFrequencyControlsAndChoicePreservesTuning() {
         connect(selectMoscow = false)
         receive(28)
@@ -40,6 +59,7 @@ class ApplicationAdapterTest : AdapterFixture() {
             onNodeWithText("← Эфир").performClick()
             onNodeWithContentDescription("Стоянка").performClick()
             onNodeWithText("Пропустить").assertIsDisplayed()
+            runOnUiThread { adapter.submit(RadioAction.ChangeSetting(SettingChange.GpsLock(true))) }
             runOnUiThread { module.updateDriving(true) }
             onNodeWithTag("settings-regions").assertDoesNotExist()
             runOnUiThread { module.updateDriving(false) }

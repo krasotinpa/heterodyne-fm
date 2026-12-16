@@ -5,15 +5,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 /** One in-memory receiver, driven only by gestures and the scenario clock on the UI thread. */
-internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
+internal class ScriptedRadioUi(
+    val scenario: Scenario,
+    private val clock: TestTimeSource = TestTimeSource(),
+    tapClock: TimeSource = TimeSource.Monotonic,
+) : RadioUi {
     private val cityVisits = linkedMapOf<String, Int>()
     private var failCityWrite = false
     fun failNextCityWrite() { failCityWrite = true }
     private fun frequentIds() = cityVisits.keys.reversed().sortedByDescending(cityVisits::getValue).take(5)
 
-    private val clock = TestTimeSource()
+    private val taps = ParkingTaps(tapClock)
+    private var singleVisit = false
     private val origin = clock.markNow()
     val elapsedMillis get() = origin.elapsedNow().inWholeMilliseconds
     private var operationStarted = clock.markNow()
@@ -52,14 +58,14 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
                 add(Control.SetDeveloper)
                 if (snapshot.diagnostics.developerEnabled) add(Control.RefreshDiagnostics)
             } else {
-                if (!snapshot.moving) add(Control.EnterParking)
+                add(Control.EnterParking)
                 add(Control.Stop)
                 if (connected) {
                     add(Control.Start)
                     if (!seeking && !checkingLink) {
                         if (snapshot.stations.catalog.isNotEmpty() || snapshot.stations.selections.any { it.entries.isNotEmpty() }) add(Control.SelectStation)
                         add(Control.TuneFrequency)
-                        if (!snapshot.moving && Feature.Seek in snapshot.receiver.features &&
+                        if (!(snapshot.moving && snapshot.settings.gpsLock) && Feature.Seek in snapshot.receiver.features &&
                             tuning.targetKhz == null && tuning.confirmed != null) add(Control.Seek)
                     }
                     if (tuning.phase == TuningPhase.Unconfirmed && !checkingLink) add(Control.CheckConnection)
@@ -122,8 +128,21 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
         if (current.playback.status == PlaybackStatus.Playing) publish(current.copy(playback = current.playback.copy(focus = effect)))
     }
 
-    fun moving(value: Boolean) = publish(current.copy(moving = value, mode = ScreenMode.Efir,
-        diagnostics = current.diagnostics.copy(detail = null)))
+    fun moving(value: Boolean) {
+        if (!value) taps.reset()
+        val next = current.copy(moving = value)
+        if (value && current.settings.gpsLock && !singleVisit) leaveParking(next) else publish(next)
+    }
+
+    fun background() {
+        taps.reset()
+        leaveParking(current)
+    }
+
+    private fun leaveParking(state: RadioUiState) {
+        singleVisit = false
+        publish(state.copy(mode = ScreenMode.Efir, diagnostics = state.diagnostics.copy(detail = null)))
+    }
 
     fun expireRds() = publish(current.copy(tuning = current.tuning.copy(rds = null)))
 
@@ -133,11 +152,12 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
     override suspend fun dispatch(action: RadioAction): Admission = act(action)
 
     internal fun act(action: RadioAction): Admission {
+        if (action != RadioAction.EnterParking) taps.reset()
         val control = when (action) {
             RadioAction.Start -> Control.Start
             RadioAction.Stop -> Control.Stop
             RadioAction.CheckConnection -> Control.CheckConnection
-            RadioAction.EnterParking -> Control.EnterParking
+            RadioAction.EnterParking, RadioAction.CancelParkingTaps -> Control.EnterParking
             RadioAction.ExitParking -> Control.ExitParking
             is RadioAction.Seek -> Control.Seek
             is RadioAction.TuneFrequency -> Control.TuneFrequency
@@ -170,8 +190,14 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
                 operationStarted = clock.markNow()
                 publish(current)
             }
-            RadioAction.EnterParking -> publish(current.copy(mode = ScreenMode.Parking))
-            RadioAction.ExitParking -> publish(current.copy(mode = ScreenMode.Efir, diagnostics = current.diagnostics.copy(detail = null)))
+            RadioAction.CancelParkingTaps -> return Admission.Accepted
+            RadioAction.EnterParking -> {
+                val blocked = current.moving && current.settings.gpsLock
+                if (blocked && !taps.press()) return Admission.Accepted
+                singleVisit = blocked
+                publish(current.copy(mode = ScreenMode.Parking))
+            }
+            RadioAction.ExitParking -> leaveParking(current)
             is RadioAction.Seek -> {
                 operationStarted = clock.markNow()
                 seekLimitMillis = requireNotNull(current.settings.seekLimitSeconds) * 1000L
@@ -244,6 +270,12 @@ internal class ScriptedRadioUi(val scenario: Scenario) : RadioUi {
                         playback = PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), diagnostics = current.diagnostics.copy(detail = null),
                         settings = settings.copy(seekLimitSeconds = if (hasSeek) SEEK_SECONDS else null, transitionSignal = if (hasSeek) SignalChoice.Off else null)))
                 }
+            }
+            is SettingChange.GpsLock -> {
+                if (change.enabled == settings.gpsLock) return Admission.Accepted
+                singleVisit = false
+                val next = current.copy(settings = settings.copy(gpsLock = change.enabled))
+                if (change.enabled && current.moving) leaveParking(next) else publish(next)
             }
             is SettingChange.Theme -> theme(change.value)
             else -> {
