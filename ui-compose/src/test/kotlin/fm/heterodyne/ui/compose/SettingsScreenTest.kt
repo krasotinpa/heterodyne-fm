@@ -301,6 +301,76 @@ class SettingsScreenTest {
         compose.onNodeWithText("← Настройки").assertIsDisplayed()
     }
 
+    @Test fun searchKeepsAllMatchingAreasAndOnlyRetainsAFilterWithMatches() {
+        val places = listOf("Архангельская область", "Оренбургская область", "Республика Саха (Якутия)", "Югра")
+        val cities = places.mapIndexed { i, name -> RegionView("$i", "Светлый", false, name, 1) } +
+            RegionView("old", "Светлый", true)
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent {
+            RegionPicker(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = "0"),
+                setOf(Control.SelectRegion), false, sent::add, {})
+        }
+        val field = compose.onNodeWithTag("city-query")
+        val orenburg = compose.onNodeWithTag("area:Оренбургская область")
+        val yakutia = compose.onNodeWithTag("area:Республика Саха (Якутия)")
+        field.performTextInput("све")
+        orenburg.assertTextEquals(places[1], "1").assertIsNotSelected().performClick()
+        field.assertIsFocused().performTextInput("тлый")
+        orenburg.assertIsSelected()
+        compose.onNodeWithTag("city:1").assertIsDisplayed()
+        compose.onNodeWithTag("city:2").assertDoesNotExist()
+        yakutia.performClick().assertIsSelected()
+        orenburg.assertIsNotSelected()
+        compose.onNodeWithTag("city:2").assertIsDisplayed()
+        compose.onNodeWithTag("city:1").assertDoesNotExist()
+        yakutia.performClick().assertIsNotSelected()
+        compose.onNodeWithTag("city:1").assertIsDisplayed()
+        compose.onNodeWithTag("area:null").performClick().assertIsSelected()
+        compose.onNodeWithTag("city:old").assertIsDisplayed()
+        compose.onNodeWithTag("city:1").assertDoesNotExist()
+        orenburg.performClick()
+        field.assertIsFocused().performTextInput(" якут")
+        orenburg.assertDoesNotExist()
+        compose.onNodeWithTag("city:2").assertIsDisplayed()
+        field.performTextReplacement("светлый")
+        orenburg.assertIsNotSelected()
+        compose.onNodeWithTag("city:0").assertIsSelected()
+        compose.onNodeWithTag("city:1").assertIsDisplayed()
+        compose.onNodeWithTag("city:2").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun editingRevealsTheFilterAndFirstResultWhileSelectionKeepsBothScrollPositions() {
+        val cities = (0..20).flatMap { area ->
+            (0..20).map { city -> RegionView("$area-$city", "Город $city", false, "Край $area") }
+        }
+        val state = mutableStateOf(stationsView().copy(regionIndex = RegionIndex(cities)))
+        compose.setContent {
+            RegionPicker(state.value, setOf(Control.SelectRegion), false, {
+                state.value = state.value.copy(activeRegionId = (it as RadioAction.SelectRegion).id)
+            }, {})
+        }
+        val field = compose.onNodeWithTag("city-query")
+        val left = compose.onNodeWithTag("settings-areas")
+        val right = compose.onNodeWithTag("settings-regions")
+        val area = compose.onNodeWithTag("area:Край 10")
+        field.performTextInput("гор")
+        left.performScrollToIndex(10)
+        area.performClick()
+        right.performScrollToIndex(10)
+        left.performScrollToIndex(0)
+        field.performTextInput("од")
+        area.assertIsSelected().assertIsDisplayed()
+        compose.onNodeWithTag("city:10-0").assertIsDisplayed()
+        right.performScrollToIndex(10)
+        val row = compose.onNodeWithTag("city:10-11")
+        val before = listOf(area, row).map { it.getUnclippedBoundsInRoot().top }
+        row.performClick().assertIsSelected()
+        assertEquals(before, listOf(area, row).map { it.getUnclippedBoundsInRoot().top })
+        area.assertIsSelected()
+        field.assertTextEquals("город")
+    }
+
     @Test fun filterAndClearKeepTheCurrentCityUntilAnotherRowIsSelected() {
         val cities = (0..45).map { RegionView("r$it", "Город $it", false, "Область") } +
             RegionView("south", "Светлый", false, "Оренбургская область")
@@ -314,7 +384,17 @@ class SettingsScreenTest {
         field.assertIsNotFocused().performTextInput("гггщщщ")
         compose.onNodeWithText("Ничего не найдено").assertIsDisplayed()
         compose.runOnIdle { screen.value = screen.value.copy(regionIndex = RegionIndex(cities.toList()), catalogUpdate = CatalogUpdate.Updated("new")) }
-        compose.onNodeWithText("Очистить").performClick()
+        compose.onNodeWithText("Очистить").assertDoesNotExist()
+        val clear = compose.onNodeWithContentDescription("Очистить поиск")
+        clear.assertTextEquals("×").assertWidthIsEqualTo(64.dp).performClick()
+        field.assertIsNotFocused()
+        clear.assertDoesNotExist()
+        compose.onNodeWithText("Город 40 ✓").assertIsDisplayed()
+        field.performTextInput("све")
+        compose.onNodeWithTag("area:Оренбургская область").performClick().assertIsSelected()
+        field.performTextClearance()
+        field.assertIsFocused()
+        compose.onNodeWithTag("area:Область").assertIsSelected()
         compose.onNodeWithText("Город 40 ✓").assertIsDisplayed()
         field.performTextInput("све орен")
         assertTrue(sent.isEmpty())
@@ -390,16 +470,27 @@ class SettingsScreenTest {
     @Test @Config(sdk = [30, 35]) fun bothSaratovResultsFitAboveTheKeyboardAtLargeFont() {
         val cities = listOf(RegionView("a", "Пугачев", false, "Саратовская область", 1),
             RegionView("b", "Пугачёв", false, "Саратовская область", 6))
+        val height = mutableStateOf(258.dp)
+        val active = mutableStateOf("a")
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                 // Remaining height measured above the API 30 landscape keyboard at 1280 × 720.
-                Box(Modifier.requiredSize(1100.dp, 258.dp)) {
-                    RegionPicker(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = "a"),
+                Box(Modifier.requiredSize(1100.dp, height.value)) {
+                    RegionPicker(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = active.value),
                         setOf(Control.SelectRegion), false, {}, {})
                 }
             }
         }
-        compose.onNodeWithTag("city-query").performTextReplacement("пугачев")
+        val field = compose.onNodeWithTag("city-query")
+        field.performTextInput("пугачев")
+        compose.onNodeWithText("Саратовская область / Пугачев").assertDoesNotExist()
+        compose.onNodeWithText("← Настройки").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Очистить поиск").assertIsDisplayed()
+        val area = compose.onNodeWithTag("area:Саратовская область")
+        area.assertTextEquals("Саратовская область", "2").assertIsDisplayed().performClick()
+        field.assertIsFocused()
+        compose.onNodeWithTag("city:a").assertTextEquals("Пугачев ✓", "Саратовская область", "1 станция")
+        compose.onNodeWithTag("city:b").assertTextEquals("Пугачёв", "Саратовская область", "6 станций")
         for ((text, size) in listOf("Пугачёв" to 24, "6 станций" to 20)) {
             val layout = textLayout(text)
             assertEquals(text, size.toFloat(), layout.layoutInput.style.fontSize.value, 0f)
@@ -410,6 +501,14 @@ class SettingsScreenTest {
             val row = compose.onNodeWithTag("city:${city.id}").getUnclippedBoundsInRoot()
             assertTrue("$row outside $list", row.top >= list.top && row.bottom <= list.bottom)
         }
+        compose.onNodeWithTag("city:b").performClick()
+        field.assertIsFocused()
+        compose.runOnIdle { active.value = "b" }
+        field.assertIsNotFocused().assertTextEquals("пугачев")
+        compose.runOnIdle { height.value = 580.dp }
+        area.assertIsSelected()
+        compose.onNodeWithText("Саратовская область / Пугачёв").assertIsDisplayed()
+        compose.onNodeWithText("Найдено · 2").assertIsDisplayed()
     }
 
     @Test fun regionsPreservePublishedRussianOrder() {

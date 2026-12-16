@@ -43,9 +43,21 @@ private fun Int.quantity(one: String, few: String, many: String): String {
     return "$this $unit"
 }
 
+// Area(null) groups cities with no known territory. A null filter means all matches.
+private data class Area(val name: String?)
+
 @Composable
 internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boolean,
                           send: (RadioAction) -> Unit, close: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalAppearanceColors.current["bg"]).imePadding()) {
+        // Keep room for the search field and two complete city rows at font scale 1.3.
+        CityPicker(screen, enabled, skip, send, close, compact = maxHeight < 320.dp)
+    }
+}
+
+@Composable
+private fun CityPicker(screen: StationsView, enabled: Set<Control>, skip: Boolean,
+                       send: (RadioAction) -> Unit, close: () -> Unit, compact: Boolean) {
     val gap = tokenDp("size.settings.gap")
     val colors = LocalAppearanceColors.current
     val focus = LocalFocusManager.current
@@ -53,15 +65,18 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
     val active = index.byId[screen.activeRegionId]
     var query by remember { mutableStateOf("") }
     val searching = query.isNotEmpty()
-    val areas = remember(index) { index.areas.keys.toList() }
-    val selectedArea = if (active == null) areas.firstOrNull() else active.areaName
-    var area by remember(index, searching) { mutableStateOf(selectedArea) }
+    val matches = remember(index, query) { index.cities.matchingRegions(query) }
+    val groups = remember(index, query) { if (searching) matches.groupBy { it.areaName } else index.areas }
+    val areas = remember(index, query) { index.areas.keys.filter { it in groups }.map(::Area) }
+    val selectedArea = if (active == null) areas.firstOrNull() else Area(active.areaName)
+    var area by remember(index, searching) { mutableStateOf(selectedArea.takeUnless { searching }) }
     var quick by remember(index, searching) { mutableStateOf(false) }
-    val left = remember(index, searching) { LazyListState(areas.indexOf(selectedArea).coerceAtLeast(0)) }
+    if (area != null && area !in areas) SideEffect { area = null }
+    val left = remember(index, query) { LazyListState(areas.indexOf(area).coerceAtLeast(0)) }
     val rows = when {
-        searching -> remember(index, query) { index.cities.matchingRegions(query) }
         quick -> screen.frequentIds.mapNotNull(index.byId::get)
-        else -> index.areas[area].orEmpty()
+        searching -> area?.let { groups[it.name] } ?: matches
+        else -> groups[area?.name].orEmpty()
     }
     // A successful selection updates the tick, never the scroll position or query.
     val right = remember(index, area, quick, query) {
@@ -71,11 +86,15 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
     var deleting by remember(index, area, quick, query) { mutableStateOf<RegionView?>(null) }
     BackHandler { if (deleting != null) deleting = null else close() }
 
-    val spacing = if (searching) 2.dp else gap
-    Column(Modifier.fillMaxSize().background(colors["bg"]).imePadding().padding(horizontal = gap, vertical = spacing),
+    LaunchedEffect(screen.activeRegionId) {
+        if (active != null) focus.clearFocus()
+    }
+
+    val spacing = if (searching || compact) 2.dp else gap
+    Column(Modifier.fillMaxSize().padding(horizontal = gap, vertical = spacing),
         verticalArrangement = Arrangement.spacedBy(spacing)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            if (searching) ParkingNote("Во всех регионах · ${rows.size}") else ParkingHeading("Выберите город")
+        if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            if (searching) ParkingNote("Найдено · ${matches.size}") else ParkingHeading("Выберите город")
             BasicText(active?.markedName ?: "Город не выбран", Modifier.weight(1f),
                 style = designTextStyle(if (searching) "settingsNote" else "settingsBody", colors["accentText"]).copy(textAlign = TextAlign.End))
         }
@@ -87,15 +106,19 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
             BasicTextField(query, { query = it }, Modifier.weight(1f).pickerFocus(colors["text"]).testTag("city-query").semantics { contentDescription = hint },
                 textStyle = designTextStyle("settingsBody", colors["text"]), cursorBrush = SolidColor(colors["text"]), singleLine = true,
                 decorationBox = { field ->
-                    Box(Modifier.fillMaxWidth().heightIn(min = tokenDp("size.settings.target"))
-                        .background(colors["surface"], RoundedCornerShape(gap)).border(tokenDp("line.stroke"), colors["edge"], RoundedCornerShape(gap))
-                        .padding(horizontal = tokenDp("space.section")), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) ParkingText(hint, colors["muted"])
-                        field()
+                    val target = tokenDp("size.settings.target")
+                    Row(Modifier.fillMaxWidth().heightIn(min = target)
+                        .background(colors["surface"], RoundedCornerShape(gap)).border(tokenDp("line.stroke"), colors["edge"], RoundedCornerShape(gap)),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f).padding(horizontal = tokenDp("space.section"))) {
+                            if (query.isEmpty()) ParkingText(hint, colors["muted"])
+                            field()
+                        }
+                        if (searching) Control("×", true, { query = ""; focus.clearFocus() },
+                            Modifier.size(target).pickerFocus(colors["text"]), description = "Очистить поиск", settings = true)
                     }
                 })
-            if (searching) Control("Очистить", true, { query = ""; focus.clearFocus() }, button.pickerFocus(colors["text"]), settings = true)
-            else if (screen.frequentIds.isNotEmpty()) Control(if (quick) "К городам" else "Частые", true, {
+            if (!searching && screen.frequentIds.isNotEmpty()) Control(if (quick) "К городам" else "Частые", true, {
                 focus.clearFocus()
                 if (quick) {
                     area = selectedArea
@@ -105,20 +128,21 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
             }, button.pickerFocus(colors["text"]), settings = true)
         }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            if (!searching) Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(gap)) {
-                Heading("Регионы · ${areas.size}", "Городов")
+            Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                if (!searching && !compact) Heading("Регионы · ${areas.size}", "Городов")
                 LazyColumn(Modifier.testTag("settings-areas"), state = left, verticalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
-                    items(areas) { name ->
-                        PickerRow(name ?: "Без территории", index.areas.getValue(name).size.toString(),
-                            Modifier.fillMaxWidth().testTag("area:$name"), selected = !quick && area == name) {
-                            area = name
+                    items(areas, key = { it.name.orEmpty() }) { item ->
+                        val name = item.name
+                        PickerRow(name ?: "Без территории", groups.getValue(name).size.toString(),
+                            Modifier.fillMaxWidth().testTag("area:$name"), selected = !quick && area == item) {
+                            area = if (searching && area == item) null else item
                             quick = false
                         }
                     }
                 }
             }
             Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(gap)) {
-                if (!searching) Heading(if (quick) "Часто выбираете" else area ?: "Без территории",
+                if (!searching && !compact) Heading(if (quick) "Часто выбираете" else area?.name ?: "Без территории",
                     rows.size.quantity("город", "города", "городов"))
                 if (rows.isEmpty()) ParkingText("Ничего не найдено")
                 LazyColumn(Modifier.fillMaxWidth().testTag("settings-regions"), state = right,
@@ -130,6 +154,7 @@ internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boo
                                 city.stationCount?.quantity("станция", "станции", "станций"),
                                 Modifier.weight(1f).testTag("city:${city.id}"), selected,
                                 subtitle = city.areaName.takeIf { searching || quick }, enabled = Control.SelectRegion in enabled) {
+                                if (selected) focus.clearFocus()
                                 send(RadioAction.SelectRegion(city.id))
                             }
                             if (city.obsolete) Control("Удалить", Control.DeleteObsoleteRegion in enabled, {
