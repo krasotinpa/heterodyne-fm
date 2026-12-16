@@ -200,9 +200,21 @@ class Run4UiTest {
         compose.onNodeWithTag("city:svetlyy-81").performClick().assertIsSelected()
         compose.onNodeWithText("К городам").assertIsDisplayed()
         field.performTextReplacement("саратовская")
-        instrumentation.runOnMainSync { app.module.updateDriving(true) }
+        instrumentation.runOnMainSync {
+            val enable = RadioAction.ChangeSetting(fm.heterodyne.ui.contract.SettingChange.GpsLock(true))
+            assertEquals(Admission.Accepted, app.radio.submit(enable))
+            app.module.updateDriving(true)
+        }
         compose.onNodeWithTag("settings-regions").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Стоянка").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Стоянка").assertIsEnabled().performClick()
+        compose.onNodeWithTag("efir-topbar").assertIsDisplayed()
+        instrumentation.runOnMainSync {
+            app.module.updateDriving(false)
+            app.radio.submit(RadioAction.EnterParking)
+            val disable = RadioAction.ChangeSetting(fm.heterodyne.ui.contract.SettingChange.GpsLock(false))
+            assertEquals(Admission.Accepted, app.radio.submit(disable))
+            app.radio.submit(RadioAction.ExitParking)
+        }
         assertEquals("svetlyy-81", app.radio.state.value.stations.activeRegionId)
         assertEquals(sends, app.fakeTransport.sendCount)
         assertEquals(frequency, app.radio.state.value.tuning.confirmed!!.frequencyKhz)

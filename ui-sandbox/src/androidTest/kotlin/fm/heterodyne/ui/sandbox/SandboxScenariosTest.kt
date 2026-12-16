@@ -120,7 +120,11 @@ class SandboxScenariosTest {
         frequency("90,3")
         text("Синтетическая диагностика").assertDoesNotExist()
         ui.onNodeWithContentDescription("Поиск ▶").assertDoesNotExist()
-        ui.onNodeWithContentDescription("Стоянка").assertIsNotEnabled()
+        repeat(6) { ui.onNodeWithContentDescription("Стоянка").performClick() }
+        frequency("90,3")
+        ui.onNodeWithContentDescription("Стоянка").performClick()
+        text("← Эфир").performClick()
+        ui.onNodeWithContentDescription("Поиск ▶").assertDoesNotExist()
         next()
         ui.onNodeWithContentDescription("Стоянка").assertIsEnabled()
     }

@@ -64,6 +64,29 @@ class SettingsScreenTest {
         assertEquals(20f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
     }
 
+    @Test fun gpsLockRequiresConfirmationAndCanBeDisabledDuringOneVisit() {
+        val sent = mutableListOf<RadioAction>()
+        val enabled = mutableStateOf(false)
+        compose.setContent {
+            ParkingScreen(parking(settings = sampleSettings.copy(gpsLock = enabled.value)).copy(moving = true)) {
+                sent.add(it)
+                enabled.value = ((it as RadioAction.ChangeSetting).change as SettingChange.GpsLock).enabled
+            }
+        }
+        compose.onNodeWithText("Настройки").performClick()
+        fun toggle() = compose.onNodeWithTag("gps-lock").performScrollTo().performClick()
+        toggle()
+        compose.onNodeWithText("средств защиты от дронов", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Отмена").performClick()
+        assertTrue(sent.isEmpty())
+        toggle()
+        compose.onNodeWithText("Включить").performClick()
+        compose.onNodeWithTag("gps-lock").assertIsSelected()
+        toggle()
+        compose.onNodeWithTag("gps-lock").assertIsNotSelected()
+        assertEquals(listOf(true, false).map { RadioAction.ChangeSetting(SettingChange.GpsLock(it)) }, sent)
+    }
+
     @Test fun firstCityChoiceWaitsForLoadAndReturnsOnEachParkingEntryUntilSelected() {
         val region = RegionView("test", "Город", false, "Область")
         val stations = mutableStateOf(stationsView().copy(loaded = false, activeRegionId = null, regionIndex = RegionIndex(listOf(region))))
@@ -224,12 +247,12 @@ class SettingsScreenTest {
         }
     }
 
-    @Test fun obsoleteRegionDeletionRequiresConfirmationAndIsHiddenWhileDriving() {
+    @Test fun obsoleteRegionDeletionRequiresConfirmationAndClosesOnExit() {
         val removed = mutableListOf<String>()
-        val driving = mutableStateOf(false)
+        val mode = mutableStateOf(ScreenMode.Parking)
         val state = stationsView().copy(regionIndex = RegionIndex(listOf(RegionView("moskva", "Москва", false), RegionView("retired", "retired", true))))
         compose.setContent {
-            ParkingScreen(parking(state).copy(moving = driving.value)) { if (it is RadioAction.DeleteObsoleteRegion) removed.add(it.id) }
+            ParkingScreen(parking(state).copy(mode = mode.value)) { if (it is RadioAction.DeleteObsoleteRegion) removed.add(it.id) }
         }
         compose.onNodeWithText("Настройки").performClick()
         compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
@@ -247,7 +270,7 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Удалить Регион retired").performClick()
         compose.onNodeWithText("Удалить Регион и Подборки").performClick()
         assertEquals(listOf("retired"), removed)
-        compose.runOnIdle { driving.value = true }
+        compose.runOnIdle { mode.value = ScreenMode.Efir }
         compose.onNodeWithContentDescription("Удалить Регион retired").assertDoesNotExist()
     }
 

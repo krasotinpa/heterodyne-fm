@@ -51,10 +51,10 @@ class ParkingScreenTest {
 
     @Test fun catalogUpdateIsManualAndShowsBusyAndResult() {
         val screen = mutableStateOf(stationsView())
-        val driving = mutableStateOf(false)
+        val mode = mutableStateOf(ScreenMode.Parking)
         var requests = 0
         compose.setContent {
-            ParkingScreen(parking(screen.value).copy(moving = driving.value)) { if (it == RadioAction.UpdateCatalog) requests++ }
+            ParkingScreen(parking(screen.value).copy(mode = mode.value, moving = true)) { if (it == RadioAction.UpdateCatalog) requests++ }
         }
         assertEquals(0, requests)
         compose.onNodeWithText("Настройки").performClick()
@@ -64,7 +64,9 @@ class ParkingScreenTest {
         compose.onNodeWithText("Обновление Справочника…").assertIsNotEnabled()
         compose.runOnIdle { screen.value = screen.value.copy(catalogUpdate = CatalogUpdate.NoUpdate) }
         compose.onNodeWithText("Нет обновлений").assertExists()
-        compose.runOnIdle { driving.value = true }
+        // A single visit remains open despite motion until the host revokes access.
+        compose.onNodeWithText("Обновить Справочник").assertIsEnabled()
+        compose.runOnIdle { mode.value = ScreenMode.Efir }
         compose.onNodeWithText("Обновить Справочник").assertDoesNotExist()
     }
 

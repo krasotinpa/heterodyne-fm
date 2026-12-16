@@ -1,5 +1,7 @@
 package fm.heterodyne.app
 
+import fm.heterodyne.app.host.DrivingMonitor
+import fm.heterodyne.app.host.DrivingSpeedSource
 import fm.heterodyne.app.module.DeviceProfile
 import kotlin.time.TestTimeSource
 import android.app.Application
@@ -57,6 +59,174 @@ class AdapterContractTest : RadioUiContractTest() {
         if (transport.isOpen) transport.enqueueReceived(byteArrayOf())
         poll()
         settle()
+    }
+
+    @Test fun backgroundOrEndOfMotionBreaksTheSequenceAndRevokesQueuedWork() = with(fixture) {
+        openRadio()
+        val tap = RadioAction.EnterParking
+        send(tap)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        startMoving()
+        repeat(6) { send(tap) }
+        adapter.foreground(false)
+        adapter.foreground(true)
+        repeat(6) { send(tap) }
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        module.updateDriving(false)
+        startMoving()
+        repeat(6) { send(tap) }
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        send(tap)
+        assertTrue(radio.state.value.enabled.containsAll(listOf(Control.Edit, Control.ExportJournal,
+            Control.UpdateCatalog, Control.SelectRegion, Control.SetDeveloper)))
+        module.updateDriving(false)
+        startMoving()
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        val before = radio.state.value.stations
+        send(RadioAction.SelectRegion("yaroslavl"))
+        adapter.foreground(false)
+        adapter.foreground(true)
+        repeat(7) { send(tap) }
+        settle()
+        assertEquals(before, radio.state.value.stations)
+    }
+
+    @Test fun freshGpsCanBlockAtThreeSecondsButExpiresAfterTenAndRespectsPermission() = with(fixture) {
+        openRadio()
+        val manager = context.getSystemService(android.location.LocationManager::class.java)!!
+        val permission = android.Manifest.permission.ACCESS_FINE_LOCATION
+        val gps = android.location.LocationManager.GPS_PROVIDER
+        shadowOf(context).grantPermissions(permission)
+        shadowOf(manager).setProviderEnabled(gps, true)
+        val source = fm.heterodyne.app.host.AndroidDrivingSpeedSource(context, main) {}
+        val monitor = DrivingMonitor(source, android.os.SystemClock::elapsedRealtime, module::updateDriving) {}
+        fun fix() {
+            shadowOf(manager).simulateLocation(android.location.Location(gps).apply {
+                speed = 27.8f
+                elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+                time = System.currentTimeMillis()
+                accuracy = 1f
+            })
+            settle()
+            monitor.poll()
+        }
+        fun pollAfter(ms: Long) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+            monitor.poll()
+        }
+        for (lock in listOf(false, true)) {
+            shadowOf(context).grantPermissions(permission)
+            monitor.start()
+            send(RadioAction.EnterParking)
+            send(RadioAction.ChangeSetting(SettingChange.GpsLock(lock)))
+            send(RadioAction.ExitParking)
+            fix()
+            pollAfter(3000)
+            assertTrue(radio.state.value.moving)
+            assertEquals(!lock, Control.Seek in radio.state.value.enabled)
+            pollAfter(7000)
+            assertTrue(radio.state.value.moving)
+            pollAfter(1)
+            assertFalse(radio.state.value.moving)
+            assertTrue(Control.Seek in radio.state.value.enabled)
+            fix()
+            pollAfter(3000)
+            assertTrue(radio.state.value.moving)
+            shadowOf(context).denyPermissions(permission)
+            monitor.poll()
+            assertFalse(radio.state.value.moving)
+            monitor.stop()
+        }
+    }
+
+    @Test fun changingLockDoesNotRestartGpsTimersOrSuppressMeasurements() = with(fixture) {
+        openRadio()
+        var speed: Float? = 0f
+        var now = 0L
+        val source = object : DrivingSpeedSource {
+            override fun start() = Unit
+            override fun read() = speed
+            override fun stop() = Unit
+        }
+        val events = mutableListOf<String>()
+        val monitor = DrivingMonitor(source, { now }, module::updateDriving, events::add)
+        monitor.start()
+        fun sample(at: Long, value: Float?) {
+            now = at
+            speed = value
+            monitor.poll()
+        }
+        send(RadioAction.EnterParking)
+        sample(100, 27.8f)
+        sample(1100, 0f)
+        sample(3100, 27.8f)
+        sample(6099, 27.8f)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        sample(6100, 27.8f)
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        sample(6101, null)
+        assertTrue(Control.Seek in radio.state.value.enabled)
+        send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(false)))
+        sample(7000, 27.8f)
+        sample(10000, 27.8f)
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        assertTrue(radio.state.value.moving)
+        assertTrue(events.last().contains("speed=27.8"))
+        val before = radio.state.value.stations
+        send(RadioAction.SelectRegion("yaroslavl"))
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        settle()
+        assertEquals(before, radio.state.value.stations)
+        assertFalse(Control.Seek in radio.state.value.enabled)
+    }
+
+    @Test fun startedExportCompletesBehindTheLockAndReappearsOnReentry() = with(fixture) {
+        openRadio()
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val store = object : DownloadStore {
+            override fun write(name: String, copy: (java.io.OutputStream) -> Unit) {
+                writing.countDown()
+                check(resume.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                copy(java.io.ByteArrayOutputStream())
+            }
+        }
+        val diagnostics = StationsDiagnostics(context, main, module.usb, store)
+        val host = ApplicationAdapter(context, module, session, diagnostics, clock)
+        host.foreground(true)
+        host.submit(RadioAction.EnterParking)
+        host.submit(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        assertEquals(Admission.Accepted, host.submit(RadioAction.ExportJournal))
+        try {
+            assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            startMoving()
+            assertEquals(ScreenMode.Efir, host.state.value.mode)
+        } finally {
+            resume.countDown()
+        }
+        // The journal reader serializes this read after the export.
+        val finished = java.util.concurrent.CountDownLatch(1)
+        module.usb.readJournal { finished.countDown() }
+        assertTrue(finished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        idleMain()
+        assertEquals(ExportState.Idle, host.state.value.diagnostics.export)
+        repeat(7) { host.submit(RadioAction.EnterParking) }
+        assertTrue(host.state.value.diagnostics.export is ExportState.Exported)
+    }
+
+    @Test fun gpsLockSurvivesRestartButAnAppUpdateResetsIt() = with(fixture) {
+        openRadio()
+        assertFalse(radio.state.value.settings.gpsLock)
+        send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        assertTrue(RadioSettings(context).snapshot(true).gpsLock)
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        info.lastUpdateTime += 1000
+        shadowOf(context.packageManager).installPackage(info)
+        assertFalse(RadioSettings(context).snapshot(true).gpsLock)
     }
 
     @Test fun stepPauseKeepsItsDeadlineAcrossSubscriptionsAndRejectsAnEarlyRepeat() = with(fixture) {
@@ -120,6 +290,7 @@ class AdapterContractTest : RadioUiContractTest() {
         val frequency = radio.state.value.tuning.confirmed!!
         fun city(id: String) = assertEquals(Admission.Accepted, send(RadioAction.SelectRegion(id)))
         send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
         city("yaroslavl")
         city("moskva")
         city("moskva")
@@ -149,6 +320,7 @@ class AdapterContractTest : RadioUiContractTest() {
         val before = radio.state.value.stations
         val ref = SelectionRef(requireNotNull(before.activeRegionId), "Отложенная")
         assertEquals(Admission.Accepted, send(RadioAction.EnterParking))
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
         assertEquals(Admission.Accepted, send(RadioAction.UpdateCatalog))
         drainStorage()
         assertEquals(CatalogUpdate.InProgress, radio.state.value.stations.catalogUpdate)

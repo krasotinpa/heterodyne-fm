@@ -5,7 +5,8 @@ import fm.heterodyne.ui.contract.*
 class SandboxContractTest : RadioUiContractTest() {
     private lateinit var scripted: ScriptedRadioUi
     override fun openRadio(noReply: Boolean): RadioUi {
-        scripted = ScriptedRadioUi(if (noReply) Scenario.TuneTimeout else Scenario.Profiles)
+        val clock = kotlin.time.TestTimeSource()
+        scripted = ScriptedRadioUi(if (noReply) Scenario.TuneTimeout else Scenario.Profiles, clock, clock)
         if (!noReply) scripted.act(RadioAction.ExitParking)
         return scripted
     }

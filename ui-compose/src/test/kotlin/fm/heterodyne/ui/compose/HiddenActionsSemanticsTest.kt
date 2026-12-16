@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -34,7 +33,9 @@ class HiddenActionsSemanticsTest {
 
         compose.runOnIdle { state.value = stopped.copy(moving = true) }
         compose.onAllNodes(seekAction).assertCountEquals(0)
-        compose.onNodeWithContentDescription("Стоянка").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Стоянка").assertIsEnabled()
+        compose.runOnIdle { state.value = stopped.copy(moving = true, settings = stopped.settings.copy(gpsLock = false)) }
+        compose.onNodeWithContentDescription("Поиск ▶").assertIsEnabled()
 
         compose.runOnIdle { state.value = stopped.copy(receiver = stopped.receiver.copy(features = emptySet())) }
         compose.onAllNodes(seekAction, useUnmergedTree = true).assertCountEquals(0)

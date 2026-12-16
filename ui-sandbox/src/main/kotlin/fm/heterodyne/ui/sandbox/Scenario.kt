@@ -66,7 +66,8 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
             if (scenario == Scenario.Rds) setOf(Feature.Rds) else setOf(Feature.Seek)),
         TuningView(first, null, first, TuningPhase.Idle, null, null, RdsTextView("MAYAK FM", "Концерт").takeIf { scenario == Scenario.Rds }),
         PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), cities,
-        SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off),
+        SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off,
+            gpsLock = scenario == Scenario.Motion || scenario == Scenario.Cities),
         DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null,
     )
 }

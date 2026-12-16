@@ -216,7 +216,7 @@ class EfirScreenTest {
             expected = LocalAppearanceColors.current["disabledText"]
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, driving = true), {})
         }
-        compose.onNodeWithText("Стоянка").assertIsNotEnabled()
+        compose.onNodeWithText("Стоянка").assertIsEnabled()
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText("Стоянка", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
@@ -279,8 +279,8 @@ class EfirScreenTest {
         compose.onNodeWithContentDescription("Стоянка").performClick()
         assertEquals(1, clicks)
         compose.runOnIdle { driving.value = true }
-        compose.onNodeWithContentDescription("Стоянка").assertIsNotEnabled().performTouchInput { click() }
-        assertEquals(1, clicks)
+        compose.onNodeWithContentDescription("Стоянка").assertIsEnabled().performTouchInput { click() }
+        assertEquals(2, clicks)
         compose.runOnIdle { driving.value = false; label.value = true }
         compose.onNodeWithText("Стоянка", useUnmergedTree = true).assertIsDisplayed()
     }
@@ -576,11 +576,11 @@ class EfirScreenTest {
         assertEquals(0, clicks)
     }
 
-    @Test fun drivingDisablesParking() {
+    @Test fun blockedParkingStillAcceptsPressesWithoutAReceiver() {
         compose.setContent {
             EfirScreen(sampleRadio(stationsView().copy(loaded = false), tuning(TuningPhase.Disconnected, null, null), false, driving = true), {})
         }
-        compose.onNodeWithText("Стоянка").assertIsNotEnabled()
+        compose.onNodeWithText("Стоянка").assertIsEnabled()
     }
 
     @Test fun drivingHidesSeekWithoutMovingNeighborsAndParkingRestoresActions() {

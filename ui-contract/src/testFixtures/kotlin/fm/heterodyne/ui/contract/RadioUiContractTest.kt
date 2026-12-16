@@ -13,6 +13,16 @@ abstract class RadioUiContractTest {
     protected abstract fun detachBeforeReply()
     protected abstract fun advance(millis: Long)
 
+    @Test fun defaultAllowsParkingAndSeekWithoutSuppressingMotion() = runBlocking {
+        val radio = openRadio()
+        startMoving()
+        assertTrue(radio.state.value.moving)
+        assertTrue(Control.Seek in radio.state.value.enabled)
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.EnterParking))
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        assertTrue(Control.ChangeSetting in radio.state.value.enabled)
+    }
+
     @Test fun areasKeepPublishedOrderAndSearchIncludesCitiesWithoutAnArea() {
         val cities = listOf(RegionView("old", "Старый", true),
             RegionView("a", "Пугачев", false, "Саратовская область", 1),
@@ -136,10 +146,47 @@ abstract class RadioUiContractTest {
         assertEquals(seeking.tuning.confirmed, radio.state.value.tuning.confirmed)
     }
 
+    @Test fun sevenParkingTapsWithinFiveSecondsAllowOneVisitOnly() = runBlocking {
+        val radio = openRadio()
+        val tap = RadioAction.EnterParking
+        radio.dispatch(tap)
+        startMoving()
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        radio.dispatch(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        repeat(6) { radio.dispatch(tap) }
+        advance(5001)
+        radio.dispatch(tap)
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        repeat(5) { radio.dispatch(tap) }
+        radio.dispatch(RadioAction.Stop)
+        settle()
+        repeat(6) { radio.dispatch(tap) }
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        advance(5000)
+        assertEquals(Admission.Accepted, radio.dispatch(tap))
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        assertTrue(radio.state.value.moving)
+        assertTrue(radio.state.value.settings.gpsLock)
+        assertTrue(Control.ChangeSetting in radio.state.value.enabled)
+        radio.dispatch(RadioAction.ExitParking)
+        assertFalse(Control.Seek in radio.state.value.enabled)
+        radio.dispatch(tap)
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        advance(4999)
+        repeat(6) { radio.dispatch(tap) }
+        radio.dispatch(RadioAction.ChangeSetting(SettingChange.GpsLock(false)))
+        radio.dispatch(RadioAction.ExitParking)
+        assertTrue(Control.Seek in radio.state.value.enabled)
+        radio.dispatch(tap)
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+    }
+
     @Test fun motionClosesParkingAndRevokesScreenSeekAndSettings() = runBlocking {
         val radio = openRadio()
         assertEquals(Admission.Accepted, radio.dispatch(RadioAction.EnterParking))
         assertTrue(Control.ChangeSetting in radio.state.value.enabled)
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.ChangeSetting(SettingChange.GpsLock(true))))
         val light = RadioAction.ChangeSetting(SettingChange.Theme(ThemeChoice.Light))
         assertEquals(Admission.Accepted, radio.dispatch(light))
         assertEquals(ThemeChoice.Light, radio.state.value.settings.theme)
@@ -149,8 +196,9 @@ abstract class RadioUiContractTest {
         assertEquals(ScreenMode.Efir, moving.mode)
         assertFalse(Control.ChangeSetting in moving.enabled)
         assertFalse(Control.Seek in moving.enabled)
-        assertFalse(Control.EnterParking in moving.enabled)
-        assertEquals(Admission.Rejected(RejectReason.WrongMode), radio.dispatch(RadioAction.EnterParking))
+        assertTrue(Control.EnterParking in moving.enabled)
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.EnterParking))
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
         assertEquals(Admission.Rejected(RejectReason.WrongMode), radio.dispatch(RadioAction.Seek(Direction.Up)))
         assertEquals(Admission.Rejected(RejectReason.WrongMode),
             radio.dispatch(RadioAction.ChangeSetting(SettingChange.Theme(ThemeChoice.Dark))))

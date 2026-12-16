@@ -5,6 +5,9 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import fm.heterodyne.app.audio.PlaybackService
+import fm.heterodyne.app.host.AndroidDrivingSpeedSource
+import fm.heterodyne.app.host.DrivingMonitor
+import fm.heterodyne.app.host.DrivingSpeedSource
 
 /** Wires process-wide storage, module control and diagnostics. */
 open class StationsApplication : Application() {
@@ -19,6 +22,15 @@ open class StationsApplication : Application() {
 
     lateinit var radio: ApplicationAdapter
         private set
+
+    // Keep the GPS subscription and R21 timers across a foreground screen recreation.
+    protected open fun speedSource(changed: () -> Unit): DrivingSpeedSource =
+        AndroidDrivingSpeedSource(this, Handler(mainLooper), changed)
+
+    internal val drivingMonitor: DrivingMonitor by lazy {
+        DrivingMonitor(speedSource { drivingMonitor.poll() }, android.os.SystemClock::elapsedRealtime,
+            module::updateDriving, diagnostics::drivingEvent)
+    }
 
     override fun onCreate() {
         super.onCreate()

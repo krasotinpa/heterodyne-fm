@@ -61,6 +61,7 @@ internal fun frequencyText(khz: Int) = "${khz / 1000},${khz % 1000 / 100}"
 
 @Composable
 internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, rejected: RejectReason? = null) {
+    val blocked = state.moving && state.settings.gpsLock
     val screen = state.stations
     val region = screen.activeRegionId
     val selection = screen.activeSelectionName
@@ -164,28 +165,36 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             .testTag("seek-group")) {
                             if (Feature.Seek in state.receiver.features) {
                                 Row(Modifier.fillMaxSize()
-                                    .alpha(if (state.moving) 0f else 1f)
-                                    .then(if (state.moving) Modifier.clearAndSetSemantics {} else Modifier),
+                                    .alpha(if (blocked) 0f else 1f)
+                                    .then(if (blocked) Modifier.clearAndSetSemantics {} else Modifier),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
-                                    SeekControl(Direction.Down, transition, connected, Control.Seek in state.enabled && !state.moving, { send(RadioAction.Seek(Direction.Down)) },
+                                    SeekControl(Direction.Down, transition, connected, Control.Seek in state.enabled && !blocked, { send(RadioAction.Seek(Direction.Down)) },
                                         Modifier.size(tokenDp("size.seekButton.width"), tokenDp("size.seekButton.height")))
                                     BasicText("Поиск",
                                         Modifier.width(tokenDp("size.seekGroup.width") - tokenDp("size.seekButton.width") * 2 -
                                             tokenDp("space.plateGap") * 2), style = designTextStyle("efirLabel", if (connected && transition.phase == TuningPhase.Seeking) LocalAppearanceColors.current["accentText"] else Muted).copy(textAlign = TextAlign.Center,
                                             fontWeight = if (connected && transition.phase == TuningPhase.Seeking) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
-                                    SeekControl(Direction.Up, transition, connected, Control.Seek in state.enabled && !state.moving, { send(RadioAction.Seek(Direction.Up)) },
+                                    SeekControl(Direction.Up, transition, connected, Control.Seek in state.enabled && !blocked, { send(RadioAction.Seek(Direction.Up)) },
                                         Modifier.size(tokenDp("size.seekButton.width"), tokenDp("size.seekButton.height")))
                                 }
                             }
                         }
                     }
-                    Control("Стоянка", Control.EnterParking in state.enabled && !state.moving, { send(RadioAction.EnterParking) }, Modifier.size(138.dp, tokenDp("size.parkButton.height")) /* width: components.md §3, not in tokens.json */, radius = "l", parkIcon = true,
-                        parkShowLabel = state.settings.parkShowLabel, parkLargeIcon = state.settings.parkLargeIcon, description = "Стоянка")
+                    Control("Стоянка", Control.EnterParking in state.enabled, { send(RadioAction.EnterParking) }, Modifier.size(138.dp, tokenDp("size.parkButton.height")) /* width: components.md §3, not in tokens.json */, radius = "l", parkIcon = true,
+                        faded = blocked, parkShowLabel = state.settings.parkShowLabel, parkLargeIcon = state.settings.parkLargeIcon, description = "Стоянка")
                 }
                 if (separateStatus) Status()
             }
-            Row(Modifier.weight(1f).testTag("efir-body"), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            // Scrolling and opening the selection popup can stay entirely inside Compose.
+            val currentSend by rememberUpdatedState(send)
+            val interrupt = if (!blocked) Modifier else Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    currentSend(RadioAction.CancelParkingTaps)
+                }
+            }
+            Row(Modifier.weight(1f).testTag("efir-body").then(interrupt), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 EdgeControls(Direction.Down, state.enabled, send, Modifier.fillMaxHeight(), playing, canPlay)
                 Column(Modifier.weight(1f).fillMaxHeight().testTag("efir-center"),
                     verticalArrangement = Arrangement.spacedBy(spacing)) {
@@ -199,7 +208,10 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     Row(Modifier.fillMaxWidth().height(plateHeight), horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
                         var choosing by remember(region, selection) { mutableStateOf(false) }
                         Box {
-                            Control("Подборка: ${selection ?: "—"}", Control.ActivateSelection in state.enabled, { choosing = !choosing },
+                            Control("Подборка: ${selection ?: "—"}", Control.ActivateSelection in state.enabled, {
+                                if (blocked) send(RadioAction.CancelParkingTaps)
+                                choosing = !choosing
+                            },
                                 Modifier.width(efirDp("setSwitcher.width")).fillMaxHeight(), label = EfirLabel.Switcher)
                             if (choosing && Control.ActivateSelection in state.enabled) androidx.compose.ui.window.Popup(onDismissRequest = { choosing = false }) {
                                 Column(Modifier.background(Panel).verticalScroll(rememberScrollState())) {

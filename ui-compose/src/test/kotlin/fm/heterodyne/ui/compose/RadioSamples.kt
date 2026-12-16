@@ -16,7 +16,7 @@ internal fun stationsView(entries: List<StationView> = emptyList(), catalog: Lis
         "moskva", listOf(SelectionView("Основной", entries)), "Основной", catalog, null, null, null, CatalogUpdate.Idle)
 
 internal val sampleSettings = SettingsView(ThemeChoice.Auto, ResolvedTheme.Dark, Palette.Coral,
-    true, false, ScaleMarker.Pin, true, 20, SignalChoice.KeyClick)
+    true, false, ScaleMarker.Pin, true, 20, SignalChoice.KeyClick, gpsLock = true)
 internal val moduleOption = ReceiverOption(ReceiverId("module"), "Модуль")
 internal val testOption = ReceiverOption(ReceiverId("test"), "Тестовый приёмник")
 internal val sampleDiagnostics = DiagnosticsView("test-version", false, ExportState.Idle, null)

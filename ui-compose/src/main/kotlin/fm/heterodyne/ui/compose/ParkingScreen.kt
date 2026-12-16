@@ -48,7 +48,7 @@ internal fun dragTargetIndex(from: Int, distance: Float, rowHeight: Float, count
 
 @Composable
 internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, send: (RadioAction) -> Unit) {
-    if (state.moving) return
+    if (state.mode != ScreenMode.Parking) return
     val screen = state.stations
     val settings = state.settings
     val diagnostics = state.diagnostics
@@ -178,6 +178,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             SettingsOptions(listOf(false, true), { if (it) "Крупный" else "Обычный" },
                                 { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
                         }
+                        GpsLockSetting(settings.gpsLock, canSet) { setting(SettingChange.GpsLock(it)) }
                         SettingsGroup("Справочник")
                         Control(if (screen.catalogUpdate == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
                             Control.UpdateCatalog in state.enabled && screen.catalogUpdate != CatalogUpdate.InProgress, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
@@ -441,4 +442,26 @@ private fun EditIssue?.frequencyMessage() = when (this) {
     EditIssue.InvalidFrequency -> "Введите FM-частоту 87,5–108,0 МГц с шагом 0,1"
     EditIssue.DuplicateFrequency -> "Частота уже есть в Подборке"
     else -> null
+}
+
+@Composable
+private fun GpsLockSetting(enabled: Boolean, canSet: Boolean, change: (Boolean) -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    SettingsGroup("Доступ к Стоянке")
+    Control("Блокировка по GPS: " + if (enabled) "Включена" else "Выключена", canSet,
+        { if (enabled) change(false) else confirming = true },
+        Modifier.fillMaxWidth().testTag("gps-lock"), selected = enabled, settings = true)
+    ParkingNote("Без блокировки Стоянка и экранный Поиск доступны даже на ходу. Меняйте настройки только на стоянке.")
+    if (confirming && canSet && !enabled) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirming = false }) {
+            Column(Modifier.background(LocalAppearanceColors.current["surface"], RoundedCornerShape(16.dp))
+                .verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+                ParkingNote("В некоторых регионах возможны помехи GPS, в том числе из-за работы средств защиты от дронов. " +
+                    "Приложение может ошибочно определить движение и закрыть Стоянку.")
+                Control("Включить", true, { confirming = false; change(true) }, Modifier.fillMaxWidth(), settings = true)
+                Control("Отмена", true, { confirming = false }, Modifier.fillMaxWidth(), settings = true)
+            }
+        }
+    }
 }

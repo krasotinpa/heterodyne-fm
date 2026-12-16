@@ -10,6 +10,7 @@ sealed interface RadioAction {
     data object Stop : RadioAction
     data object CheckConnection : RadioAction
     data object RetryPermission : RadioAction
+    data object CancelParkingTaps : RadioAction
     data object EnterParking : RadioAction
     data object ExitParking : RadioAction
     data class ActivateSelection(val regionId: String, val name: String) : RadioAction
@@ -47,6 +48,7 @@ sealed interface SettingChange {
     data class ParkLabel(val show: Boolean) : SettingChange
     data class ParkIcon(val large: Boolean) : SettingChange
     data class Marker(val value: ScaleMarker) : SettingChange
+    data class GpsLock(val enabled: Boolean) : SettingChange
     data class Autostart(val enabled: Boolean) : SettingChange
     data class SeekLimit(val seconds: Int) : SettingChange
     data class Ps(val value: PsDisplay) : SettingChange
