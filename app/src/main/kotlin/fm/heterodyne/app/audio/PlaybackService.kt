@@ -48,6 +48,7 @@ class PlaybackService : Service() {
                         KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Direction.Down
                         else -> return true // Live radio has no wheel pause or stop.
                     }
+                    if (event.action == KeyEvent.ACTION_DOWN) (application as StationsApplication).radio.interruptParkingTaps()
                     wheel.update(stations.activeEntries, stations.currentStation, stations.capabilities)
                     when (event.action) {
                         KeyEvent.ACTION_UP -> wheel.keyUp()

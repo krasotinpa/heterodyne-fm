@@ -27,10 +27,14 @@ class ApplicationAdapter internal constructor(
 ) : RadioUi {
     private val settings = RadioSettings(context)
     private var foreground = false
-    private var parked = false
+    private enum class Parking { Closed, Normal, Once }
+    private var parking = Parking.Closed
+    private val parked get() = parking != Parking.Closed
+    private val taps = ParkingTaps(timeSource)
     @Volatile private var epoch = 0L
     private var generation = module.generation
-    private var moving = module.driving
+    private val blocked get() = settings.gpsLock && module.driving
+    private var wasBlocked = blocked
     private var cursor: Int? = null
     private var playbackRequest = 0L
     private var issue: ActionIssue? = null
@@ -63,7 +67,10 @@ class ApplicationAdapter internal constructor(
     fun foreground(value: Boolean) {
         if (value == foreground) return
         foreground = value
-        if (!value) setParking(false)
+        if (!value) {
+            taps.reset()
+            setParking(Parking.Closed)
+        }
         invalidate()
         publish()
     }
@@ -79,25 +86,29 @@ class ApplicationAdapter internal constructor(
         diagnosticResult = null
         session.clearPublishedEditIssue()
     }
+    internal fun interruptParkingTaps() = taps.reset()
+
     internal fun closeTools() {
         toolsGeneration++
         detail = null
         diagnosticResult = null
         publish()
     }
-    private fun setParking(value: Boolean) {
-        if (parked == value) return
-        parked = value
+    private fun setParking(value: Parking) {
+        if (parking == value) return
+        parking = value
         invalidate()
-        session.allowCatalogUpdate(value)
+        session.allowCatalogUpdate(parked)
     }
     internal fun publish() {
-        if (generation != module.generation || moving != module.driving) {
-            invalidate(accessChanged = moving != module.driving)
+        val accessChanged = wasBlocked != blocked && parking != Parking.Once
+        if (!blocked) taps.reset()
+        wasBlocked = blocked
+        if (generation != module.generation || accessChanged) {
+            invalidate(accessChanged)
             generation = module.generation
-            moving = module.driving
             cursor = null
-            if (moving) setParking(false)
+            if (blocked && parking == Parking.Normal) setParking(Parking.Closed)
         }
         if (screen !== session.screen) {
             val next = session.screen
@@ -130,7 +141,7 @@ class ApplicationAdapter internal constructor(
         val confirmed = module.currentStation?.let { stations.station(it.frequencyKhz) }
         val saved = screen.state?.lastStation?.takeUnless { band == Band.AM }?.let { stations.station(it.frequencyKhz) }
         val reason = disabledReason(module.moduleState, tune.state, band, stations.activeRegionId != null && module.activeEntries.isEmpty())
-        return RadioUiState(if (parked) ScreenMode.Parking else ScreenMode.Efir, moving,
+        return RadioUiState(if (parked) ScreenMode.Parking else ScreenMode.Efir, module.driving,
             ReceiverView(module.selectedReceiver?.let { ReceiverId(it.value) }, profiles, enumValueOf(module.moduleState.name),
                 buildSet {
                     if (module.capabilities.seek) add(Feature.Seek)
@@ -166,12 +177,12 @@ class ApplicationAdapter internal constructor(
     private fun refusal(control: Control): RejectReason? {
         if (!foreground) return RejectReason.NotForeground
         return when (control) {
-            Control.EnterParking -> RejectReason.WrongMode.takeIf { moving || parked }
+            Control.EnterParking -> RejectReason.WrongMode.takeIf { parked }
             Control.ExitParking -> RejectReason.WrongMode.takeUnless { parked }
             Control.ActivateSelection -> RejectReason.StaleContext.takeIf { stations.activeRegionId == null }
             Control.SelectRegion, Control.DeleteObsoleteRegion, Control.Edit, Control.UpdateCatalog, Control.ConfirmCatalog,
             Control.ChangeSetting, Control.SetDeveloper, Control.ExportJournal, Control.RefreshDiagnostics, Control.RunDiagnostic -> when {
-                !parked || moving -> RejectReason.WrongMode
+                !parked -> RejectReason.WrongMode
                 control == Control.Edit && stations.activeRegionId == null -> RejectReason.StaleContext
                 control in listOf(Control.RefreshDiagnostics, Control.RunDiagnostic) && !developer -> RejectReason.WrongMode
                 control == Control.RunDiagnostic && !isModule -> RejectReason.Unsupported
@@ -187,7 +198,7 @@ class ApplicationAdapter internal constructor(
                 control == Control.RetryPermission -> RejectReason.IncompatibleState.takeUnless { module.moduleState == ConnectionState.Disconnected }
                 control == Control.Stop -> null // Also cancels a pending R25 launch.
                 !connected -> RejectReason.NotConnected
-                control == Control.Seek && moving -> RejectReason.WrongMode
+                control == Control.Seek && blocked -> RejectReason.WrongMode
                 control == Control.Seek && !module.capabilities.seek -> RejectReason.Unsupported
                 control == Control.CheckConnection && module.transition.state != TransitionState.Unconfirmed -> RejectReason.IncompatibleState
                 control in listOf(Control.TuneFrequency, Control.SelectStation, Control.MoveInSelection) &&
@@ -204,8 +215,14 @@ class ApplicationAdapter internal constructor(
     }
 
     internal fun importCatalog(read: (android.os.CancellationSignal) -> ByteArray): Boolean {
-        if (!parked && submit(RadioAction.EnterParking) != Admission.Accepted) return false
+        // An external share interrupts the tap sequence and can never grant a one-time visit.
+        taps.reset()
+        if (!parked) {
+            if (blocked || refusal(Control.EnterParking) != null) return false
+            setParking(Parking.Normal)
+        }
         if (refusal(Control.UpdateCatalog) != null) return false
+        module.cancelAutostart()
         session.checkCatalog(read)
         publish()
         return true
@@ -216,6 +233,7 @@ class ApplicationAdapter internal constructor(
 
     internal fun submit(action: RadioAction): Admission {
         val control = action.control
+        if (action != RadioAction.EnterParking) taps.reset()
         if (issue?.control == control) {
             issue = null
             publish()
@@ -239,8 +257,13 @@ class ApplicationAdapter internal constructor(
             }
         }
         when (action) {
-            RadioAction.EnterParking -> setParking(true)
-            RadioAction.ExitParking -> setParking(false)
+            RadioAction.CancelParkingTaps -> return Admission.Accepted
+            RadioAction.EnterParking -> when {
+                !blocked -> setParking(Parking.Normal)
+                taps.press() -> setParking(Parking.Once)
+                else -> return Admission.Accepted
+            }
+            RadioAction.ExitParking -> setParking(Parking.Closed)
             is RadioAction.TuneFrequency, is RadioAction.SelectStation, is RadioAction.MoveInSelection -> {
                 val khz = when (action) {
                     is RadioAction.TuneFrequency -> action.frequencyKhz
@@ -279,9 +302,17 @@ class ApplicationAdapter internal constructor(
             RadioAction.UpdateCatalog -> session.updateCatalog()
             is RadioAction.ConfirmCatalog -> session.confirmCatalog(action.requestId)
             RadioAction.RestoreCatalog -> session.restoreCatalog()
-            is RadioAction.ChangeSetting -> settings.apply(action.change) { id ->
-                module.cancelAutostart()
-                module.usb.selectReceiver(ReceiverKind(id.value), valid) { epoch == access }
+            RadioAction.DismissCatalogResult -> session.dismissCatalogResult()
+            is RadioAction.ChangeSetting -> {
+                val previous = settings.gpsLock
+                settings.apply(action.change) { id ->
+                    module.cancelAutostart()
+                    module.usb.selectReceiver(ReceiverKind(id.value), valid) { epoch == access }
+                }
+                if (previous != settings.gpsLock) {
+                    parking = Parking.Normal
+                    diagnostics.drivingEvent("gpsLock=${settings.gpsLock}")
+                }
             }
             is RadioAction.SetDeveloper -> {
                 if (developer != action.enabled) invalidate()
@@ -316,6 +347,7 @@ class ApplicationAdapter internal constructor(
     }
 
     private fun validate(action: RadioAction): RejectReason? = when (action) {
+        RadioAction.DismissCatalogResult -> RejectReason.StaleContext.takeUnless { stations.catalogUpdate is CatalogUpdate.ZipResult }
         is RadioAction.ConfirmCatalog -> RejectReason.StaleContext.takeIf { action.requestId != session.pendingCatalogId }
         is RadioAction.TuneFrequency -> RejectReason.InvalidInput.takeUnless { isSelectableFrequency(Band.FM, action.frequencyKhz) }
         is RadioAction.SelectStation -> RejectReason.StaleContext.takeIf { stations.resolve(action) == null }

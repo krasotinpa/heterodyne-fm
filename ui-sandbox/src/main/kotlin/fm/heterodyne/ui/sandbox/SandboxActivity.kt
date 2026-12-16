@@ -31,6 +31,11 @@ import fm.heterodyne.ui.contract.ResolvedTheme
 class SandboxActivity : ComponentActivity() {
     private val session by viewModels<SandboxSession>()
 
+    override fun onStop() {
+        if (!isChangingConfigurations) session.radio.background()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { Sandbox(session) }

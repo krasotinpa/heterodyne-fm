@@ -20,6 +20,47 @@ class ApplicationAdapterTest : AdapterFixture() {
     private fun sharedZip(revision: String = "2026-11-30") =
         fm.heterodyne.app.stations.catalogFixtureReader(revision).read("catalog-full-$revision.zip")
 
+    @Test fun sharedZipCancelsQueuedAutostartBeforeFocusOrPlayback() {
+        connect()
+        receive(28)
+        idleMain()
+        session.setLastPlayed(true)
+        drainStorage()
+        val manager = shadowOf(context.getSystemService(android.media.AudioManager::class.java))
+        module.openApplication()
+        assertTrue(adapter.importCatalog { sharedZip() })
+        drainStorage()
+        repeat(3) {
+            drainWorker()
+            idleMain()
+        }
+        assertNull(manager.lastAudioFocusRequest)
+        assertNull(shadowOf(context).nextStartedService)
+        assertEquals(0, starts)
+        assertEquals(0, transport.sendCount)
+    }
+
+    @Test fun sharedZipHidesPreviousConfirmationAndResultBeforeStorageCatchesUp() {
+        connect()
+        assertTrue(adapter.importCatalog { sharedZip() })
+        network.removeFirst().run()
+        drainStorage()
+        fun update() = radio.state.value.stations.catalogUpdate
+        assertTrue(update() is CatalogUpdate.ZipReady)
+        send(RadioAction.ExitParking)
+        send(RadioAction.EnterParking)
+        assertEquals(CatalogUpdate.Idle, update())
+        assertTrue(adapter.importCatalog { sharedZip("2026-11-29") })
+        network.removeFirst().run()
+        drainStorage()
+        assertTrue(update() is CatalogUpdate.ZipResult)
+        assertTrue(adapter.importCatalog { sharedZip() })
+        assertEquals(CatalogUpdate.CheckingZip, update())
+        send(RadioAction.ExitParking)
+        send(RadioAction.EnterParking)
+        assertEquals(CatalogUpdate.Idle, update())
+    }
+
     @Test fun sharedZipCancellationStopsProviderOffMainAndDiscardsLateBytes() {
         connect()
         val entered = java.util.concurrent.CountDownLatch(1)
@@ -118,8 +159,33 @@ class ApplicationAdapterTest : AdapterFixture() {
         assertEquals(0, transport.sendCount)
     }
 
+    @Test fun sharedZipRespectsGpsLockWithoutCountingAsAParkingTap() {
+        connect()
+        module.updateDriving(true)
+        assertTrue(adapter.importCatalog { sharedZip() }) // GPS lock is off after installation.
+        network.removeFirst().run()
+        drainStorage()
+        assertTrue(radio.state.value.stations.catalogUpdate is CatalogUpdate.ZipReady)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        drainStorage()
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        repeat(6) { send(RadioAction.EnterParking) }
+        assertFalse(adapter.importCatalog { error("must not read") })
+        assertTrue(network.isEmpty())
+        repeat(6) { send(RadioAction.EnterParking) }
+        assertEquals(ScreenMode.Efir, radio.state.value.mode)
+        send(RadioAction.EnterParking)
+        assertEquals(ScreenMode.Parking, radio.state.value.mode)
+        assertTrue(adapter.importCatalog { sharedZip() })
+        network.removeFirst().run()
+        drainStorage()
+        assertTrue(radio.state.value.stations.catalogUpdate is CatalogUpdate.ZipReady)
+    }
+
     @Test fun sharedZipRejectsErrorsOlderDatesStaleConfirmationAndQueuedCommitAfterMovement() {
         connect()
+        send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
         val before = session.screen
         fun checkZip(read: () -> ByteArray): CatalogUpdate {
             assertTrue(adapter.importCatalog { read() })
@@ -173,14 +239,33 @@ class ApplicationAdapterTest : AdapterFixture() {
             runOnUiThread { drainStorage() }
             onNodeWithText("Справочник обновлён: Ревизия 2026-11-30").assertIsDisplayed()
             onNodeWithText("Закрыть").performClick()
-            onNodeWithContentDescription("Стоянка").performClick()
+            onNodeWithText("Пропустить").assertIsDisplayed().performClick()
             runOnUiThread { drainStorage() }
-            onNodeWithText("Пропустить").performClick()
+            onNodeWithText("Пропустить").assertDoesNotExist()
             onNodeWithText("Настройки").performClick()
             onNodeWithText("Ревизия 2026-11-30").performScrollTo().assertIsDisplayed()
             onNodeWithText("Вернуть встроенный Справочник").performScrollTo().performClick()
             runOnUiThread { drainStorage() }
             onNodeWithText("Ревизия 2026-11-29").performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Config(qualifiers = "w1600dp-h800dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun openingSelectionsInterruptsBlockedParkingTaps() {
+        connect()
+        receive(28)
+        idleMain()
+        send(RadioAction.EnterParking)
+        send(RadioAction.ChangeSetting(SettingChange.GpsLock(true)))
+        module.updateDriving(true)
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            val parking = onNodeWithContentDescription("Стоянка")
+            repeat(6) { parking.performClick() }
+            onNodeWithText("Подборка: Основной").performClick()
+            parking.performClick()
+            runOnIdle { assertEquals(ScreenMode.Efir, radio.state.value.mode) }
         }
     }
 
@@ -207,6 +292,7 @@ class ApplicationAdapterTest : AdapterFixture() {
             onNodeWithText("← Эфир").performClick()
             onNodeWithContentDescription("Стоянка").performClick()
             onNodeWithText("Пропустить").assertIsDisplayed()
+            runOnUiThread { adapter.submit(RadioAction.ChangeSetting(SettingChange.GpsLock(true))) }
             runOnUiThread { module.updateDriving(true) }
             onNodeWithTag("settings-regions").assertDoesNotExist()
             runOnUiThread { module.updateDriving(false) }

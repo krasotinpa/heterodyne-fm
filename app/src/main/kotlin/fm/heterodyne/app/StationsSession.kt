@@ -113,6 +113,7 @@ class StationsSession(
     private val updateLock = Any()
     private var updateAllowed = false
     private var updateGeneration = 0L
+    private var storageGeneration = 0L
     @Volatile private var updating = false
     internal val catalogBusy get() = updating
     private var sharedRead: CancellationSignal? = null
@@ -125,18 +126,32 @@ class StationsSession(
         if (updateAllowed == allowed) return@synchronized
         updateAllowed = allowed
         if (!allowed) {
-            updateGeneration++
             pendingCatalog = null
             sharedRead?.let { signal -> Dispatchers.IO.asExecutor().execute { signal.cancel() } }
             sharedRead = null
             download?.close()
             download = null
             updating = false
-            storage.execute {
-                current = current.copy(catalogUpdateBusy = false, update = CatalogUpdate.Idle)
-                publish()
-            }
+            startCatalogPhase(CatalogUpdate.Idle)
         }
+    }
+
+    internal fun dismissCatalogResult() = synchronized(updateLock) {
+        if (screen.update is CatalogUpdate.ZipResult && !updating) startCatalogPhase(CatalogUpdate.Idle)
+    }
+
+    // Clear the previous offer immediately, even when storage still has old work to publish.
+    private fun startCatalogPhase(progress: CatalogUpdate): Long {
+        val generation = ++updateGeneration
+        fun StationsScreenState.start() = copy(update = progress, catalogUpdateBusy = progress != CatalogUpdate.Idle,
+            catalogUpdateResult = null)
+        screen = screen.start()
+        storage.execute {
+            storageGeneration = generation
+            current = current.start()
+            publish()
+        }
+        return generation
     }
 
     fun updateCatalog() {
@@ -190,12 +205,7 @@ class StationsSession(
         if (!updateAllowed || updating && confirmed == null || confirmed !== pendingCatalog) return@synchronized null
         pendingCatalog = null
         updating = true
-        val update = CatalogOperation(progress, ++updateGeneration)
-        storage.execute {
-            current = current.copy(update = progress, catalogUpdateBusy = true, catalogUpdateResult = null)
-            publish()
-        }
-        update
+        CatalogOperation(progress, startCatalogPhase(progress))
     }
 
     private inner class CatalogOperation(val progress: CatalogUpdate, val generation: Long) {
@@ -476,9 +486,14 @@ class StationsSession(
 
     private fun publish() {
         val snapshot = current
+        val generation = storageGeneration
         val valid = editIssueAccess
         main.post {
-            screen = if (valid()) snapshot else snapshot.withoutEditIssue()
+            val next = if (valid()) snapshot else snapshot.withoutEditIssue()
+            synchronized(updateLock) {
+                screen = if (generation == updateGeneration) next else next.copy(update = screen.update,
+                    catalogUpdateBusy = screen.catalogUpdateBusy, catalogUpdateResult = screen.catalogUpdateResult)
+            }
             changed()
         }
     }

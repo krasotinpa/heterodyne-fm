@@ -8,6 +8,7 @@ class StationsDiagnostics(
     private val context: android.content.Context,
     private val main: Handler,
     private val usb: AndroidUsbAdapter,
+    private val downloads: DownloadStore = MediaStoreDownloads(context.contentResolver),
 ) {
     internal var changed: () -> Unit = {}
     fun drivingEvent(text: String) { usb.probeEvent(text) }
@@ -76,7 +77,7 @@ class StationsDiagnostics(
         if (exportBusy) return
         export = ExportState.InProgress
         changed()
-        usb.exportJournal(MediaStoreDownloads(context.contentResolver), valid) { result -> main.post {
+        usb.exportJournal(downloads, valid) { result -> main.post {
             export = result?.fold({ ExportState.Exported(it.path, it.sizeBytes) }, { ExportState.Failed }) ?: ExportState.Idle
             changed()
         } }

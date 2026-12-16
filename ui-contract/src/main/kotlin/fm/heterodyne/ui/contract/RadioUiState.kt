@@ -80,7 +80,8 @@ data class SettingsView(
     val theme: ThemeChoice, val resolvedTheme: ResolvedTheme, val palette: Palette,
     val parkShowLabel: Boolean, val parkLargeIcon: Boolean, val scaleMarker: ScaleMarker,
     val autostart: Boolean, val seekLimitSeconds: Int?, val transitionSignal: SignalChoice?,
-    val psDisplay: PsDisplay = PsDisplay.Hidden
+    val psDisplay: PsDisplay = PsDisplay.Hidden,
+    val gpsLock: Boolean = false,
 )
 data class RdsGroupRate(val accepted: Int, val possible: Int)
 data class DiagnosticsView(

@@ -18,15 +18,7 @@ import fm.heterodyne.ui.contract.RadioUi
 open class MainActivity : ComponentActivity() {
     private val stations get() = application as StationsApplication
     private val drivingHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val drivingMonitor: fm.heterodyne.app.host.DrivingMonitor by lazy {
-        val stations = application as StationsApplication
-        fm.heterodyne.app.host.DrivingMonitor(
-            fm.heterodyne.app.host.AndroidDrivingSpeedSource(this, drivingHandler) { drivingMonitor.poll() },
-            android.os.SystemClock::elapsedRealtime,
-            stations.module::updateDriving,
-            stations.diagnostics::drivingEvent,
-        )
-    }
+    private val drivingMonitor get() = stations.drivingMonitor
     private val drivingTick = object : Runnable {
         override fun run() {
             drivingMonitor.poll()
@@ -47,7 +39,7 @@ open class MainActivity : ComponentActivity() {
         sharedZip = null
         val resolver = contentResolver
         if (!stations.radio.importCatalog { share.readSharedCatalog(resolver, it) }) {
-            Toast.makeText(this, "Повторите передачу ZIP на Стоянке после завершения обновления", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Импорт ZIP сейчас недоступен. Повторите передачу позже на Стоянке.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -59,11 +51,15 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        stations.radio.foreground(false)
         drivingHandler.removeCallbacks(drivingTick)
-        drivingMonitor.stop()
+        if (!isChangingConfigurations) {
+            stations.radio.foreground(false)
+            drivingMonitor.stop()
+        }
         super.onStop()
     }
+
+    protected open val requestLocation = true
 
     private val locationPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
@@ -91,7 +87,7 @@ open class MainActivity : ComponentActivity() {
                     android.Manifest.permission.ACCESS_COARSE_LOCATION))
             },
         )
-        probePermission.update(true,
+        probePermission.update(requestLocation,
             checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED)
         setContent { RenderRadio(stations.radio, onToolsClosed = stations.radio::closeTools) }

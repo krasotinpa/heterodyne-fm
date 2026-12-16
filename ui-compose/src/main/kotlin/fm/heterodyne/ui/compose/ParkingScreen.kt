@@ -48,7 +48,7 @@ internal fun dragTargetIndex(from: Int, distance: Float, rowHeight: Float, count
 
 @Composable
 private fun SharedCatalog(update: CatalogUpdate.Shared, enabled: Set<Control>, send: (RadioAction) -> Unit) {
-    fun close() = send(RadioAction.ExitParking)
+    fun close() = send(if (update is CatalogUpdate.ZipResult) RadioAction.DismissCatalogResult else RadioAction.ExitParking)
     BackHandler { close() }
     Column(Modifier.fillMaxSize().background(LocalAppearanceColors.current["bg"])
         .verticalScroll(rememberScrollState()).padding(tokenDp("space.window")),
@@ -77,8 +77,9 @@ private fun SharedCatalog(update: CatalogUpdate.Shared, enabled: Set<Control>, s
 
 @Composable
 internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, send: (RadioAction) -> Unit) {
-    if (state.moving) return
+    if (state.mode != ScreenMode.Parking) return
     val screen = state.stations
+    var offerCity by remember(screen.loaded) { mutableStateOf(screen.loaded && screen.activeRegionId == null) }
     val update = screen.catalogUpdate
     if (update is CatalogUpdate.Shared) {
         SharedCatalog(update, state.enabled, send)
@@ -98,7 +99,6 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
     fun setting(change: SettingChange) = send(RadioAction.ChangeSetting(change))
     fun back() = send(RadioAction.ExitParking)
     var page by rememberSaveable { mutableStateOf("Меню стоянки") }
-    var offerCity by remember(screen.loaded) { mutableStateOf(screen.loaded && regionId == null) }
     fun navigate(destination: String) {
         offerCity = false
         if (page == "Подборки" && destination != page) clearIssue()
@@ -212,6 +212,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             SettingsOptions(listOf(false, true), { if (it) "Крупный" else "Обычный" },
                                 { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
                         }
+                        GpsLockSetting(settings.gpsLock, canSet) { setting(SettingChange.GpsLock(it)) }
                         SettingsGroup("Справочник")
                         screen.catalogRevision?.let { ParkingNote("Ревизия $it") }
                         val canUpdate = Control.UpdateCatalog in state.enabled && update != CatalogUpdate.InProgress
@@ -479,4 +480,26 @@ private fun EditIssue?.frequencyMessage() = when (this) {
     EditIssue.InvalidFrequency -> "Введите FM-частоту 87,5–108,0 МГц с шагом 0,1"
     EditIssue.DuplicateFrequency -> "Частота уже есть в Подборке"
     else -> null
+}
+
+@Composable
+private fun GpsLockSetting(enabled: Boolean, canSet: Boolean, change: (Boolean) -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    SettingsGroup("Доступ к Стоянке")
+    Control("Блокировка по GPS: " + if (enabled) "Включена" else "Выключена", canSet,
+        { if (enabled) change(false) else confirming = true },
+        Modifier.fillMaxWidth().testTag("gps-lock"), selected = enabled, settings = true)
+    ParkingNote("Без блокировки Стоянка и экранный Поиск доступны даже на ходу. Меняйте настройки только на стоянке.")
+    if (confirming && canSet && !enabled) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirming = false }) {
+            Column(Modifier.background(LocalAppearanceColors.current["surface"], RoundedCornerShape(16.dp))
+                .verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+                ParkingNote("В некоторых регионах возможны помехи GPS, в том числе из-за работы средств защиты от дронов. " +
+                    "Приложение может ошибочно определить движение и закрыть Стоянку.")
+                Control("Включить", true, { confirming = false; change(true) }, Modifier.fillMaxWidth(), settings = true)
+                Control("Отмена", true, { confirming = false }, Modifier.fillMaxWidth(), settings = true)
+            }
+        }
+    }
 }

@@ -51,6 +51,12 @@ android {
         debug {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
+        create("gpsCheck") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".gpscheck"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
         create("preflight") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".preflight"
@@ -65,6 +71,10 @@ android {
 
     externalNativeBuild {
         ndkBuild { path = file("src/main/jni/Android.mk") }
+    }
+
+    for (variant in listOf("gpsCheck", "preflight")) {
+        sourceSets.getByName(variant).kotlin.srcDir("src/synthetic/kotlin")
     }
 
     // The recorded RDS subcarrier is packaged only in the preflight instrumentation APK.
