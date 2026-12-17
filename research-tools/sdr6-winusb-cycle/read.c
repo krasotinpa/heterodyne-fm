@@ -75,9 +75,9 @@ int cycle_once(int argc, wchar_t **argv, const struct reader_api *platform)
     struct bench_api api = platform->usb;
     struct bench_result r;
     HANDLE file;
-    if (argc != 3 || wcscmp(argv[1], L"--cycle-once") ||
+    if (argc != 3 || wcscmp(argv[1], L"--demod-once") ||
         wcsncmp(argv[2], PREFIX, ARRAYSIZE(PREFIX) - 1) || !argv[2][ARRAYSIZE(PREFIX) - 1]) {
-        puts("STOP expected --cycle-once and full MI_00 instance ID");
+        puts("STOP expected --demod-once and full MI_00 instance ID");
         return 2;
     }
     reader = platform;

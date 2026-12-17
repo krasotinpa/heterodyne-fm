@@ -22,8 +22,10 @@ static DWORD transfer(const struct bench_api *api, HANDLE file, WINUSB_INTERFACE
     ULONGLONG start, elapsed;
     const ULONGLONG budget_us = (ULONGLONG)timeout * 1000;
     const BYTE *setup = (const BYTE *)&packet;
-    const BOOL input = packet.RequestType == 0x80;
-    const char *name = input ? "GET_CONFIGURATION" : data[0] == 0x20 ? "shutdown" : "write";
+    const BOOL configuration = packet.RequestType == 0x80;
+    const BOOL input = configuration || packet.RequestType == 0xc0;
+    const char *name = configuration ? "GET_CONFIGURATION" : input ? "sync" :
+                       data[0] == 0x20 ? "shutdown" : "write";
     char out[5] = "-", in[3] = "-";
     if (!api->admitted(file)) return ERROR_NOT_READY;
     if (!input) {
@@ -63,7 +65,7 @@ static DWORD transfer(const struct bench_api *api, HANDLE file, WINUSB_INTERFACE
     if (!error && r->elapsed_us >= budget_us) error = ERROR_TIMEOUT;
     if (!error && count != packet.Length) error = ERROR_BAD_LENGTH;
     if (input && count == 1) snprintf(in, sizeof(in), "%02x", data[0]);
-    if (!error && input && data[0] != 1) error = ERROR_INVALID_DATA;
+    if (!error && configuration && data[0] != 1) error = ERROR_INVALID_DATA;
     r->count = count;
     if (!CloseHandle(io.hEvent)) {
         r->event_error = last_error();
