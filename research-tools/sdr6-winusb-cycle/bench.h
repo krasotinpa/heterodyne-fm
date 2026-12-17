@@ -30,7 +30,13 @@ struct bench_api {
     ULONGLONG (WINAPI *now_us)(void);
     DWORD (WINAPI *wait_event)(HANDLE, DWORD);
     BOOL (*step)(const char *format, ...);
-    BOOL (*admitted)(HANDLE file); /* Identified session, still present, tuner idle. */
+    BOOL (*admitted)(HANDLE file); /* Same selected device and interface path. */
+    BOOL (WINAPI *read_pipe)(WINUSB_INTERFACE_HANDLE, UCHAR, PUCHAR, ULONG, PULONG, LPOVERLAPPED);
+    HANDLE (WINAPI *create)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+    BOOL (WINAPI *write)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
+    BOOL (WINAPI *flush)(HANDLE);
+    BOOL (WINAPI *close_iq)(HANDLE);
+    void (*sleep_ms)(unsigned);
 };
 
 struct bench_result {

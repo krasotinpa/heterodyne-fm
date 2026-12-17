@@ -13,35 +13,59 @@ static DWORD last_error(void)
     return error ? error : ERROR_GEN_FAILURE;
 }
 
+enum { IQ_BYTES = 16384, IQ_BLOCKS = 480, IQ_LIMIT_US = 20000000 };
+C_ASSERT(IQ_BYTES % 512 == 0);
+
+static void encode(char *dst, const BYTE *data, ULONG length)
+{
+    static const char hex[] = "0123456789abcdef";
+    for (ULONG i = 0; i < length; ++i) {
+        *dst++ = hex[data[i] >> 4];
+        *dst++ = hex[data[i] & 15];
+    }
+    *dst = 0;
+}
+
+/* A NULL setup means one bulk IN. Never submit two requests concurrently. */
 static DWORD transfer(const struct bench_api *api, HANDLE file, WINUSB_INTERFACE_HANDLE usb,
-                      WINUSB_SETUP_PACKET packet, BYTE *data, DWORD timeout, struct bench_result *r)
+                      const WINUSB_SETUP_PACKET *packet, BYTE *data, DWORD timeout, struct bench_result *r,
+                      ULONGLONG iq_start)
 {
     OVERLAPPED io = {0};
     ULONG count = 0;
     DWORD error = ERROR_SUCCESS;
     ULONGLONG start, elapsed;
-    const ULONGLONG budget_us = (ULONGLONG)timeout * 1000;
-    const BYTE *setup = (const BYTE *)&packet;
-    const BOOL configuration = packet.RequestType == 0x80;
-    const BOOL input = configuration || packet.RequestType == 0xc0;
-    const char *name = configuration ? "GET_CONFIGURATION" : input ? "sync" :
-                       data[0] == 0x20 ? "shutdown" : "write";
-    char out[5] = "-", in[3] = "-";
+    ULONGLONG budget_us = (ULONGLONG)timeout * 1000;
+    const ULONG length = packet ? packet->Length : IQ_BYTES;
+    const BOOL configuration = packet && packet->RequestType == 0x80;
+    const BOOL input = packet && (configuration || packet->RequestType == 0xc0);
+    const BOOL tuner = input && packet->Index == 0x0600;
+    const char *name = !packet ? "iq" : configuration ? "GET_CONFIGURATION" :
+                       tuner ? (length == 1 ? "tuner_id" : "status") : input ? "sync" :
+                       packet->Value == 0x3000 && data[0] == 0x20 ? "shutdown" : "write";
+    char setup[17], out[17] = "-", in[17] = "-";
+    if (packet && (!length || length > 8)) return ERROR_BAD_LENGTH;
     if (!api->admitted(file)) return ERROR_NOT_READY;
-    if (!input) {
-        if (packet.Length == 1) snprintf(out, sizeof(out), "%02x", data[0]);
-        else snprintf(out, sizeof(out), "%02x%02x", data[0], data[1]);
+    if (packet) {
+        encode(setup, (const BYTE *)packet, 8);
+        if (!input) encode(out, data, length);
     }
     io.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!io.hEvent) return last_error();
-    if (api->step && !api->step("begin %s setup=%02x%02x%02x%02x%02x%02x%02x%02x out=%s limit_ms=%lu",
-                              name, setup[0], setup[1], setup[2], setup[3], setup[4], setup[5], setup[6], setup[7],
-                              out, timeout)) {
+    if (api->step && !(packet ?
+        api->step("begin %s setup=%s out=%s limit_ms=%lu", name, setup, out, timeout) :
+        api->step("begin iq pipe=81 bytes=%lu limit_ms=%lu", length, timeout))) {
         if (!CloseHandle(io.hEvent)) r->event_error = last_error();
         return ERROR_WRITE_FAULT;
     }
     start = api->now_us();
-    if (!api->control(usb, packet, data, packet.Length, &count, &io)) {
+    if (!packet) {
+        elapsed = start - iq_start;
+        if (elapsed >= IQ_LIMIT_US) error = ERROR_TIMEOUT;
+        else if (budget_us > IQ_LIMIT_US - elapsed) budget_us = IQ_LIMIT_US - elapsed;
+    }
+    if (!error && !(packet ? api->control(usb, *packet, data, length, &count, &io) :
+                             api->read_pipe(usb, 0x81, data, length, &count, &io))) {
         error = last_error();
         if (error == ERROR_IO_PENDING) {
             DWORD wait_ms, state;
@@ -63,9 +87,11 @@ static DWORD transfer(const struct bench_api *api, HANDLE file, WINUSB_INTERFACE
     }
     r->elapsed_us = api->now_us() - start;
     if (!error && r->elapsed_us >= budget_us) error = ERROR_TIMEOUT;
-    if (!error && count != packet.Length) error = ERROR_BAD_LENGTH;
-    if (input && count == 1) snprintf(in, sizeof(in), "%02x", data[0]);
+    if (!error && count != length) error = ERROR_BAD_LENGTH;
+    if (input && count && count <= length) encode(in, data, count);
     if (!error && configuration && data[0] != 1) error = ERROR_INVALID_DATA;
+    /* The R820T family ID is raw. Only status reads would reverse the bits. */
+    if (!error && tuner && data[0] != 0x69) error = ERROR_INVALID_DATA;
     r->count = count;
     if (!CloseHandle(io.hEvent)) {
         r->event_error = last_error();
@@ -109,7 +135,7 @@ static DWORD open_and_read(const struct bench_api *api, HANDLE file, WINUSB_INTE
     if (!log_api(api, "QueryPipe", error, start) && !error) return ERROR_WRITE_FAULT;
     if (error) return error;
     if (api->step && !api->step("map=IF0/alt0/ff-ff-ff/1/bulk-IN-81/512")) return ERROR_WRITE_FAULT;
-    return transfer(api, file, *usb, packet, &r->config, 1000, r);
+    return transfer(api, file, *usb, &packet, &r->config, 1000, r, 0);
 }
 
 static void finish_session(const struct bench_api *api, HANDLE file, WINUSB_INTERFACE_HANDLE usb,
