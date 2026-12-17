@@ -9,6 +9,7 @@
 static GUID interface_class = {0xc7d7c2c5,0x0e48,0x45eb,{0xa5,0xf1,0x8b,0x00,0x1e,0xad,0x35,0x30}};
 
 /* This process has exactly one operator selection and opens exactly one file. */
+static const struct reader_api *reader;
 static const wchar_t *selection;
 static WCHAR selected_path[512];
 
@@ -18,7 +19,7 @@ static BOOL log_line(const char *format, ...)
     va_list args;
     GetSystemTime(&t);
     printf("%04u-%02u-%02uT%02u:%02u:%02u.%03uZ t_us=%llu ", t.wYear, t.wMonth, t.wDay,
-           t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, reader.usb.now_us());
+           t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, reader->usb.now_us());
     va_start(args, format);
     vprintf(format, args);
     va_end(args);
@@ -36,20 +37,20 @@ static BOOL resolve(WCHAR *path)
     WCHAR ids[MAX_DEVICE_ID_LEN + 1] = {0}, all[ARRAYSIZE(selected_path)] = {0}, service[32] = {0};
     ULONG bytes = sizeof(service), type = 0;
     DEVINST node;
-    CONFIGRET rc = reader.ids(DEVICE_ID, ids, ARRAYSIZE(ids),
+    CONFIGRET rc = reader->ids(DEVICE_ID, ids, ARRAYSIZE(ids),
                               CM_GETIDLIST_FILTER_PRESENT | CM_GETIDLIST_FILTER_ENUMERATOR);
     if (rc || !single(ids) || wcscmp(selection, ids)) {
         log_line("STOP instance cm=%lu", rc);
         return FALSE;
     }
-    rc = reader.locate(&node, ids, CM_LOCATE_DEVNODE_NORMAL);
-    if (!rc) rc = reader.property(node, CM_DRP_SERVICE, &type, service, &bytes, 0);
+    rc = reader->locate(&node, ids, CM_LOCATE_DEVNODE_NORMAL);
+    if (!rc) rc = reader->property(node, CM_DRP_SERVICE, &type, service, &bytes, 0);
     if (rc || type != REG_SZ || bytes != sizeof(L"WinUSB") || service[6] || _wcsicmp(service, L"WinUSB")) {
         log_line("STOP service cm=%lu", rc);
         return FALSE;
     }
-    rc = reader.paths(&interface_class, NULL, all, ARRAYSIZE(all), CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
-    if (!rc) rc = reader.paths(&interface_class, ids, path, ARRAYSIZE(selected_path),
+    rc = reader->paths(&interface_class, NULL, all, ARRAYSIZE(all), CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+    if (!rc) rc = reader->paths(&interface_class, ids, path, ARRAYSIZE(selected_path),
                                CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
     if (rc || !single(all) || !single(path) || wcscmp(path, all)) {
         log_line("STOP interface cm=%lu", rc);
@@ -64,9 +65,9 @@ static BOOL admitted(HANDLE file)
     return file && resolve(current) && !wcscmp(current, selected_path);
 }
 
-int read_once(int argc, wchar_t **argv)
+int read_once(int argc, wchar_t **argv, const struct reader_api *platform)
 {
-    struct bench_api api = reader.usb;
+    struct bench_api api = platform->usb;
     struct bench_result r = {0};
     WINUSB_INTERFACE_HANDLE usb = NULL;
     HANDLE file;
@@ -75,11 +76,12 @@ int read_once(int argc, wchar_t **argv)
         puts("STOP expected --read-once and full MI_00 instance ID");
         return 2;
     }
+    reader = platform;
     selection = argv[2];
     api.admitted = admitted;
     api.step = step;
     if (!step("resolve MI_00") || !resolve(selected_path) || !step("CreateFileW exclusive")) return 1;
-    file = reader.open(selected_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+    file = reader->open(selected_path, GENERIC_READ | GENERIC_WRITE, 0, NULL,
                        OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     if (file == INVALID_HANDLE_VALUE) {
         log_line("STOP open=%lu", last_error());

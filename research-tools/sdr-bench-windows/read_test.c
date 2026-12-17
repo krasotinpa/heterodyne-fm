@@ -164,7 +164,7 @@ static BOOL WINAPI release(WINUSB_INTERFACE_HANDLE usb)
 
 static ULONGLONG WINAPI now(void) { return model.us; }
 
-const struct reader_api reader = {
+static const struct reader_api reader = {
     ids, paths, locate, property, open_file,
     {init, query, pipe_info, control, complete, release, cancel, now, wait_event, NULL, NULL}
 };
@@ -172,19 +172,19 @@ const struct reader_api reader = {
 int main(void)
 {
     wchar_t *args[] = {L"reader", L"--read-once", ID, L"extra"};
-    CHECK(read_once(1, args) == 2 && read_once(2, args) == 2 && read_once(4, args) == 2);
+    CHECK(read_once(1, args, &reader) == 2 && read_once(2, args, &reader) == 2 && read_once(4, args, &reader) == 2);
     args[1] = L"--other";
-    CHECK(read_once(3, args) == 2);
+    CHECK(read_once(3, args, &reader) == 2);
     args[1] = L"--read-once";
     args[2] = L"USB\\VID_0BDA&PID_2838&MI_01\\7&1234&0&0000";
-    CHECK(read_once(3, args) == 2 && !model.scans && !model.opens);
+    CHECK(read_once(3, args, &reader) == 2 && !model.scans && !model.opens);
     args[2] = ID;
     for (int i = OK; i <= FREE_FAILED; ++i) {
         DWORD flags;
         memset(&model, 0, sizeof(model));
         model.test = (enum scenario)i;
         printf("FAKE scenario=%d\n", i);
-        CHECK(read_once(3, args) == ((i == OK || i == PENDING) ? 0 : 1));
+        CHECK(read_once(3, args, &reader) == ((i == OK || i == PENDING) ? 0 : 1));
         CHECK(model.opens == (i == OK || i >= BUSY));
         CHECK(model.initialized == (i == OK || i >= INIT_FAILED));
         CHECK(model.packets == (i == OK || i >= FAIL_READ));

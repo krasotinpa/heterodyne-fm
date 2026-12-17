@@ -14,6 +14,5 @@ struct reader_api {
     struct bench_api usb;
 };
 
-extern const struct reader_api reader;
-int read_once(int argc, wchar_t **argv);
+int read_once(int argc, wchar_t **argv, const struct reader_api *platform);
 #endif

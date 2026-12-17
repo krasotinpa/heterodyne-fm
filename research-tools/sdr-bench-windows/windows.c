@@ -9,14 +9,14 @@ static ULONGLONG WINAPI now_us(void)
     return counter_us(counter, frequency);
 }
 
-const struct reader_api reader = {
-    CM_Get_Device_ID_ListW, CM_Get_Device_Interface_ListW, CM_Locate_DevNodeW,
-    CM_Get_DevNode_Registry_PropertyW, CreateFileW,
-    {WinUsb_Initialize, WinUsb_QueryInterfaceSettings, WinUsb_QueryPipe, WinUsb_ControlTransfer,
-     WinUsb_GetOverlappedResult, WinUsb_Free, CancelIoEx, now_us, WaitForSingleObject, NULL, NULL}
-};
-
 int wmain(int argc, wchar_t **argv)
 {
-    return read_once(argc, argv);
+    /* MSVC resolves imported function addresses at run time. */
+    const struct reader_api reader = {
+        CM_Get_Device_ID_ListW, CM_Get_Device_Interface_ListW, CM_Locate_DevNodeW,
+        CM_Get_DevNode_Registry_PropertyW, CreateFileW,
+        {WinUsb_Initialize, WinUsb_QueryInterfaceSettings, WinUsb_QueryPipe, WinUsb_ControlTransfer,
+         WinUsb_GetOverlappedResult, WinUsb_Free, CancelIoEx, now_us, WaitForSingleObject, NULL, NULL}
+    };
+    return read_once(argc, argv, &reader);
 }
