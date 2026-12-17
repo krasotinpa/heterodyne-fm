@@ -403,6 +403,8 @@ class StationsSession(
         }
     }
 
+    internal fun lastFmKhz(): Int? = current.state?.lastStation?.frequencyKhz
+
     /** Serialize with Stop and station saves; reopening must not use the process's original flag. */
     fun readLaunchStation(ready: (TuneTarget?) -> Unit) {
         storage.execute {

@@ -1,5 +1,6 @@
 package fm.heterodyne.app
 
+import fm.heterodyne.app.receiver.ReceiverKind
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -9,6 +10,20 @@ import org.junit.rules.TemporaryFolder
 
 class AsyncDiagnosticLogTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun receiverKindIsCapturedBeforeTheWorkerDrains() {
+        val resume = CountDownLatch(1)
+        var kind = ReceiverKind("rtl-sdr")
+        val dir = temporary.newFolder()
+        val log = AsyncDiagnosticLog({ resume.await(); DiagnosticLog(dir, clock = { 0L }) }, eventKind = { kind })
+        try {
+            log.event("bound")
+            kind = ReceiverKind.Module
+            log.event("other")
+            resume.countDown()
+            assertEquals("0 receiver=rtl-sdr EVENT bound\n0 receiver=module EVENT other\n", log.readTail(32768))
+        } finally { resume.countDown(); log.close() }
+    }
 
     @Test(timeout = 5000) fun fullQueueWithoutRxDropsNewTxAndRxWithoutEvictingQueuedRecords() {
         val entered = CountDownLatch(1)

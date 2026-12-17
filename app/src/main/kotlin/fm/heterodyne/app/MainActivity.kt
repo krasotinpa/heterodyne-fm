@@ -30,7 +30,9 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        sharedZip = intent.receiveLaunch(true, stations.module::openApplication)
+        sharedZip = intent.receiveLaunch(true) { reused ->
+            stations.module.openApplication(reused, intent.isManualMain())
+        }
     }
 
     override fun onResume() {
@@ -74,7 +76,9 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val stations = application as StationsApplication
-        sharedZip = intent.receiveLaunch(savedInstanceState != null, stations.module::openApplication)
+        sharedZip = intent.receiveLaunch(savedInstanceState != null) { reused ->
+            stations.module.openApplication(reused, savedInstanceState == null && intent.isManualMain())
+        }
             ?.takeIf { savedInstanceState == null }
         stations.diagnostics.updateProbeUiMode(resources.configuration.uiMode)
         val permissionPreferences = getSharedPreferences("diagnostics", MODE_PRIVATE)
@@ -99,7 +103,10 @@ open class MainActivity : ComponentActivity() {
     }
 }
 
-// Reusing the Activity asks R25 to start only if no manual opening has happened yet.
+internal fun Intent.isManualMain() =
+    action == Intent.ACTION_MAIN && flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+
+// The receiver chooses whether a reused Activity is eligible for R25.
 internal fun Intent.receiveLaunch(reused: Boolean, openApplication: (Boolean) -> Unit): Intent? {
     if (action == Intent.ACTION_SEND) return takeIf { flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
     if (action == Intent.ACTION_MAIN || !reused) openApplication(reused)

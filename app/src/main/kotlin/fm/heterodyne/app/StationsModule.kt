@@ -8,6 +8,7 @@ import fm.heterodyne.app.audio.PlaybackService
 import fm.heterodyne.app.host.ReceiverPreferences
 import fm.heterodyne.app.module.*
 import fm.heterodyne.app.receiver.*
+import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.app.stations.StationEntry
 import fm.heterodyne.app.usb.AndroidUsbAdapter
 import fm.heterodyne.app.usb.ReceiverObservation
@@ -34,6 +35,7 @@ class StationsModule(
     private val noFeatures = ReceiverCapabilities(false, false, false, false, false)
     private var observation = ReceiverObservation(0, initialKind, moduleCapabilities.takeIf { initialKind == ReceiverKind.Module },
         ConnectionState.Disconnected, TransitionSnapshot(TransitionState.Disconnected, null, null), AudioState.Stopped)
+    internal val sdrBinding get() = observation.sdrBinding
     val selectedReceiver get() = observation.kind
     val capabilities get() = observation.capabilities ?: noFeatures
     val moduleState get() = observation.connection
@@ -72,8 +74,12 @@ class StationsModule(
 
     private var opening = 0L
     private var applicationOpened = false
-    fun openApplication(restoredActivity: Boolean = false) {
-        if (restoredActivity && applicationOpened) return
+    fun openApplication(restoredActivity: Boolean = false, manualMain: Boolean = true) {
+        if (selectedReceiver == SdrProfile.kind) {
+            // Capture eligibility at the launch event, before storage or a pending permission can complete.
+            if (!manualMain || moduleState != ConnectionState.Observing ||
+                sdrBinding != fm.heterodyne.ui.contract.ManualBinding.Bound) return
+        } else if (restoredActivity && applicationOpened) return
         applicationOpened = true
         val token = ++opening
         val cancellation = usb.openingGeneration()
@@ -89,7 +95,7 @@ class StationsModule(
 
     internal val usb: AndroidUsbAdapter = AndroidUsbAdapter(context, profiles = profiles,
         additionalReceivers = additionalReceivers, fixture = fixture, worker = worker,
-        readLaunchStation = session::readLaunchStation, seekPaused = ::onSeekPaused,
+        readLaunchStation = session::readLaunchStation, lastFmKhz = session::lastFmKhz, seekPaused = ::onSeekPaused,
         autostartPlayback = { completed ->
             completed(runCatching {
                 context.startForegroundService(Intent(context, PlaybackService::class.java)

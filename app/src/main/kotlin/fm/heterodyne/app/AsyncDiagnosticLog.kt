@@ -1,5 +1,6 @@
 package fm.heterodyne.app
 
+import fm.heterodyne.app.receiver.ReceiverKind
 import java.io.OutputStream
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedDeque
@@ -12,6 +13,7 @@ class AsyncDiagnosticLog(
     private val create: () -> DiagnosticLog,
     private val capacity: Int = 1024,
     private val beforeWrite: () -> Unit = {},
+    private val eventKind: () -> ReceiverKind? = { null },
     priority: () -> Unit = { Thread.currentThread().priority = Thread.MIN_PRIORITY },
 ) : Journal, AutoCloseable {
     private data class Record(val droppable: Boolean, val error: (Exception) -> Unit = {}, val write: (DiagnosticLog) -> Unit)
@@ -70,7 +72,10 @@ class AsyncDiagnosticLog(
 
     override fun tx(frame: ByteArray) { val copy = frame.copyOf(); offer(Record(false) { it.tx(copy) }) }
     override fun rx(frame: ByteArray) { val copy = frame.copyOf(); offer(Record(true) { it.rx(copy) }) }
-    override fun event(text: String) = offer(Record(false) { it.event(text) })
+    override fun event(text: String) {
+        val kind = eventKind()
+        offer(Record(false) { if (kind == null) it.event(text) else it.event(kind, text) })
+    }
     fun buildVersion(version: String) = event("build=$version")
 
     // Read barriers are requested outside the audio path. Retry admission without losing the barrier.

@@ -64,6 +64,67 @@ class SettingsScreenTest {
         assertEquals(20f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
     }
 
+    @Test fun manualBindingNeedsConfirmationForTheSavedReceiverOnEachConnection() {
+        val sdr = ReceiverOption(ReceiverId("sdr6"), "SDR6 V4", ManualBinding.Candidate(17))
+        val profile = mutableStateOf(sdr)
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
+                val state = parking(profiles = listOf(moduleOption, profile.value), selected = sdr.id,
+                    settings = sampleSettings.copy(seekLimitSeconds = null, transitionSignal = null))
+                ParkingScreen(state.copy(receiver = state.receiver.copy(features = emptySet())), send = sent::add)
+            }
+        }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Предел Поиска").assertDoesNotExist()
+        compose.onNodeWithText("Эфирное имя (PS)").assertDoesNotExist()
+        compose.onNodeWithText("Без привязки автозапуска нет", substring = true).assertExists()
+        compose.onNodeWithText("после каждого подключения", substring = true).assertIsDisplayed()
+        val option = compose.onNodeWithText(sdr.displayName).assertIsSelected()
+        val bind = "Привязать SDR6 V4"
+        option.performClick()
+        compose.onNodeWithText("ваш SDR6 V4", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("только для этого подключения", substring = true).assertIsDisplayed()
+        textLayout(bind).assertFits(bind)
+        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText(bind).assertDoesNotExist()
+        option.performClick()
+        compose.runOnIdle { profile.value = sdr.copy(binding = ManualBinding.Candidate(18)) }
+        compose.onNodeWithText(bind).assertDoesNotExist()
+        option.performClick()
+        assertTrue(sent.isEmpty())
+        compose.onNodeWithText(bind).performClick()
+        assertEquals(listOf(RadioAction.ChangeSetting(SettingChange.Receiver(sdr.id, 18))), sent)
+        compose.runOnIdle { profile.value = sdr.copy(binding = ManualBinding.Bound) }
+        compose.onNodeWithText("SDR6 V4 привязан", substring = true).assertIsDisplayed()
+        compose.onNodeWithText(bind).assertDoesNotExist()
+        compose.onNodeWithText("Модуль").performClick()
+        assertEquals(RadioAction.ChangeSetting(SettingChange.Receiver(moduleOption.id)), sent.last())
+    }
+
+    @Test fun manualBindingClosesWhenUnavailableOrDisabledAndCannotResumeByItself() {
+        val sdr = ReceiverOption(ReceiverId("sdr6"), "SDR6 V4", ManualBinding.Candidate(42))
+        val ready = parking(profiles = listOf(moduleOption, sdr))
+        val state = mutableStateOf(ready)
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent { ParkingScreen(state.value, send = sent::add) }
+        compose.onNodeWithText("Настройки").performClick()
+        val option = compose.onNodeWithText(sdr.displayName)
+        val bind = compose.onNodeWithText("Привязать SDR6 V4")
+        val missing = ready.receiver.copy(availableProfiles = listOf(moduleOption, sdr.copy(binding = ManualBinding.Unavailable)))
+        for (blocked in listOf(ready.copy(receiver = missing), ready.copy(enabled = ready.enabled - Control.ChangeSetting))) {
+            option.performClick()
+            bind.assertIsDisplayed()
+            compose.runOnIdle { state.value = blocked }
+            bind.assertDoesNotExist()
+            if (blocked.receiver == missing) compose.onNodeWithText("Привязка недоступна", substring = true).assertIsDisplayed()
+            option.assertIsNotEnabled().performTouchInput { click() }
+            compose.runOnIdle { state.value = ready }
+            bind.assertDoesNotExist()
+        }
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun gpsLockRequiresConfirmationAndCanBeDisabledDuringOneVisit() {
         val sent = mutableListOf<RadioAction>()
         val enabled = mutableStateOf(false)

@@ -75,7 +75,11 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
     val playAction = if (playing) RadioAction.Stop else RadioAction.Start
     val canPlay = (if (playing) Control.Stop else Control.Start) in state.enabled
     val canSelect = region != null && Control.SelectStation in state.enabled
-    val reason = if (connected && state.playback.focus == FocusEffect.AutostartDenied) "Нет фокуса, нажмите Старт"
+    val manual = state.receiver.availableProfiles.singleOrNull {
+        it.binding is ManualBinding.Candidate && (state.receiver.selected == null || state.receiver.selected == it.id)
+    }?.takeUnless { connected }
+    val reason = if (manual != null) "Привяжите ${manual.displayName} на Стоянке"
+        else if (connected && state.playback.focus == FocusEffect.AutostartDenied) "Нет фокуса, нажмите Старт"
         else state.disabledReason?.text()
     val actionError = (rejected ?: state.actionIssue?.reason)?.text()?.takeUnless { it == reason }
     val saved = confirmed == null && displayed != null
@@ -269,7 +273,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         .widthIn(min = tokenDp("size.touch.min"))
                     if (transition.phase == TuningPhase.Unconfirmed)
                         Control("Проверить связь", Control.CheckConnection in state.enabled, { send(RadioAction.CheckConnection) }, buttonModifier)
-                    if (!connected) Control("Подключить приёмник", Control.RetryPermission in state.enabled, { send(RadioAction.RetryPermission) }, buttonModifier)
+                    if (!connected && manual == null) Control("Подключить приёмник", Control.RetryPermission in state.enabled, { send(RadioAction.RetryPermission) }, buttonModifier)
                     val messages = buildList {
                         actionError?.let { add(it) }
                         screen.dataIssue?.let { add(it.text()) }

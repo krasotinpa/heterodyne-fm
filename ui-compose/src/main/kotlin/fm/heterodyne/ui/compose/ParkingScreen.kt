@@ -159,16 +159,16 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     val scroll = remember { androidx.compose.foundation.ScrollState(0) }
                     Column(Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        if (receiver.availableProfiles.size > 1) {
-                            SettingsGroup("Приёмник", first = true)
-                            SettingsOptions(receiver.availableProfiles, { it.displayName }, { it.id == receiver.selected },
-                                { setting(SettingChange.Receiver(it.id)) }, enabled = canSet, description = { it.displayName })
-                        }
+                        if (receiver.availableProfiles.size > 1) ReceiverSetting(receiver, canSet, ::setting)
                         SettingsGroup("Запуск", first = receiver.availableProfiles.size <= 1)
                         Control("Играть последнюю Станцию при запуске", canSet,
                             { setting(SettingChange.Autostart(!settings.autostart)) }, Modifier.fillMaxWidth(),
                             selected = settings.autostart, settings = true)
-                        ParkingNote("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
+                        if (receiver.availableProfiles.any { it.id == receiver.selected && it.binding != null }) {
+                            ParkingNote("Без привязки автозапуска нет. Смена настройки действует со следующего запуска.")
+                        } else {
+                            ParkingNote("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
+                        }
                         if (settings.transitionSignal != null || settings.seekLimitSeconds != null) {
                             SettingsGroup("Поиск и Переход")
                             if (settings.transitionSignal != null) {
@@ -445,12 +445,12 @@ private fun SettingsGroup(text: String, first: Boolean = false) {
 @Composable
 private fun <T> SettingsOptions(options: List<T>, title: (T) -> String, selected: (T) -> Boolean,
                                 select: (T) -> Unit, columns: Int = options.size,
-                                enabled: Boolean, description: ((T) -> String)? = null) {
+                                enabled: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
         options.forEach { option ->
             Control(title(option), enabled, { select(option) },
                 Modifier.weight(1f),
-                selected = selected(option), description = description?.invoke(option), settings = true)
+                selected = selected(option), settings = true)
         }
         repeat(columns - options.size) { Spacer(Modifier.weight(1f)) }
     }
@@ -483,6 +483,39 @@ private fun EditIssue?.frequencyMessage() = when (this) {
 }
 
 @Composable
+private fun ReceiverSetting(receiver: ReceiverView, canSet: Boolean, change: (SettingChange.Receiver) -> Unit) {
+    SettingsGroup("Приёмник", first = true)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+        receiver.availableProfiles.forEach { option ->
+            val binding = option.binding
+            val enabled = canSet && binding != ManualBinding.Unavailable
+            var confirming by remember(option, receiver.selected, enabled) { mutableStateOf(false) }
+            Control(option.displayName, enabled, {
+                if (enabled) {
+                    if (binding is ManualBinding.Candidate) confirming = true
+                    else change(SettingChange.Receiver(option.id))
+                }
+            }, Modifier.weight(1f), selected = option.id == receiver.selected, description = option.displayName, settings = true)
+            if (confirming && binding is ManualBinding.Candidate) {
+                SettingConfirmation("Подтвердите, что подключён ваш ${option.displayName}. Привязка действует только для этого подключения.",
+                    "Привязать ${option.displayName}", { confirming = false }) {
+                    change(SettingChange.Receiver(option.id, binding.token))
+                }
+            }
+        }
+    }
+    receiver.availableProfiles.forEach { option ->
+        val name = option.displayName
+        when (option.binding) {
+            ManualBinding.Unavailable -> ParkingNote("Привязка недоступна. Подключите только один $name.")
+            is ManualBinding.Candidate -> ParkingNote("Нажмите «$name» и подтвердите привязку после каждого подключения.")
+            ManualBinding.Bound -> ParkingNote("$name привязан до отключения.")
+            null -> Unit
+        }
+    }
+}
+
+@Composable
 private fun GpsLockSetting(enabled: Boolean, canSet: Boolean, change: (Boolean) -> Unit) {
     var confirming by remember { mutableStateOf(false) }
     SettingsGroup("Доступ к Стоянке")
@@ -491,15 +524,20 @@ private fun GpsLockSetting(enabled: Boolean, canSet: Boolean, change: (Boolean) 
         Modifier.fillMaxWidth().testTag("gps-lock"), selected = enabled, settings = true)
     ParkingNote("Без блокировки Стоянка и экранный Поиск доступны даже на ходу. Меняйте настройки только на стоянке.")
     if (confirming && canSet && !enabled) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { confirming = false }) {
-            Column(Modifier.background(LocalAppearanceColors.current["surface"], RoundedCornerShape(16.dp))
-                .verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
-                ParkingNote("В некоторых регионах возможны помехи GPS, в том числе из-за работы средств защиты от дронов. " +
-                    "Приложение может ошибочно определить движение и закрыть Стоянку.")
-                Control("Включить", true, { confirming = false; change(true) }, Modifier.fillMaxWidth(), settings = true)
-                Control("Отмена", true, { confirming = false }, Modifier.fillMaxWidth(), settings = true)
-            }
+        SettingConfirmation("В некоторых регионах возможны помехи GPS, в том числе из-за работы средств защиты от дронов. " +
+            "Приложение может ошибочно определить движение и закрыть Стоянку.", "Включить", { confirming = false }) { change(true) }
+    }
+}
+
+@Composable
+private fun SettingConfirmation(message: String, action: String, dismiss: () -> Unit, confirm: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
+        Column(Modifier.background(LocalAppearanceColors.current["surface"], RoundedCornerShape(16.dp))
+            .verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+            ParkingNote(message)
+            Control(action, true, { dismiss(); confirm() }, Modifier.fillMaxWidth(), settings = true)
+            Control("Отмена", true, dismiss, Modifier.fillMaxWidth(), settings = true)
         }
     }
 }
