@@ -15,12 +15,14 @@ class LaunchAutostart(
     private val cancelled: () -> Boolean = { false },
     private val isPlaying: () -> Boolean = { false },
     private val isPlaybackStopping: () -> Boolean = { false },
+    private val window: Window = Window(),
 ) {
     private enum class Phase { Done, Pending, Focus, Probe, Selecting, Starting }
     @Volatile private var phase = Phase.Done
     val startingPlayback: Boolean get() = phase == Phase.Starting
     private var station: TuneTarget? = null
-    private var lastAttempt: Long? = null
+    /** Shared across receiver selections and rebindings on the adapter worker. */
+    class Window { internal var lastAttempt: Long? = null }
     private var probeAt = 0L
     private var revision = 0L
     private var transitionAt = 0L
@@ -40,7 +42,7 @@ class LaunchAutostart(
         noFocusChanged(false)
         this.station = station?.takeIf { enabled && module != null && isSelectableFrequency(it.band, it.frequencyKhz) }
         if (this.station == null) { event("skipped"); return }
-        if (lastAttempt?.let { clock() - it < 30000 } == true) { event("rate-limited"); return }
+        if (window.lastAttempt?.let { clock() - it < 30000 } == true) { event("rate-limited"); return }
         openedAt = clock()
         phase = Phase.Pending
         tick()
@@ -48,7 +50,7 @@ class LaunchAutostart(
 
     fun cancel() {
         generation++
-        if (phase == Phase.Probe || phase == Phase.Selecting) module?.cancelSelection()
+        if (phase == Phase.Probe || phase == Phase.Selecting || phase == Phase.Starting) module?.cancelSelection()
         if (phase != Phase.Done) event("cancelled")
         phase = Phase.Done
         releaseOwnedFocus()
@@ -90,7 +92,7 @@ class LaunchAutostart(
                 if (probe != null && module.stationRevision == probe.revision && clock() - probe.sentAt >= 3000) {
                     finish("probe-timeout"); return
                 }
-                lastAttempt = clock()
+                window.lastAttempt = clock()
                 phase = Phase.Focus
                 val token = generation
                 event("focus-request")
@@ -161,7 +163,7 @@ class LaunchAutostart(
     }
     private fun finish(result: String) {
         // The launch deadline includes rate-limit waits; it must discard any still queued target.
-        if (phase == Phase.Probe || phase == Phase.Selecting) module?.cancelSelection()
+        if (phase == Phase.Probe || phase == Phase.Selecting || phase == Phase.Starting) module?.cancelSelection()
         phase = Phase.Done
         releaseOwnedFocus()
         event(result)

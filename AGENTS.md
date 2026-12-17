@@ -16,7 +16,10 @@ API, USB host и audio route требуют измерений. VID/PID не у�
 Прямой push в `main` запрещён; merge по умолчанию выполняет пользователь.
 Временное исключение: Codex выполняет merge проверенных PR [плана из 14 пунктов](docs/plans/environment-optimization.md) по разрешению владельца от 16.11.2026 до завершения плана и успешного CI итогового main. Затем снова действует merge владельцем.
 Whitelist radio TX пуст, кроме команд из `docs/research/command-catalog.md`, внесённых решением владельца. У каждого Приёмника свой whitelist ([ADR 0007](docs/adr/0007-receivers.md)); для RTL-SDR он описывает управляющие передачи USB, запись EEPROM исключена.
-Исключение — автозапуск последней Станции (R25, [ADR 0005](docs/adr/0005-autostart-last-station.md)): playSelect/BAND у Модуля и разрешённые записи whitelist RTL-SDR (частота, выборка, усиление), один раз на запуск, при `lastPlayed`, на выбранном Приёмнике, с аудиофокусом, без автоповтора.
+Для SDR6 V4 после каждого подключения нужна ручная привязка на Стоянке по [R01](docs/architecture/rtl-sdr-v4-spec.md#привязка-sdr6-v4).
+До неё не запрашивай разрешение USB, не открывай устройство и не отправляй команды. Привязка сама не запускает звук.
+Автозапуск последней Станции разрешён по R25 ([ADR 0005](docs/adr/0005-autostart-last-station.md)) при включённой настройке, `lastPlayed` и аудиофокусе, один раз без автоповтора.
+Для автозапуска Модуля разрешены playSelect/BAND. Для выбранного SDR6 разрешён весь [проверенный запуск FM](docs/research/command-catalog.md#sdr6-v4-на-штатном-гу) только при повторном открытии приложения с действующей привязкой и разрешением USB.
 Исключены unknown radio/vendor commands, DFU, bootloader, EEPROM, factory/reset и firmware operations.
 Open/claim/line coding/DTR/RTS документируй отдельно от radio commands.
 Проект выпускается под GPL-3.0-or-later ([ADR 0006](docs/adr/0006-project-license.md)). Перед добавлением зависимости проверь её лицензию на совместимость с GPL-3.0.

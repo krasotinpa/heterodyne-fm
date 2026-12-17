@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import fm.heterodyne.app.audio.PlaybackService
+import fm.heterodyne.app.receiver.ReceiverProfiles
+import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.app.host.AndroidDrivingSpeedSource
 import fm.heterodyne.app.host.DrivingMonitor
 import fm.heterodyne.app.host.DrivingSpeedSource
@@ -36,7 +38,10 @@ open class StationsApplication : Application() {
         super.onCreate()
         val main = Handler(Looper.getMainLooper())
         session = StationsSession(this, main, onlineCatalog = ::onlineCatalog)
-        module = StationsModule(this, main, session, fixture = receiverFixture()) {
+        val fixture = receiverFixture()
+        // The preflight application must never discover or open a physical SDR.
+        val profiles = if (fixture == null) ReceiverProfiles.Module.withProfile(SdrProfile) else ReceiverProfiles.Module
+        module = StationsModule(this, main, session, profiles = profiles, fixture = fixture) {
             startForegroundService(Intent(this, PlaybackService::class.java))
         }
         diagnostics = StationsDiagnostics(this, main, module.usb)

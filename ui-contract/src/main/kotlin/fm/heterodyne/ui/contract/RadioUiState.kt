@@ -107,7 +107,14 @@ enum class Control {
 }
 
 @JvmInline value class ReceiverId(val value: String)
-data class ReceiverOption(val id: ReceiverId, val displayName: String)
+data class ReceiverOption(val id: ReceiverId, val displayName: String, val binding: ManualBinding? = null)
+
+/** A saved profile selection does not bind a new connection. */
+sealed interface ManualBinding {
+    data object Unavailable : ManualBinding
+    data class Candidate(val token: Long) : ManualBinding
+    data object Bound : ManualBinding
+}
 
 enum class ThemeChoice { Auto, Dark, Light }
 enum class ResolvedTheme { Dark, Light }

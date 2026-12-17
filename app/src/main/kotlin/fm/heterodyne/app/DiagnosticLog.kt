@@ -131,10 +131,13 @@ class DiagnosticLog(
 
     /** Callers supply diagnostic text only, without user or head-unit identifiers. */
     @Synchronized
-    override fun event(text: String) {
+    override fun event(text: String) = event(receiverKind, text)
+
+    @Synchronized
+    internal fun event(kind: ReceiverKind, text: String) {
         lastRx = null
         val escaped = text.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
-        write("${clock()} $receiverPrefix EVENT $escaped\n")
+        write("${clock()} receiver=${kind.value} EVENT $escaped\n")
     }
 
     @Synchronized

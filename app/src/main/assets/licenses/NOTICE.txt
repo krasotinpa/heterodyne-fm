@@ -1,0 +1,40 @@
+Heterodyne FM
+Copyright (C) 2026 Pavel Krasotin
+Лицензия: GPL-3.0-or-later (см. LICENSE).
+
+Приёмник SDR6 (ADR 0006)
+
+В состав libsdr6.so входит ограниченная сборка librtlsdr.
+Исходные файлы librtlsdr.c и tuner_r82xx.c распространяются под GPL-2.0-or-later.
+Copyright (C) 2012-2014 Steve Markgraf, 2012 Dimitri Stolnikov
+Copyright (C) 2013 Mauro Carvalho Chehab, 2013 Steve Markgraf
+https://github.com/rtlsdrblog/rtl-sdr-blog/tree/aed0ea19f3a273370a13c9009b96313c75d54c7b
+https://github.com/osmocom/rtl-sdr/tree/797f8143266d983c56d8f35d2d442527529dd8a5
+
+Адаптация Heterodyne FM от 17.12.2026 в third_party/rtl/fm.c и fm.h
+распространяется под GPL-3.0-or-later. Она ограничивает инициализацию,
+калибровку, настройку FM и остановку проверенным профилем SDR6.
+
+libusb 1.0.29 поставляется отдельно как libusb1.0.so под LGPL-2.1-or-later.
+Copyright © 2001 Johannes Erdfelt, 2007-2009 Daniel Drake, 2010-2013 Peter Stuge,
+2011 Vitali Lovich, 2012 Pete Batard, 2012-2013 RealVNC Ltd.,
+2012-2013 Hans de Goede, 2012-2023 Nathan Hjelm, 2014-2020 Chris Dickens,
+2019-2022 Google LLC. All rights reserved.
+https://github.com/libusb/libusb/tree/15a7ebb4d426c5ce196684347d2b7cafad862626
+
+Файл libusb/os/linux_usbfs.c изменён 17.12.2026. Сеанс без поиска устройств
+пропускает обход каталогов. При оборачивании дескриптора библиотека требует
+полный ответ 01 на GET_CONFIGURATION. Подстановка из кэша запрещена.
+Для замены совместимой библиотекой используйте исходники в third_party/rtl/libusb
+и сборку app/src/main/jni/Android.mk. Сохраните обе проверки при пересборке.
+
+Исходники соответствующей ревизии приложения и библиотек распространяются
+вместе со сборкой. Репозиторий проекта https://github.com/krasotinpa/heterodyne-fm
+Тексты лицензий в APK находятся в assets/licenses/GPL-3.0.txt
+и assets/licenses/libusb-LGPL-2.1.txt. Гарантия не предоставляется.
+
+Данные радиостанций: Heterodyne FM catalog contributors, CC BY 4.0.
+Источник и лицензия встроенного выпуска указаны в app/src/main/assets/catalog-NOTICE.txt.
+
+Таблица символов RDS G0 сверена с redsea (Oona Räisänen), лицензия ISC.
+Текст разрешения входит в APK как licenses/redsea-rds-g0.txt.

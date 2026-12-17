@@ -10,6 +10,7 @@ import fm.heterodyne.app.module.TuneResult
 import fm.heterodyne.app.module.isSelectableFrequency
 import fm.heterodyne.app.receiver.Receiver
 import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.ui.contract.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,10 @@ class ApplicationAdapter internal constructor(
     private var stations = screen.view()
     private var pause = module.transition.pause
     private var deadline = module.transition.pauseView(timeSource)
-    private val profiles = module.receiverKinds.map { ReceiverOption(ReceiverId(it.value), module.receiverName(it)) }.readOnly()
+    private val profiles get() = module.receiverKinds.map { kind ->
+        ReceiverOption(ReceiverId(kind.value), module.receiverName(kind),
+            module.sdrBinding.takeIf { kind == SdrProfile.kind })
+    }.readOnly()
     private val snapshots = MutableStateFlow(snapshot())
     override val state = snapshots.asStateFlow()
 
@@ -307,7 +311,8 @@ class ApplicationAdapter internal constructor(
                 val previous = settings.gpsLock
                 settings.apply(action.change) { id ->
                     module.cancelAutostart()
-                    module.usb.selectReceiver(ReceiverKind(id.value), valid) { epoch == access }
+                    val token = (action.change as? SettingChange.Receiver)?.bindingToken
+                    module.usb.selectReceiver(ReceiverKind(id.value), valid, token) { epoch == access && parked }
                 }
                 if (previous != settings.gpsLock) {
                     parking = Parking.Normal
@@ -355,7 +360,15 @@ class ApplicationAdapter internal constructor(
         is RadioAction.SelectRegion -> RejectReason.StaleContext.takeIf { stations.regions.none { it.id == action.id } }
         is RadioAction.DeleteObsoleteRegion -> RejectReason.StaleContext.takeIf { stations.regions.none { it.id == action.id && it.obsolete } }
         is RadioAction.ChangeSetting -> when (val change = action.change) {
-            is SettingChange.Receiver -> RejectReason.Unsupported.takeIf { profiles.none { it.id == change.id } }
+            is SettingChange.Receiver -> {
+                val option = profiles.singleOrNull { it.id == change.id }
+                when (val manual = option?.binding) {
+                    null -> RejectReason.Unsupported.takeIf { option == null || change.bindingToken != null }
+                    ManualBinding.Unavailable -> RejectReason.NotConnected
+                    ManualBinding.Bound -> RejectReason.IncompatibleState
+                    is ManualBinding.Candidate -> RejectReason.StaleContext.takeIf { manual.token != change.bindingToken }
+                }
+            }
             is SettingChange.SeekLimit -> if (!isModule) RejectReason.Unsupported else RejectReason.InvalidInput.takeUnless { change.seconds in 10..60 step 5 }
             is SettingChange.Ps -> RejectReason.Unsupported.takeUnless { module.capabilities.rds }
             is SettingChange.TransitionSignal -> RejectReason.Unsupported.takeUnless { isModule }

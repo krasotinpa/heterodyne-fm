@@ -5,6 +5,11 @@ import fm.heterodyne.ui.contract.RdsGroupRate
 import fm.heterodyne.ui.contract.RdsTextView
 import fm.heterodyne.app.receiver.ReceiverRds
 import fm.heterodyne.app.reason
+import fm.heterodyne.app.host.description
+import fm.heterodyne.app.sdr.SdrProfile
+import fm.heterodyne.app.sdr.SdrReceiver
+import fm.heterodyne.app.sdr.isSdrCandidate
+import fm.heterodyne.ui.contract.ManualBinding
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -36,6 +41,7 @@ class AndroidUsbAdapter(
     private val autostartPlayback: ((Boolean) -> Unit) -> Unit = { it(false) },
     private val noFocusChanged: (Boolean) -> Unit = {},
     private val readLaunchStation: ((TuneTarget?) -> Unit) -> Unit = { it(null) },
+    private val lastFmKhz: () -> Int? = { null },
     private val profiles: ReceiverProfiles = ReceiverProfiles.Module,
     private val additionalReceivers: List<Receiver> = emptyList(),
     private val fixture: fm.heterodyne.app.receiver.ReceiverFixture? = null,
@@ -109,11 +115,27 @@ class AndroidUsbAdapter(
                     else fm.heterodyne.app.receiver.ReceiverKind("preflight")).also {
                 it.buildVersion(context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown")
             }
-        }, priority = { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) })
+        }, eventKind = { selection.selectedKind.takeIf { fixture == null } },
+            priority = { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) })
     }
     private val hardwareTransport by lazy { AndroidUsbTransport(manager) { audio.stop() } }
     private val transport: UsbTransport get() = fixture?.transport ?: hardwareTransport
     private var activeDeviceId: String? = null
+    private val attachment = SdrAttachment()
+    private val sdr by lazy {
+        if (fixture == null && SdrProfile.kind in profiles.kinds) SdrReceiver(context, log::event) else null
+    }
+    private val attachmentEpoch = java.util.concurrent.atomic.AtomicLong()
+    private var observedEpoch = 0L
+    private var lastCandidates = emptySet<String>()
+    private var nextInventoryAt = 0L
+    private fun boundSdr() = if (selection.selectedKind == SdrProfile.kind) sdr else null
+    private fun binding(): ManualBinding = when {
+        attachment.offer != null -> ManualBinding.Candidate(checkNotNull(attachment.offer))
+        activeDeviceId?.let(attachment::allows) == true -> ManualBinding.Bound
+        else -> ManualBinding.Unavailable
+    }
+
     private var permissionEpoch = 0L
     private var openingStation: TuneTarget? = null
     private var pendingOpening = false
@@ -190,7 +212,7 @@ class AndroidUsbAdapter(
     private fun audioActive() = receiver?.audioCounters?.state in listOf(AudioState.Starting, AudioState.Playing)
     private fun playbackActive() = playbackServiceActive || audioActive() || focus.playbackActive
     private val routedReceivers by lazy {
-        additionalReceivers.map { control ->
+        (additionalReceivers + listOfNotNull(sdr)).map { control ->
             if (control is FmIqInput) {
                 val source = FmPcmSource(control, millis = android.os.SystemClock::elapsedRealtime)
                 MonoFmReceiver(control, source, createPlayback(source, null))
@@ -201,6 +223,7 @@ class AndroidUsbAdapter(
         fm.heterodyne.app.receiver.ReceiverKind.Module -> controller
         else -> routedReceivers.singleOrNull { it.kind == selection.selectedKind }
     }
+    private val launchWindow = LaunchAutostart.Window()
     private var launchInstance: LaunchAutostart? = null
     private val launch: LaunchAutostart get() = launchInstance ?: createLaunch().also { launchInstance = it }
     private fun createLaunch() = LaunchAutostart(receiver, log,
@@ -229,7 +252,7 @@ class AndroidUsbAdapter(
         },
         noFocusChanged = { denied -> val token = launchGeneration; postCurrent { if (!denied || !cancellation.isCancelled(token)) noFocusChanged(denied) } },
         cancelled = { cancellation.isCancelled(launchGeneration) },
-        isPlaying = ::playbackActive, isPlaybackStopping = { playbackStopping })
+        isPlaying = ::playbackActive, isPlaybackStopping = { playbackStopping }, window = launchWindow)
 
     fun openingGeneration(): Long = cancellation.capture()
     fun openApplication(station: TuneTarget?, generation: Long) {
@@ -246,6 +269,8 @@ class AndroidUsbAdapter(
         if (!pendingOpening || !selection.discovered || receiver == null) return
         pendingOpening = false
         if (android.os.SystemClock.elapsedRealtime() - openingRequestedAt >= 30000) return
+        if (selection.selectedKind == SdrProfile.kind &&
+            (binding() != ManualBinding.Bound || receiver?.state != ConnectionState.Observing)) return
         launch.open(autostartEnabled(), openingStation)
     }
     fun cancelAutostart() {
@@ -297,9 +322,44 @@ class AndroidUsbAdapter(
     private val instance = java.util.UUID.randomUUID().toString()
     private var started = false
     private var polling: java.util.concurrent.ScheduledFuture<*>? = null
+    // No implicit attach filter for the generic Realtek VID/PID. Some hosts only
+    // deliver the attach intent to activities, so also refresh the passive list.
+    private fun pollCandidates() {
+        if (fixture != null || SdrProfile.kind !in profiles.kinds) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < nextInventoryAt) return
+        nextInventoryAt = now + 1000
+        val ids = try {
+            manager.deviceList.values.filter { it.isSdrCandidate() }.map { it.deviceName }.toSet()
+        } catch (_: Exception) { emptySet() }
+        if (ids == lastCandidates) return
+        updateCandidates(ids)
+        if (!selection.discovered && ids.size == 1) {
+            try { discover() } catch (_: Exception) { receiverError() }
+        } else publishSelection()
+    }
+    private fun updateCandidates(ids: Set<String>) {
+        lastCandidates = ids
+        attachment.observe(ids.toList())
+        val active = activeDeviceId
+        if (selection.selectedKind == SdrProfile.kind && active != null && !attachment.allows(active)) {
+            moduleGone(active)
+            attachment.observe(ids.toList())
+        }
+    }
+
     private val broadcasts = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+            if (device != null && device.vendorId == SdrProfile.vendorId && device.productId == SdrProfile.productId) {
+                when (intent.action) {
+                    UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                        attachmentEpoch.incrementAndGet()
+                        sdr?.detached(device.deviceName)
+                    }
+                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> attachmentEpoch.incrementAndGet()
+                }
+            }
             worker.execute {
                 try {
                     when (intent.action) {
@@ -315,6 +375,11 @@ class AndroidUsbAdapter(
                             val token = uri.lastPathSegment?.toLongOrNull() ?: return@execute
                             val current = manager.deviceList[activeDeviceId]
                             receiver?.permissionResult(token, current != null && manager.hasPermission(current))
+                            if (boundSdr()?.state == ConnectionState.DeviceFound) {
+                                // A new permission attempt also needs an explicit parked confirmation.
+                                activeDeviceId?.let(::moduleGone)
+                                discover()
+                            }
                             publishSelection()
                         }
                     }
@@ -327,14 +392,16 @@ class AndroidUsbAdapter(
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            addAction(permissionAction)
         }
-        if (fixture == null) {
-            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(broadcasts, filter, Context.RECEIVER_NOT_EXPORTED)
-            else context.registerReceiver(broadcasts, filter)
+        // USB permission replies have a URI, while attach and detach have no data.
+        val permission = IntentFilter(permissionAction).apply { addDataScheme("heterodyne-usb") }
+        if (fixture == null) for (events in listOf(filter, permission)) {
+            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(broadcasts, events, Context.RECEIVER_NOT_EXPORTED)
+            else context.registerReceiver(broadcasts, events)
         }
         started = true
         polling = worker.scheduleWithFixedDelay({
+            pollCandidates()
             if (selection.selectedKind == fm.heterodyne.app.receiver.ReceiverKind.Module) {
                 audio.receive()
                 if (audio.moduleDetached) controller.deviceId?.let { moduleGone(it) }
@@ -342,6 +409,10 @@ class AndroidUsbAdapter(
                 if (controller.capabilities.rds) publishSelection()
             } else {
                 (receiver as? MonoFmReceiver)?.playback?.receive()
+                if (activeDeviceId != null && boundSdr()?.state == ConnectionState.Disconnected) {
+                    activeDeviceId?.let(::moduleGone)
+                    discover()
+                }
                 publishSelection()
             }
             launch.tick()
@@ -373,7 +444,10 @@ class AndroidUsbAdapter(
                 return@execute
             }
             playbackStopped = stopped
-            val playing = receiver?.playAudio() == true
+            val rtl = boundSdr()
+            val ready = rtl == null || rtl.preparePlayback(lastFmKhz() ?: 90300)
+            val playing = ready && valid() && receiver?.playAudio() == true
+            if (rtl != null && !playing && !audioActive()) rtl.stopAudio()
             completed?.let { completeAutostart(it, playing) }
             if (playing || audioActive()) main.post { if (valid() && playbackServiceActive) started() }
             if (!playing && !audioActive()) finishPlayback()
@@ -398,6 +472,10 @@ class AndroidUsbAdapter(
         if (activeDeviceId != deviceId) return
         activeDeviceId = null
         permissionEpoch++
+        if (selection.selectedKind == SdrProfile.kind) {
+            sdr?.detached(deviceId)
+            attachment.invalidate()
+        }
         if (selection.selectedKind != fm.heterodyne.app.receiver.ReceiverKind.Module) {
             connectionGeneration++
             launch.cancel()
@@ -411,9 +489,14 @@ class AndroidUsbAdapter(
         controller.detach(deviceId)
         audio.acknowledgeDetach()
     }
-    fun selectReceiver(kind: fm.heterodyne.app.receiver.ReceiverKind, current: () -> Boolean, parked: () -> Boolean) {
+    fun selectReceiver(kind: fm.heterodyne.app.receiver.ReceiverKind, current: () -> Boolean, bindingToken: Long?, parked: () -> Boolean) {
         worker.execute {
-            if (!current() || !parked() || kind !in profiles.kinds || kind == selection.selectedKind) return@execute
+            val manual = kind == SdrProfile.kind
+            if (!current() || !parked() || kind !in profiles.kinds) return@execute
+            if (manual) {
+                if (bindingToken == null || bindingToken != attachment.offer ||
+                    attachmentEpoch.get() != observedEpoch) return@execute
+            } else if (kind == selection.selectedKind || bindingToken != null) return@execute
             pendingOpening = false
             launch.cancel()
             // stopAudio ждёт завершения звукового потока до закрытия USB (ADR 0004).
@@ -422,7 +505,19 @@ class AndroidUsbAdapter(
             activeDeviceId = null
             permissionEpoch++
             // Закрытие USB синхронное: движение могло начаться за это время (R28). Тогда остаётся прежний выбор.
-            if (!selection.select(kind, parked())) { publishSelection(); discover(); return@execute }
+            if (manual) {
+                if (attachmentEpoch.get() != observedEpoch || !attachment.confirm(bindingToken, parked())) {
+                    publishSelection()
+                    discover()
+                    return@execute
+                }
+            } else attachment.invalidate()
+            if (kind != selection.selectedKind && !selection.select(kind, parked())) {
+                attachment.invalidate()
+                publishSelection()
+                discover()
+                return@execute
+            }
             connectionGeneration++
             launchInstance = null
             publishSelection()
@@ -443,7 +538,8 @@ class AndroidUsbAdapter(
             }?.let { RdsTextView(it.ps, it.radioText) }
         } else null
         val next = ReceiverObservation(connectionGeneration, selection.selectedKind, selected?.capabilities,
-            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds)
+            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds,
+            binding())
         if (published == next) return
         val previous = published
         published = next
@@ -458,20 +554,29 @@ class AndroidUsbAdapter(
 
     private var fixtureConnected = true
     internal fun setFixtureConnected(connected: Boolean) {
-        val current = checkNotNull(fixture)
+        checkNotNull(fixture)
         worker.execute {
             if (fixtureConnected != connected) {
                 fixtureConnected = connected
-                if (!connected) moduleGone(current.profile.deviceId)
+                if (!connected) activeDeviceId?.let(::moduleGone)
                 discover()
             }
         }
     }
 
     private fun discover() {
-        val devices = fixture?.let { if (fixtureConnected) listOf(it.profile) + it.otherDevices else it.otherDevices } ?: manager.deviceList.values.mapNotNull { device ->
-            UsbDiscovery.find(device.description(), profiles)
+        val epoch = attachmentEpoch.get()
+        val devices = fixture?.let {
+            if (fixtureConnected) listOf(it.profile) + it.otherDevices else it.otherDevices.filterNot { profile -> profile.kind == SdrProfile.kind }
+        } ?: manager.deviceList.values.mapNotNull { device ->
+            val profile = UsbDiscovery.find(device.description(), profiles)
+            profile?.takeIf { it.kind != SdrProfile.kind || device.isSdrCandidate() }
         }
+        if (epoch != observedEpoch) {
+            attachment.invalidate()
+            observedEpoch = epoch
+        }
+        updateCandidates(devices.filter { it.kind == SdrProfile.kind }.map { it.deviceId }.toSet())
         val before = selection.selectedKind
         selection.discover(devices)
         if (before != selection.selectedKind) { connectionGeneration++; launchInstance?.cancel(); launchInstance = null }
@@ -479,6 +584,8 @@ class AndroidUsbAdapter(
         startPendingOpening()
         val selected = receiver ?: return
         val profile = devices.firstOrNull { it.kind == selection.selectedKind } ?: return
+        if (profile.kind == SdrProfile.kind &&
+            (!attachment.allows(profile.deviceId) || epoch != attachmentEpoch.get() || activeDeviceId != null)) return
         if (selected === controller && controller.deviceId != null && controller.deviceId != profile.deviceId) return
         activeDeviceId = profile.deviceId
         selected.found(profile)
@@ -521,26 +628,10 @@ private class MonoFmReceiver(private val control: Receiver, private val source: 
         if (retry && source.stopPending) {
             try { source.close() } catch (_: Exception) { return false }
         }
-        return !source.stopPending
+        return !source.stopPending && (control !is SdrReceiver || control.stopAudio())
     }
     override fun close() { if (stopAudio()) control.close() }
 }
-
-private fun UsbDevice.description() = UsbDescription(deviceName, vendorId, productId,
-    (0 until interfaceCount).map { index ->
-        val item = getInterface(index)
-        UsbInterfaceDescription(
-            number = item.id,
-            deviceClass = item.interfaceClass,
-            alternate = item.alternateSetting,
-            subclass = item.interfaceSubclass,
-            protocol = item.interfaceProtocol,
-            endpoints = (0 until item.endpointCount).map {
-                val ep = item.getEndpoint(it)
-                UsbEndpointDescription(ep.address, ep.type, ep.maxPacketSize)
-            },
-        )
-    })
 
 /**
  * USB lifecycle is separate from radio commands; only ModuleController owns TX policy.
@@ -632,4 +723,4 @@ internal fun moduleWorker() = Executors.newSingleThreadScheduledExecutor { task 
 data class ReceiverObservation(val generation: Long, val kind: fm.heterodyne.app.receiver.ReceiverKind?,
     val capabilities: fm.heterodyne.app.receiver.ReceiverCapabilities?, val connection: ConnectionState,
     val tuning: TransitionSnapshot, val audio: AudioState, val rdsGroups: RdsGroupRate? = null,
-    val rds: RdsTextView? = null)
+    val rds: RdsTextView? = null, val sdrBinding: ManualBinding = ManualBinding.Unavailable)
