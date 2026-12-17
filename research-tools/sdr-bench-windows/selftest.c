@@ -175,7 +175,7 @@ static BOOL admitted(HANDLE file)
 static ULONGLONG WINAPI ticks(void);
 static DWORD WINAPI wait_event(HANDLE event, DWORD ms);
 static const struct bench_api api = {
-    init, query, pipe_info, control, finish, free_iface, cancel, ticks, wait_event, admitted
+    init, query, pipe_info, control, finish, free_iface, cancel, ticks, wait_event, NULL, admitted
 };
 
 static unsigned cycles_tested;
@@ -222,9 +222,7 @@ static ULONGLONG WINAPI windows_us(void)
     LARGE_INTEGER counter, frequency;
     CHECK(QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0);
     CHECK(QueryPerformanceCounter(&counter));
-    /* Split whole seconds before multiplying to avoid overflow on long uptimes. */
-    return (ULONGLONG)(counter.QuadPart / frequency.QuadPart) * 1000000 +
-           (ULONGLONG)(counter.QuadPart % frequency.QuadPart) * 1000000 / (ULONGLONG)frequency.QuadPart;
+    return counter_us(counter, frequency);
 }
 
 static void test_deadlines(void)

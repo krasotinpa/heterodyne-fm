@@ -9,8 +9,14 @@
 #error Build the x64 stand.
 #endif
 
-/* Call signatures match WinUSB and CancelIoEx. This executable supplies only
- * a model of MI_00. It has no USB device discovery or device-path input. */
+/* Split whole seconds before multiplying to avoid overflow on long uptimes. */
+static inline ULONGLONG counter_us(LARGE_INTEGER counter, LARGE_INTEGER frequency)
+{
+    return (ULONGLONG)(counter.QuadPart / frequency.QuadPart) * 1000000 +
+           (ULONGLONG)(counter.QuadPart % frequency.QuadPart) * 1000000 / (ULONGLONG)frequency.QuadPart;
+}
+
+/* Both programs use the Windows ABI. Only windows.c binds the physical APIs. */
 typedef BOOL (WINAPI *initialize_fn)(HANDLE, PWINUSB_INTERFACE_HANDLE);
 
 struct bench_api {
@@ -23,6 +29,7 @@ struct bench_api {
     BOOL (WINAPI *cancel)(HANDLE, LPOVERLAPPED);
     ULONGLONG (WINAPI *now_us)(void);
     DWORD (WINAPI *wait_event)(HANDLE, DWORD);
+    BOOL (*step)(const char *name);
     BOOL (*admitted)(HANDLE file); /* Identified session, still present, tuner idle. */
 };
 
@@ -32,6 +39,10 @@ struct bench_result {
     DWORD drain_error;
     DWORD free_error;
     DWORD close_error;
+    DWORD event_error;
+    ULONGLONG elapsed_us;
+    ULONG count;
+    BYTE config;
 };
 
 /* Takes ownership of the supplied file handle. */
