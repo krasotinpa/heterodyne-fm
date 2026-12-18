@@ -8,6 +8,7 @@ import unittest
 
 SUPPORT = Path(__file__).resolve().parents[2] / "build-support"
 BENCHES = {"motion-hu", "sdr-hu", "sdr-bench"}
+FULL = {"python", "product", *BENCHES}
 
 
 class ValidationSelectionTest(unittest.TestCase):
@@ -49,13 +50,16 @@ class ValidationSelectionTest(unittest.TestCase):
         return subprocess.run(["bash", "build-support/validate.sh", "plan", *args],
                               cwd=self.root, env=self.env, text=True, capture_output=True)
 
-    def assertPlan(self, expected, *args):
+    def assertPlan(self, expected, *args, missing_base=False):
         result = self.plan(*args)
         self.assertEqual(0, result.returncode, result.stderr)
         lines = result.stdout.splitlines()
         self.assertEqual(expected, {line.split()[1] for line in lines if line.startswith("RUN ")}, lines)
         for group in {"python", "product", "winusb"} | BENCHES:
-            if group not in expected:
+            if group == "winusb" and missing_base:
+                self.assertIn("UNKNOWN winusb", result.stdout)
+                self.assertNotIn("SKIP winusb", result.stdout)
+            elif group not in expected:
                 self.assertTrue(any(line.startswith(f"SKIP {group} ") for line in lines), lines)
         self.assertFalse((self.root / "invoked").exists())
         return result.stdout
@@ -70,35 +74,42 @@ class ValidationSelectionTest(unittest.TestCase):
             "docs/design/v1/tokens.md": {"python", "product"},
             "docs/design/v1/tokens.json": {"python", "product"},
             "docs/architecture/ui-contract-spec.md": {"python", "product"},
-            "docs/plans/g4-2-windows-plan.md": {"python"},
-            "research-tools/sdr-bench-windows/cycle.c": {"python", "winusb"},
+            "docs/plans/g4-2-windows-plan.md": FULL,
+            "research-tools/sdr-bench-windows/cycle.c": FULL | {"winusb"},
+            "research-tools/sdr-bench-windows/check.sh": FULL | {"winusb"},
+            ".github/workflows/sdr6-winusb.yml": FULL | {"winusb"},
+            "docs/research/command-catalog.md": FULL | {"winusb"},
             "app/src/main/jni/sdr6.c": {"python", "product"},
             "app/src/gpsCheck/AndroidManifest.xml": {"python", "product"},
             "ui-compose/src/test/resources/screenshots/test.png": {"python", "product"},
             "third_party/rtl/fm.c": {"python", "product"},
-            "tests/build_version/test_version_name.py": {"python"},
+            "tests/build_version/test_version_name.py": FULL,
         }
         for module in BENCHES:
             cases[f"research-tools/{module}/src/name with spaces.kt"] = {"python", module}
         for path, groups in cases.items():
             with self.subTest(path=path):
                 file = self.write(path)
-                self.assertPlan(groups)
-                file.unlink()
+                try:
+                    self.assertPlan(groups)
+                finally:
+                    file.unlink()
 
     def test_local_branch_index_worktree_and_new_files_are_unioned(self):
         self.write("app/src/new.kt")
+        self.write("research-tools/sdr-hu/src/existing.kt")
         self.commit()
         self.write("research-tools/motion-hu/src/one.kt")
         self.git("add", ".")
-        self.write("research-tools/sdr-hu/build.gradle.kts", "edited")
+        self.write("research-tools/sdr-hu/src/existing.kt", "edited")
         self.write("research-tools/sdr-bench/src/tab\tand\nnewline.kt")
         self.assertPlan({"python", "product", *BENCHES})
 
     def test_rename_checks_both_sides_and_deleting_a_module_keeps_no_dangling_task(self):
         file = self.write("research-tools/sdr-hu/src/file.kt")
         self.git("update-ref", "refs/remotes/origin/main", self.commit())
-        target = self.root / "research-tools/motion-hu/new.kt"
+        target = self.root / "research-tools/motion-hu/src/new.kt"
+        target.parent.mkdir()
         file.rename(target)
         self.git("add", ".")
         self.assertPlan({"python", "sdr-hu", "motion-hu"})
@@ -106,21 +117,23 @@ class ValidationSelectionTest(unittest.TestCase):
         self.git("add", ".")
         self.assertPlan({"python", "sdr-hu"})
         shutil.rmtree(self.root / "research-tools/sdr-hu")
-        self.assertPlan({"python", "product", "motion-hu", "sdr-bench", "winusb"})
+        self.assertPlan(FULL - {"sdr-hu"})
 
     def test_empty_unknown_and_shared_inputs_require_full_validation(self):
-        full = {"python", "product", "winusb", *BENCHES}
-        self.assertPlan(full)
-        for path in ("unknown.md", "docs/new/unknown.md", "docs/research/command-catalog.md",
+        self.assertPlan(FULL)
+        for path in ("unknown.md", "docs/new/unknown.md", "research-tools/motion-hu/build.gradle.kts",
                      "settings.gradle.kts", "gradle/libs.versions.toml", ".github/workflows/ci.yml",
                      "build-support/version_name.py", "ui-contract/src/testFixtures/x.kt",
                      "research-tools/sdr6-winusb-cycle/fm.c"):
             with self.subTest(path=path):
-                file = self.write(path)
-                self.assertPlan(full)
-                file.unlink()
+                file = self.write(path, "modified")
+                self.assertPlan(FULL)
+                if path.endswith("build.gradle.kts"):
+                    file.write_text("fixture")
+                else:
+                    file.unlink()
         self.write("build-support/validate.sh", (SUPPORT / "validate.sh").read_text() + "\n")
-        self.assertPlan(full)
+        self.assertPlan(FULL)
 
     def test_pr_uses_merge_base_and_push_uses_the_entire_range(self):
         self.write("research-tools/motion-hu/src/one.kt")
@@ -138,9 +151,8 @@ class ValidationSelectionTest(unittest.TestCase):
     def test_missing_base_expands_the_plan_and_unexpected_failure_is_not_success(self):
         self.write("docs/acceptance/more.md")
         self.git("update-ref", "-d", "refs/remotes/origin/main")
-        full = {"python", "product", "winusb", *BENCHES}
-        self.assertIn("fallback", self.assertPlan(full))
-        self.assertPlan(full, "push", "0" * 40, self.base)
+        self.assertIn("fallback", self.assertPlan(FULL, missing_base=True))
+        self.assertPlan(FULL, "push", "0" * 40, self.base, missing_base=True)
         self.assertNotEqual(0, self.plan("push", self.base).returncode)
         self.write("build-support/validation_selection.py", "raise RuntimeError('broken classifier')")
         self.assertNotEqual(0, self.plan().returncode)
@@ -200,10 +212,7 @@ class ValidationSelectionTest(unittest.TestCase):
         self.assertFalse((self.root / "invoked").exists())
 
     def test_changed_mixed_diff_runs_both_python_suites_and_propagates_gradle_failure(self):
-        for suite in ("research", "build_version"):
-            self.write(f"tests/{suite}/test_fixture.py",
-                       "import unittest\nfrom pathlib import Path\nclass Fixture(unittest.TestCase):\n"
-                       f'    def test_run(self): Path(".git/{suite}").touch()\n')
+        self.fixture_suites()
         self.git("update-ref", "refs/remotes/origin/main", self.commit())
         self.write("docs/acceptance/change.md")
         self.write("app/src/new.kt")
@@ -231,13 +240,14 @@ class ValidationSelectionTest(unittest.TestCase):
         self.assertEqual("mode=full", self.ci("push", "0" * 40, docs))
         self.write("docs/design/v1/tokens.md")
         head = self.commit()
-        self.assertEqual("mode=full", self.ci("push", docs, head))
+        self.assertEqual("mode=product", self.ci("push", docs, head))
         self.assertNotEqual("mode=docs", self.ci("push", self.base, docs))
         for path in ("docs/plans/g4-2-windows-plan.md", "research-tools/motion-hu/src/file.kt",
                      "docs/research/command-catalog.md", "docs/new/unknown.md", "app/src/other.kt"):
             self.write(path)
             previous, head = head, self.commit()
-            self.assertEqual("mode=full", self.ci("push", previous, head), path)
+            expected = {"research-tools/motion-hu/src/file.kt": "motion-hu", "app/src/other.kt": "product"}
+            self.assertEqual("mode=" + expected.get(path, "full"), self.ci("push", previous, head), path)
         self.write("docs/acceptance/appendix.md")
         tip = self.commit()
         self.assertEqual("mode=full", self.ci("pull_request", docs, tip))
@@ -272,7 +282,7 @@ class ValidationSelectionTest(unittest.TestCase):
         path = self.root / "docs/acceptance/report.md"
         path.unlink()
         path.symlink_to("../../gradlew")
-        self.assertPlan({"python", "product", "winusb", *BENCHES})
+        self.assertPlan(FULL)
         self.assertEqual("mode=full", self.ci("push", self.base, self.commit()))
         path.unlink()
         path.write_bytes(b"not\0markdown")
@@ -316,4 +326,128 @@ class ValidationSelectionTest(unittest.TestCase):
 
     def test_executable_in_index_cannot_hide_behind_plain_worktree_text(self):
         self.git("update-index", "--chmod=+x", "docs/acceptance/report.md")
-        self.assertPlan({"python", "product", "winusb", *BENCHES})
+        self.assertPlan(FULL)
+
+    def fixture_suites(self):
+        for suite in ("research", "build_version"):
+            self.write(f"tests/{suite}/test_fixture.py",
+                       "import unittest\nfrom pathlib import Path\nclass Fixture(unittest.TestCase):\n"
+                       f'    def test_run(self): Path(".git/{suite}").touch()\n')
+
+    def trace_tools(self):
+        self.write(".gitignore", "__pycache__/\nbuild/\n")
+        self.fixture_suites()
+        self.write("gradlew", """#!/bin/sh
+echo "$*" >> .git/gradle
+if [ "$1" != -p ]; then
+    for variant in debug preflight; do
+        directory=app/build/outputs/apk/$variant
+        mkdir -p "$directory"
+        echo fixture > "$directory/app-$variant.apk"
+    done
+    exit "${ROOT_EXIT:-0}"
+fi
+""").chmod(0o755)
+        self.git("update-ref", "refs/remotes/origin/main", self.commit())
+
+    def test_every_standalone_bench_runs_only_its_checks(self):
+        self.trace_tools()
+        for module in BENCHES:
+            with self.subTest(module=module):
+                file = self.write(f"research-tools/{module}/src/main/Test.kt")
+                result = self.gate()
+                self.assertEqual(0, result.returncode, result.stderr)
+                trace = self.root / ".git/gradle"
+                self.assertEqual([f":{module}:testDebugUnitTest :{module}:lintDebug :{module}:assembleDebug"],
+                                 trace.read_text().splitlines())
+                self.assertNotIn("app-debug.apk", result.stdout)
+                for suite in ("research", "build_version"):
+                    marker = self.root / ".git" / suite
+                    self.assertTrue(marker.exists())
+                    marker.unlink()
+                trace.unlink()
+                file.unlink()
+
+    def test_product_keeps_both_ui_boundaries_all_product_tasks_and_hashes(self):
+        self.trace_tools()
+        self.write("ui-contract/src/main/Radio.kt")
+        result = self.gate()
+        self.assertEqual(0, result.returncode, result.stderr)
+        consumer, standalone, root = (self.root / ".git/gradle").read_text().splitlines()
+        self.assertEqual("-p build-support/ui-contract-consumer check", consumer)
+        self.assertEqual("-p build-support/ui-compose-standalone :ui-compose:assembleDebug "
+                         ":ui-sandbox:checkSandboxIsolation", standalone)
+        expected = [":ui-contract:test", ":app:assemblePreflight"]
+        for module in ("app", "ui-compose", "ui-sandbox"):
+            expected.extend([f":{module}:test", f":{module}:lint", f":{module}:assembleDebug"])
+        self.assertCountEqual(expected, root.split())
+        for variant in ("debug", "preflight"):
+            self.assertIn(f"app-{variant}.apk", result.stdout)
+
+    def test_mixed_selection_is_the_same_locally_and_in_ci_and_propagates_failure(self):
+        self.trace_tools()
+        self.write("research-tools/sdr-hu/src/test/Inventory.kt")
+        self.write("research-tools/motion-hu/src/main/Speed.kt")
+        self.write("app/src/main/Receiver.kt")
+        self.write("docs/test-plan.md")
+        head = self.commit()
+        base = self.git("rev-parse", "origin/main")
+        for event in ("pull_request", "push"):
+            mode = self.ci(event, base, head)
+            self.assertEqual("mode=product motion-hu sdr-hu", mode)
+        result = self.gate(ROOT_EXIT="48")
+        self.assertEqual(48, result.returncode, result.stderr)
+        trace = self.root / ".git/gradle"
+        local = trace.read_text()
+        self.assertIn(":app:assemblePreflight", local)
+        self.assertIn(":motion-hu:lintDebug", local)
+        self.assertIn(":sdr-hu:testDebugUnitTest", local)
+        self.assertNotIn(":sdr-bench:", local)
+        self.assertNotIn("app-debug.apk", result.stdout)
+        trace.unlink()
+        ci = self.gate("ci-android", ANDROID_GATE=mode.removeprefix("mode="))
+        self.assertEqual(0, ci.returncode, ci.stderr)
+        self.assertEqual(local, trace.read_text())
+
+    def test_common_and_unknown_changes_keep_full_gate_without_explicit_deleted_tasks(self):
+        self.trace_tools()
+        self.write("research-tools/sdr-hu/src/main/File.kt")
+        for path in ("settings.gradle.kts", "build-support/version_name.py", "gradle/libs.versions.toml",
+                     "ui-contract/src/testFixtures/Test.kt", "docs/new/unknown.md", ".github/workflows/ci.yml"):
+            with self.subTest(path=path):
+                file = self.write(path)
+                self.assertEqual(0, self.gate().returncode)
+                trace = self.root / ".git/gradle"
+                self.assertEqual("test lint assembleDebug assemblePreflight", trace.read_text().splitlines()[-1])
+                trace.unlink()
+                file.unlink()
+        shutil.rmtree(self.root / "research-tools/sdr-hu")
+        self.assertEqual(0, self.gate().returncode)
+        self.assertNotIn(":sdr-hu:", trace.read_text())
+
+    def test_unknown_ci_dispatch_does_not_run_gradle(self):
+        for invalid in ("", "docs", "sdr-hu --offline", "product\nfull", "unregistered"):
+            self.assertNotEqual(0, self.gate("ci-android", ANDROID_GATE=invalid).returncode)
+        self.assertFalse((self.root / "invoked").exists())
+
+    def test_mixed_non_text_document_does_not_narrow_the_full_gate(self):
+        self.write("app/src/new.kt")
+        self.write("docs/test-plan.md", "binary\0")
+        self.assertPlan(FULL)
+
+    def test_build_scripts_inside_sources_keep_the_full_gate(self):
+        for path in ("app/src/main/jni/Android.mk", "app/src/main/jni/Application.mk",
+                     "app/src/test/jni/test.sh", "research-tools/sdr-bench/src/main/jni/Android.mk"):
+            with self.subTest(path=path):
+                file = self.write(path)
+                self.assertPlan(FULL)
+                file.unlink()
+
+    def test_documentation_checks_are_kept_alongside_android_selection(self):
+        self.write("research-tools/sdr-hu/src/main/File.kt")
+        self.write("docs/test-plan.md", "[bad](missing.md)\n")
+        head = self.commit()
+        self.assertIn("missing.md", self.gate().stderr)
+        self.assertIsInstance(self.ci("push", self.base, head), int)
+        self.write("docs/test-plan.md", "[report](acceptance/report.md)\n")
+        self.assertEqual("mode=sdr-hu", self.ci("push", self.base, self.commit()))

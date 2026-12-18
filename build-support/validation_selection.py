@@ -1,4 +1,4 @@
-"""Choose the documentation gate or report a candidate plan for further splits."""
+"""Select the same offline checks locally and in CI."""
 import argparse
 import os
 import re
@@ -10,7 +10,8 @@ import xml.etree.ElementTree as ET
 
 
 BENCHES = ("motion-hu", "sdr-hu", "sdr-bench")
-GROUPS = ("python", "product", *BENCHES, "winusb")
+ANDROID = ("product", *BENCHES)
+GROUPS = ("python", *ANDROID, "winusb")
 
 
 def git(*args):
@@ -37,7 +38,9 @@ def changes(event, refs, checkout):
     print(f"Range {event} {base}..{head}", file=sys.stderr)
     data = diff(base, head)
     if event == "pull_request" and git("show", "-s", "--format=%P", "HEAD").decode().split() == refs:
-        data += diff(refs[0], checkout)
+        merged = diff(refs[0], checkout)
+        if not set(merged.split(b"\0")) <= set(data.split(b"\0")):
+            raise ValueError("unexpected files in merge checkout")
     if event == "local":
         data += diff("--cached") + diff() + git("ls-files", "-zo", "--exclude-standard")
     if data and not data.endswith(b"\0"):
@@ -46,17 +49,21 @@ def changes(event, refs, checkout):
 
 
 def affected(path):
-    if path.startswith("ui-contract/src/testFixtures/") or path == "docs/research/command-catalog.md":
+    if path.startswith("research-tools/sdr-bench-windows/") or path in {
+        ".github/workflows/sdr6-winusb.yml", "docs/research/command-catalog.md",
+    }:
+        return "winusb"
+    if path.startswith("ui-contract/src/testFixtures/") or path.endswith(
+        (".mk", ".sh", ".gradle", ".gradle.kts", "/CMakeLists.txt", "/gradle.properties")
+    ):
         return None
     if path.startswith(("app/src/", "ui-contract/src/", "ui-compose/src/", "ui-sandbox/src/",
                         "third_party/rtl/")) or path in {
         "docs/design/v1/tokens.md", "docs/design/v1/tokens.json", "docs/architecture/ui-contract-spec.md",
     }:
         return "product"
-    if path.startswith("research-tools/sdr-bench-windows/"):
-        return "winusb"
     for module in BENCHES:
-        if path.startswith(f"research-tools/{module}/"):
+        if path.startswith(f"research-tools/{module}/src/"):
             return module
     if path.startswith("tests/build_version/") or path in {
         "docs/plans/g4-2-windows-plan.md", "research-tools/analyze_capture.py", "research-tools/analyze_session.py",
@@ -115,7 +122,8 @@ def link_targets(text):
 
 
 def check_docs(base, paths):
-    subprocess.run(["git", "diff", "--check", base, "--"], stdout=sys.stderr, check=True)
+    subprocess.run(["git", "--literal-pathspecs", "diff", "--check", base, "--", *paths],
+                   stdout=sys.stderr, check=True)
     # git diff --check omits new local files outside the index.
     for name in git("ls-files", "-zo", "--exclude-standard").split(b"\0"):
         if os.fsdecode(name) in paths:
@@ -176,7 +184,7 @@ def main():
     parser.add_argument("event", choices=("local", "pull_request", "push"), nargs="?", default="local")
     parser.add_argument("refs", nargs="*")
     parser.add_argument("--results", action="store_true", help="compare with existing Gradle XML in this checkout")
-    parser.add_argument("--gate", action="store_true", help="check documentation or request the full gate")
+    parser.add_argument("--gate", action="store_true", help="check affected documentation and select validation groups")
     args = parser.parse_args()
     if len(args.refs) != (0 if args.event == "local" else 2):
         parser.error("expected local or EVENT BASE_SHA HEAD_SHA")
@@ -187,37 +195,46 @@ def main():
         if args.event != "pull_request" or parents != args.refs:
             parser.error("checks require the requested head or its GitHub PR merge checkout")
     print("Checkout", checkout, file=sys.stderr)
+    diff_known = True
     try:
         base, paths = changes(args.event, args.refs, checkout)
     except (subprocess.CalledProcessError, ValueError) as error:
         print("Full fallback: cannot establish complete diff:", error, file=sys.stderr)
         paths = set()
-    selected = {affected(p) for p in paths}
-    if selected == {"docs"}:
+        diff_known = False
+    groups = {path: affected(path) for path in paths}
+    selected = set(groups.values())
+    documents = {p for p, group in groups.items() if group == "docs"}
+    if documents:
         try:
-            if not text_only(paths, {base, checkout, *args.refs}):
-                selected.add(None)
+            plain = text_only(documents, {base, checkout, *args.refs})
         except (subprocess.CalledProcessError, UnicodeDecodeError, OSError):
+            plain = False
+        if not plain:
             selected.add(None)
+        elif args.gate:
+            check_docs(args.refs[0] if merged else base, documents)
     docs = selected == {"docs"}
-    if args.gate:
-        if docs:
-            check_docs(args.refs[0] if merged else base, paths)
-            print("docs")
-        else:
-            print("full")
-        return
-    print("Active gate:", "docs" if docs else "full")
     absent = {m for m in BENCHES if not Path(f"research-tools/{m}/build.gradle.kts").is_file()}
-    full = not paths or None in selected or bool(selected & absent)
-    print("Pilot proposal only. WinUSB uses its own Windows workflow.")
+    mode = "full"
+    if docs:
+        mode = "docs"
+    elif paths and selected <= {"docs", *ANDROID} and selected.isdisjoint(absent):
+        mode = " ".join(m for m in ANDROID if m in selected)
+    if args.gate:
+        print(mode)
+        return
+    print("Active gate:", mode)
+    print("WinUSB uses its own Windows workflow.")
     planned = set()
     for group in GROUPS:
-        if group in absent:
+        if group == "winusb" and not diff_known:
+            print("UNKNOWN winusb incomplete diff; check the Windows workflow")
+        elif group in absent:
             print("SKIP", group, "module absent")
-        elif full:
+        elif mode == "full" and group != "winusb":
             planned.add(group)
-            print("RUN", group, "full fallback: shared, unknown, removed module or empty diff")
+            print("RUN", group, "full fallback: shared, unknown or unclassified input")
         elif group in selected or (group == "python" and selected != {"docs"}):
             planned.add(group)
             print("RUN", group, "affected inputs" if group != "python" else "keep Python for code changes")

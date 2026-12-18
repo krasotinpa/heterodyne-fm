@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Check documentation or select full validation
+      - name: Check documentation and select validation groups
         id: gate
         run: ./build-support/validate.sh ci
       - name: Validate with Ubuntu system Python
@@ -29,7 +29,7 @@ jobs:
           command -v python3
           python3 --version
           ./build-support/validate.sh python
-      - name: Show proposed plan alongside full Python results
+      - name: Show validation plan alongside Python results
         if: ${{ !cancelled() && steps.gate.outputs.mode != 'docs' }}
         run: PATH="/usr/bin:$PATH" ./build-support/validate.sh plan "$GITHUB_EVENT_NAME" "$PLAN_BASE" "$PLAN_HEAD"
 
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Check documentation or select full validation
+      - name: Check documentation and select validation groups
         id: gate
         run: ./build-support/validate.sh ci
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -55,12 +55,14 @@ jobs:
         if: steps.gate.outputs.mode != 'docs'
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0" "ndk;28.2.13676358"'
       - name: Validate Android and build APKs
+        env:
+          ANDROID_GATE: ${{ steps.gate.outputs.mode }}
         if: steps.gate.outputs.mode != 'docs'
         run: |
           command -v python3
           python3 --version
-          ./build-support/validate.sh android
-      - name: Compare proposed plan with full Android results
+          ./build-support/validate.sh ci-android
+      - name: Compare validation plan with Android results
         if: ${{ !cancelled() && steps.gate.outputs.mode != 'docs' }}
         run: ./build-support/validate.sh plan "$GITHUB_EVENT_NAME" "$PLAN_BASE" "$PLAN_HEAD" --results
       - name: Screenshot failure images
