@@ -100,18 +100,17 @@
 
 ## Общий validation gate и review
 
-1. Запусти тесты на Python 3.14 и модульные тесты Kotlin.
-2. Запусти Android lint и APK build через закреплённый Gradle wrapper.
+1. Проверь выбор наборов через `./build-support/validate.sh plan` по [плану проверок](../test-plan.md#пилот-выбора-проверок).
+2. Запусти `./build-support/validate.sh changed`. Для принудительной проверки всех модулей запусти скрипт без аргументов.
 3. Выполни доступные instrumented/hardware tests по docs/test-plan.md.
 4. Запиши actual exit codes, версии, SHA и not tested/blocked requirements.
 5. Передай независимому reviewer всю ветку base SHA → head SHA.
 6. Исполнитель объединяет fixes, затем выполняет один повторный gate.
 
 ```text
-Test-first блоки → Полный gate → Независимое review
+Test-first блоки → Проверки по diff → Независимое review
                 → Общий fixes пакет → Повторный gate → APK
 ```
 
-Android gate: `./gradlew test lint assembleDebug`.
 Hardware gate выполняется отдельно. Debug build не является release signing.
 Signing key не входит в Git. Codex делает push feature-ветки и открывает PR. [Порядок слияния](../../AGENTS.md#полномочия).

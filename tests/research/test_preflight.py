@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import hashlib
 import json
@@ -257,6 +258,19 @@ class PreflightTest(unittest.TestCase):
         self.assertIn("requires preflight", result.stderr)
         self.assertFalse(self.trace.exists())
 
+    def fixture_port(self, adb_port):
+        check = runpy.run_path(str(self.script))["require_free_ports"]
+        for port in range(5554, 5683, 2):
+            if adb_port in (port, port + 1):
+                continue
+            try:
+                check((port, port + 1))
+                return str(port)
+            except OSError as error:
+                if error.errno != errno.EADDRINUSE:
+                    raise
+        self.fail("No free emulator port pair for the simulated runner")
+
     def android_arguments(self, adb_port):
         self.write_badging(package="fm.heterodyne.app.preflight")
         result = self.cli("passport", "--apk", str(self.apk), "--source-commit", self.commit, "--purpose", "preflight")
@@ -274,7 +288,8 @@ class PreflightTest(unittest.TestCase):
             tool.parent.mkdir(parents=True, exist_ok=True)
             tool.write_text('#!/bin/sh\nprintf invoked >> "$PREFLIGHT_TEST_TRACE"\n')
             tool.chmod(0o755)
-        result = self.cli("prepare", "--name", "owned", "--template", str(template), "--adb-port", str(adb_port))
+        result = self.cli("prepare", "--name", "owned", "--template", str(template),
+                          "--adb-port", str(adb_port), "--emulator-port", self.fixture_port(adb_port))
         self.assertEqual(0, result.returncode, result.stderr)
         manifest = self.root / ".scratch/preflight-fixtures/owned/fixture.json"
         return ["run", "android-ui", "--apk", str(self.apk), "--passport", str(passport),
@@ -422,7 +437,7 @@ subprocess.run = run
         index = args.index("--manifest")
         del args[index:index + 2]
         return args + ["--name", "suite", "--template", str(self.root / "template.ini"),
-                       "--adb-port", str(adb_port), "--emulator-port", "5680"]
+                       "--adb-port", str(adb_port), "--emulator-port", self.fixture_port(adb_port)]
 
     def test_safe_suite_keeps_offline_failure_and_blocks_all_android_phases(self):
         args = self.safe_suite_arguments(6038)
