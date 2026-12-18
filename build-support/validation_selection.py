@@ -1,9 +1,11 @@
-"""Report a candidate plan. The pilot never dispatches validation commands."""
+"""Choose the documentation gate or report a candidate plan for further splits."""
 import argparse
 import os
 import re
 from pathlib import Path
 import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 
@@ -32,13 +34,15 @@ def changes(event, refs, checkout):
         if len(bases) != 1 or git("rev-parse", "--is-shallow-repository").strip() != b"false":
             raise ValueError("ambiguous or shallow history")
         base = bases[0]
-    print(f"Range {event} {base}..{head}")
+    print(f"Range {event} {base}..{head}", file=sys.stderr)
     data = diff(base, head)
+    if event == "pull_request" and git("show", "-s", "--format=%P", "HEAD").decode().split() == refs:
+        data += diff(refs[0], checkout)
     if event == "local":
         data += diff("--cached") + diff() + git("ls-files", "-zo", "--exclude-standard")
     if data and not data.endswith(b"\0"):
         raise ValueError("incomplete Git output")
-    return {os.fsdecode(p) for p in data.split(b"\0") if p}
+    return base, {os.fsdecode(p) for p in data.split(b"\0") if p}
 
 
 def affected(path):
@@ -59,12 +63,90 @@ def affected(path):
         "tests/research/test_capture_analysis.py", "tests/research/test_session_analysis.py",
     }:
         return "python"
+    if Path(path).name in {"AGENTS.md", "SKILL.md"}:
+        return None
     if path in {"README.md", "README.ru.md", "docs/test-plan.md", "docs/requirements.md",
                 "docs/design/v1/components.md"} or (
         path.startswith(("docs/acceptance/", "docs/plans/", "docs/validation/")) and path.endswith(".md")
     ):
         return "docs"
     return None
+
+
+def plain_markdown(path):
+    source = Path(path)
+    if source.is_symlink() or source.resolve() != source.absolute():
+        return False
+    if not source.exists():  # deletion
+        return True
+    if not source.is_file() or os.access(source, os.X_OK):
+        return False
+    try:
+        return "\0" not in source.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return False
+
+
+def text_only(paths, revisions):
+    # Check both sides, including staged versions replaced again in the worktree.
+    fmt = "--format=%(objectmode) %(objectname)"
+    objects = set(git("--literal-pathspecs", "ls-files", fmt, "--", *paths).splitlines())
+    for rev in revisions:
+        objects.update(git("--literal-pathspecs", "ls-tree", fmt, rev, "--", *paths).splitlines())
+    for entry in objects:
+        mode, oid = entry.split()
+        if mode != b"100644":
+            return False
+        if "\0" in git("cat-file", "blob", oid).decode("utf-8"):
+            return False
+    return all(map(plain_markdown, paths))
+
+
+def link_targets(text):
+    fence = None
+    for line in text.splitlines():
+        if fence:
+            if re.fullmatch(fence + "+", line.strip()):
+                fence = None
+        elif opening := re.match(r"`{3,}|~{3,}", line.lstrip()):
+            fence = opening[0]
+        else:
+            yield from re.findall(r"\]\(([^)]+)\)", line)
+
+
+def check_docs(base, paths):
+    subprocess.run(["git", "diff", "--check", base, "--"], stdout=sys.stderr, check=True)
+    # git diff --check omits new local files outside the index.
+    for name in git("ls-files", "-zo", "--exclude-standard").split(b"\0"):
+        if os.fsdecode(name) in paths:
+            check = subprocess.run(["git", "diff", "--no-index", "--check", "--", os.devnull, name],
+                                   stdout=sys.stderr)
+            if check.returncode not in (0, 1):  # --no-index returns 1 for a clean difference.
+                sys.exit(check.returncode)
+    names = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    files = {os.fsdecode(p) for p in names.split(b"\0") if p}
+    removed = {path for path in paths if not Path(path).exists()}
+    sources = paths - removed
+    if removed:
+        # A rename may invalidate a link in an otherwise unchanged guide.
+        sources.update(p for p in files if p.endswith(".md") and
+                       (p.startswith("docs/") or "/" not in p) and Path(p).is_file() and plain_markdown(p))
+    for path in sorted(sources):
+        source = Path(path)
+        text = source.read_text(encoding="utf-8")
+        for link in link_targets(text):
+            url = urlsplit(link)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = os.path.normpath(source.parent / unquote(url.path))
+            if path not in paths and target not in removed:
+                continue
+            if target in files and Path(target).is_file():
+                continue
+            if any(f.startswith(target + "/") for f in files):
+                continue
+            sys.exit(f"Broken local link in {path!r}: {target!r}")
+    print(f"Checked diff and local links for {len(paths)} Markdown paths", file=sys.stderr)
 
 
 def compare_tests(selected, absent):
@@ -94,24 +176,41 @@ def main():
     parser.add_argument("event", choices=("local", "pull_request", "push"), nargs="?", default="local")
     parser.add_argument("refs", nargs="*")
     parser.add_argument("--results", action="store_true", help="compare with existing Gradle XML in this checkout")
+    parser.add_argument("--gate", action="store_true", help="check documentation or request the full gate")
     args = parser.parse_args()
     if len(args.refs) != (0 if args.event == "local" else 2):
         parser.error("expected local or EVENT BASE_SHA HEAD_SHA")
     checkout = git("rev-parse", "HEAD").decode().strip()
-    if args.results and args.refs and checkout != args.refs[1]:
+    merged = args.refs and checkout != args.refs[1]
+    if (args.results or args.gate) and merged:
         parents = git("show", "-s", "--format=%P", "HEAD").decode().split()
         if args.event != "pull_request" or parents != args.refs:
-            parser.error("results require the requested head or its GitHub PR merge checkout")
-    print("PILOT only. Checkout", checkout)
+            parser.error("checks require the requested head or its GitHub PR merge checkout")
+    print("Checkout", checkout, file=sys.stderr)
     try:
-        paths = changes(args.event, args.refs, checkout)
+        base, paths = changes(args.event, args.refs, checkout)
     except (subprocess.CalledProcessError, ValueError) as error:
-        print("Full fallback: cannot establish complete diff:", error)
+        print("Full fallback: cannot establish complete diff:", error, file=sys.stderr)
         paths = set()
     selected = {affected(p) for p in paths}
+    if selected == {"docs"}:
+        try:
+            if not text_only(paths, {base, checkout, *args.refs}):
+                selected.add(None)
+        except (subprocess.CalledProcessError, UnicodeDecodeError, OSError):
+            selected.add(None)
+    docs = selected == {"docs"}
+    if args.gate:
+        if docs:
+            check_docs(args.refs[0] if merged else base, paths)
+            print("docs")
+        else:
+            print("full")
+        return
+    print("Active gate:", "docs" if docs else "full")
     absent = {m for m in BENCHES if not Path(f"research-tools/{m}/build.gradle.kts").is_file()}
     full = not paths or None in selected or bool(selected & absent)
-    print("Check diff, documentation and links separately. WinUSB uses its own Windows workflow.")
+    print("Pilot proposal only. WinUSB uses its own Windows workflow.")
     planned = set()
     for group in GROUPS:
         if group in absent:

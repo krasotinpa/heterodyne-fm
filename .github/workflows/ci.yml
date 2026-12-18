@@ -19,14 +19,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      - name: Check documentation or select full validation
+        id: gate
+        run: ./build-support/validate.sh ci
       - name: Validate with Ubuntu system Python
+        if: steps.gate.outputs.mode != 'docs'
         run: |
           export PATH="/usr/bin:$PATH"
           command -v python3
           python3 --version
           ./build-support/validate.sh python
       - name: Show proposed plan alongside full Python results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.mode != 'docs' }}
         run: PATH="/usr/bin:$PATH" ./build-support/validate.sh plan "$GITHUB_EVENT_NAME" "$PLAN_BASE" "$PLAN_HEAD"
 
   android:
@@ -35,22 +39,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      - name: Check documentation or select full validation
+        id: gate
+        run: ./build-support/validate.sh ci
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: steps.gate.outputs.mode != 'docs'
         with:
           python-version: "3.14"
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        if: steps.gate.outputs.mode != 'docs'
         with:
           distribution: temurin
           java-version: "17"
       - name: Install pinned Android SDK packages
+        if: steps.gate.outputs.mode != 'docs'
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0" "ndk;28.2.13676358"'
       - name: Validate Android and build APKs
+        if: steps.gate.outputs.mode != 'docs'
         run: |
           command -v python3
           python3 --version
           ./build-support/validate.sh android
       - name: Compare proposed plan with full Android results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.gate.outputs.mode != 'docs' }}
         run: ./build-support/validate.sh plan "$GITHUB_EVENT_NAME" "$PLAN_BASE" "$PLAN_HEAD" --results
       - name: Screenshot failure images
         if: failure()
