@@ -5,12 +5,12 @@
 **Стек:** штатный Python 3.14 (`python3`), Kotlin, Windows, WSL2 `Ubuntu` 26.04 LTS, VS Code Remote.
 **Spec:** [requirements.md](../requirements.md), [architecture.md](../architecture.md), [research-plan.md](research-plan.md).
 
-Один исполнитель реализует связные блоки. Независимый reviewer проверяет всю итоговую ветку после полного validation gate.
+Один исполнитель реализует связные блоки. После [локальных проверок](../test-plan.md#отчёт-и-gate) независимые reviewer проверяют всю ветку.
 Неизвестные opcode/TX bytes и toolchain versions намеренно не выдуманы. Их определяют G1–G4.
 
 ## Текущее продолжение разработки
 
-Предварительные проверки Run 4 реализуются по [согласованному плану автоматизации](run4-preflight-automation.md).
+Предварительные проверки Run 4 реализованы по [согласованному плану автоматизации](run4-preflight-automation.md).
 
 Приложение уже реализовано в `app/`. Протокол, Станции, звук и UI разделены пакетами.
 Проверки исследовательских инструментов находятся в `tests/research/`.
@@ -18,7 +18,7 @@
 
 Новые задачи выполняет Codex по [процессу разработки](../agents/codex-implementation.md).
 Готовность проверяй по GitHub Issues и [отчётам приёмки](../acceptance/report-run3.md).
-Перед кодом обязателен Ponytail. Для поиска по коду обязателен Graphify.
+Для кода и поиска следуй [правилам скиллов](../../AGENTS.md#обязательные-скиллы).
 
 Блоки ниже сохраняют исходную последовательность исследования.
 Их старые чекбоксы не отражают текущую готовность приложения.
@@ -114,4 +114,4 @@ Test-first блоки → Полный gate → Независимое review
 
 Android gate: `./gradlew test lint assembleDebug`.
 Hardware gate выполняется отдельно. Debug build не является release signing.
-Signing key не входит в Git. Codex делает push feature-ветки и открывает PR; merge выполняет владелец.
+Signing key не входит в Git. Codex делает push feature-ветки и открывает PR. [Порядок слияния](../../AGENTS.md#полномочия).
