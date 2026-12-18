@@ -18,5 +18,6 @@ case "${1:-all}" in
     all) python_checks; android_checks ;;
     python) python_checks ;;
     android) android_checks ;;
-    *) echo "Usage: $0 [all|python|android]" >&2; exit 2 ;;
+    plan) shift; python3 build-support/validation_selection.py "$@" ;;
+    *) echo "Usage: $0 [all|python|android|plan]" >&2; exit 2 ;;
 esac
