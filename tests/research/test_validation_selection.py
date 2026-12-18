@@ -181,3 +181,139 @@ class ValidationSelectionTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("SKIP sdr-hu module absent", result.stdout)
         self.assertNotIn("sdr-hu testDebugUnitTest", result.stdout)
+
+    def gate(self, mode="changed", **env):
+        return subprocess.run(["bash", "build-support/validate.sh", mode], cwd=self.root,
+                              env=dict(self.env, **env), text=True, capture_output=True)
+
+    def test_changed_docs_checks_links_and_skips_unrelated_programs(self):
+        report = self.write("docs/acceptance/report.md", "[plan](../test-plan.md)\n")
+        self.write("docs/test-plan.md", "See [details](acceptance/report.md#details)\n")
+        result = self.gate()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("docs", result.stdout)
+        self.assertFalse((self.root / "invoked").exists())
+        report.write_text("[missing](../missing.md)\n")
+        result = self.gate()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing.md", result.stderr)
+        self.assertFalse((self.root / "invoked").exists())
+
+    def test_changed_mixed_diff_runs_both_python_suites_and_propagates_gradle_failure(self):
+        for suite in ("research", "build_version"):
+            self.write(f"tests/{suite}/test_fixture.py",
+                       "import unittest\nfrom pathlib import Path\nclass Fixture(unittest.TestCase):\n"
+                       f'    def test_run(self): Path(".git/{suite}").touch()\n')
+        self.git("update-ref", "refs/remotes/origin/main", self.commit())
+        self.write("docs/acceptance/change.md")
+        self.write("app/src/new.kt")
+        result = self.gate()
+        self.assertEqual(55, result.returncode, result.stderr)
+        for marker in (".git/research", ".git/build_version", "invoked"):
+            self.assertTrue((self.root / marker).exists())
+
+    def ci(self, event, base, head):
+        output = self.root / ".git/output"
+        output.unlink(missing_ok=True)
+        result = self.gate("ci", GITHUB_EVENT_NAME=event, PLAN_BASE=base, PLAN_HEAD=head,
+                           GITHUB_OUTPUT=str(output))
+        if result.returncode:
+            self.assertFalse(output.exists())
+            return result.returncode
+        return output.read_text().strip()
+
+    def test_ci_only_skips_suites_for_verified_documentation(self):
+        self.write("docs/acceptance/guide.md", "[report](report.md)\n")
+        docs = self.commit()
+        self.assertEqual("mode=docs", self.ci("push", self.base, docs))
+        self.assertEqual("mode=docs", self.ci("pull_request", self.base, docs))
+        self.assertEqual("mode=full", self.ci("push", docs, docs))
+        self.assertEqual("mode=full", self.ci("push", "0" * 40, docs))
+        self.write("docs/design/v1/tokens.md")
+        head = self.commit()
+        self.assertEqual("mode=full", self.ci("push", docs, head))
+        self.assertNotEqual("mode=docs", self.ci("push", self.base, docs))
+        for path in ("docs/plans/g4-2-windows-plan.md", "research-tools/motion-hu/src/file.kt",
+                     "docs/research/command-catalog.md", "docs/new/unknown.md", "app/src/other.kt"):
+            self.write(path)
+            previous, head = head, self.commit()
+            self.assertEqual("mode=full", self.ci("push", previous, head), path)
+        self.write("docs/acceptance/appendix.md")
+        tip = self.commit()
+        self.assertEqual("mode=full", self.ci("pull_request", docs, tip))
+        self.assertEqual("mode=full", self.ci("push", docs, tip))
+        self.write("build-support/validation_selection.py", "raise SystemExit(42)")
+        self.assertEqual(42, self.ci("push", head, tip))
+        self.write("build-support/validation_selection.py", "print('')")
+        self.assertNotEqual("mode=docs", self.ci("push", head, tip))
+
+    def test_ci_merge_validates_the_pr_diff_without_unrelated_base_changes(self):
+        self.write("docs/acceptance/other.md")
+        head = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.write("app/src/new.kt")
+        base_tip = self.commit()
+        self.git("merge", "-qm", "merge fixture", head)
+        self.assertEqual("mode=docs", self.ci("pull_request", base_tip, head))
+        self.assertNotEqual("mode=docs", self.ci("pull_request", self.base, head))
+
+    def test_docs_rejects_bad_diff_and_checks_incoming_links_after_rename(self):
+        report = self.write("docs/acceptance/report.md", "trailing space \n")
+        self.assertNotEqual(0, self.gate().returncode)
+        report.write_text("updated\n")
+        link = self.write("docs/test-plan.md", "[report](acceptance/report.md)\n")
+        self.git("update-ref", "refs/remotes/origin/main", self.commit())
+        report.rename(report.with_name("new name.md"))
+        self.assertNotEqual(0, self.gate().returncode)
+        link.write_text("[report](acceptance/new%20name.md)\n")
+        self.assertEqual(0, self.gate().returncode)
+
+    def test_docs_extension_alone_does_not_admit_symlinks_or_binary_files(self):
+        path = self.root / "docs/acceptance/report.md"
+        path.unlink()
+        path.symlink_to("../../gradlew")
+        self.assertPlan({"python", "product", "winusb", *BENCHES})
+        self.assertEqual("mode=full", self.ci("push", self.base, self.commit()))
+        path.unlink()
+        path.write_bytes(b"not\0markdown")
+        self.assertEqual("mode=full", self.ci("push", self.base, self.commit()))
+
+    def test_untracked_whitespace_is_not_silently_accepted(self):
+        self.write("docs/acceptance/untracked.md", "trailing \n")
+        self.assertNotEqual(0, self.gate().returncode)
+
+    def test_unexpected_changes_in_merge_checkout_require_full_gate(self):
+        self.write("docs/acceptance/other.md")
+        head = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.write("docs/test-plan.md")
+        base_tip = self.commit()
+        self.git("merge", "-q", "--no-commit", "--no-ff", head)
+        self.write("app/src/new.kt")
+        self.commit()
+        self.assertEqual("mode=full", self.ci("pull_request", base_tip, head))
+
+    def test_examples_are_not_links_but_adjacent_prose_is_checked(self):
+        example = ("      ```powershell\n      [bool](Get-Process)\n      ```\n"
+                   "~~~\n[byte[]](0x01, 0x02)\n~~~\n")
+        guide = self.write("docs/plans/guide.md", example + "[report](../acceptance/report.md)\n")
+        result = self.gate()
+        self.assertEqual(0, result.returncode, result.stderr)
+        guide.write_text(example + "[missing](bad.md)\n")
+        self.assertIn("bad.md", self.gate().stderr)
+
+    def test_deleted_or_replaced_non_document_requires_full_gate(self):
+        path = self.root / "docs/acceptance/report.md"
+        path.unlink()
+        path.symlink_to("../../gradlew")
+        symlink = self.commit()
+        path.unlink()
+        self.assertEqual("mode=full", self.ci("push", symlink, self.commit()))
+        path.write_bytes(b"binary\0")
+        binary = self.commit()
+        path.write_text("text")
+        self.assertEqual("mode=full", self.ci("pull_request", binary, self.commit()))
+
+    def test_executable_in_index_cannot_hide_behind_plain_worktree_text(self):
+        self.git("update-index", "--chmod=+x", "docs/acceptance/report.md")
+        self.assertPlan({"python", "product", "winusb", *BENCHES})
