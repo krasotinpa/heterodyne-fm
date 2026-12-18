@@ -19,7 +19,7 @@ class ValidationGateTest(unittest.TestCase):
             python.write_text('#!/bin/sh\nprintf "python:%s\\n" "$*" >> "$HETERODYNE_GATE_TRACE"\nexit "${HETERODYNE_GATE_PYTHON_EXIT:-0}"\n')
             python.chmod(0o755)
             gradle = root / "gradlew"
-            gradle.write_text('#!/bin/sh\nprintf "gradle:%s\\n" "$*" >> "$HETERODYNE_GATE_TRACE"\nif [ "$1" = "-p" ]; then exit "${HETERODYNE_GATE_CONTRACT_EXIT:-0}"; fi\nmkdir -p app/build/outputs/apk/debug app/build/outputs/apk/preflight\nprintf fixture > app/build/outputs/apk/debug/app-debug.apk\nprintf preflight > app/build/outputs/apk/preflight/app-preflight.apk\n')
+            gradle.write_text('#!/bin/sh\nprintf "gradle:%s\\n" "$*" >> "$HETERODYNE_GATE_TRACE"\nif [ "$1" = "-p" ]; then exit "${HETERODYNE_GATE_CONTRACT_EXIT:-0}"; fi\nif [ -n "$HETERODYNE_ROOT_EXIT" ]; then exit "$HETERODYNE_ROOT_EXIT"; fi\nmkdir -p app/build/outputs/apk/debug app/build/outputs/apk/preflight\nprintf fixture > app/build/outputs/apk/debug/app-debug.apk\nprintf preflight > app/build/outputs/apk/preflight/app-preflight.apk\n')
             gradle.chmod(0o755)
             trace = root / "trace"
             env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
@@ -55,6 +55,19 @@ class ValidationGateTest(unittest.TestCase):
                                     env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 42)
             self.assertEqual(trace.read_text().splitlines(), expected_python[:1])
+
+            for code in (44, 0):
+                with self.subTest(root_gradle_exit=code):
+                    trace.unlink()
+                    # A zero exit without producing the requested APK must still fail.
+                    (root / "app/build/outputs/apk/preflight/app-preflight.apk").unlink(missing_ok=True)
+                    result = subprocess.run(["bash", str(root / "build-support/validate.sh"), "android"],
+                                            env=dict(env, HETERODYNE_ROOT_EXIT=str(code)),
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, code or 1)
+                    self.assertEqual(trace.read_text().splitlines(), expected_android)
+                    if code:
+                        self.assertNotIn("app-debug.apk", result.stdout)
 
             trace.unlink()
             result = subprocess.run(["bash", str(root / "build-support/validate.sh"), "unknown"],
