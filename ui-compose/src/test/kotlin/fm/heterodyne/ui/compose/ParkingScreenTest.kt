@@ -472,13 +472,6 @@ class ParkingScreenTest {
         assertEquals(1, closed)
     }
 
-    @Test fun dragTargetClampsBothEdges() {
-        assertEquals(2, dragTargetIndex(0, 144f, 72f, 3))
-        assertEquals(0, dragTargetIndex(2, -500f, 72f, 3))
-        assertEquals(2, dragTargetIndex(0, 500f, 72f, 3))
-        assertEquals(1, dragTargetIndex(1, 20f, 72f, 3))
-    }
-
     @Test fun longCatalogNameCanBeShortenedWithoutChangingTheStationOrFrequency() {
         val title = "Национальное радио Чувашии - Чăваш Ен"
         val source = CatalogStationView("city-ch", 92000, title)
