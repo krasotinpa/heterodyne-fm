@@ -33,7 +33,7 @@ class SettingsScreenTest {
 
     private fun textLayout(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onAllNodesWithText(text, useUnmergedTree = true).onFirst()
+        compose.onAllNodes(hasText(text) and !hasTestTag("seek-limit") and !hasAnyAncestor(hasTestTag("seek-limit")), useUnmergedTree = true).onFirst()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
     }
@@ -154,7 +154,8 @@ class SettingsScreenTest {
         compose.onNodeWithText("Настройки").performClick()
         compose.onNodeWithText("Предел Поиска").assertDoesNotExist()
         compose.onNodeWithText("Эфирное имя (PS)").assertDoesNotExist()
-        compose.onNodeWithText("Без привязки автозапуска нет", substring = true).assertExists()
+        compose.onNodeWithText("действующей привязке", substring = true).assertExists()
+        compose.onNodeWithText("аудиофокусе", substring = true).assertExists()
         compose.onNodeWithText("после каждого подключения", substring = true).assertIsDisplayed()
         val option = compose.onNodeWithText(sdr.displayName).assertIsSelected()
         val bind = "Привязать SDR6 V4"
@@ -173,6 +174,7 @@ class SettingsScreenTest {
         assertEquals(listOf(RadioAction.ChangeSetting(SettingChange.Receiver(sdr.id, 18))), sent)
         compose.runOnIdle { profile.value = sdr.copy(binding = ManualBinding.Bound) }
         compose.onNodeWithText("SDR6 V4 привязан", substring = true).assertIsDisplayed()
+        option.assertIsNotEnabled()
         compose.onNodeWithText(bind).assertDoesNotExist()
         compose.onNodeWithText("Модуль").performClick()
         assertEquals(RadioAction.ChangeSetting(SettingChange.Receiver(moduleOption.id)), sent.last())
@@ -390,22 +392,23 @@ class SettingsScreenTest {
             ParkingScreen(parking()) {}
         }
         compose.onNodeWithText("Настройки").performClick()
-        val targets = listOf("Играть последнюю Станцию при запуске", "Выключено", "Тон", "Звук клавиши", "Тишина") +
+        compose.onNodeWithTag("seek-limit").performScrollTo().performClick()
+        val targets = listOf( "Выключено", "Тон", "Звук клавиши", "Тишина") +
             (10..60 step 5).map { "$it с" } + ThemeChoice.entries.map { it.title } +
             Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
             listOf("Вкл", "Выкл", "Обычный", "Крупный", "Регион: Выбрать город ›")
         targets.forEach { title ->
-            compose.onNodeWithText(title).performScrollTo().assertHeightIsAtLeast(64.dp).assertWidthIsAtLeast(64.dp)
+            compose.onNode(hasText(title) and !hasTestTag("seek-limit")).performScrollTo().assertHeightIsAtLeast(64.dp).assertWidthIsAtLeast(64.dp)
         }
         fun row(labels: List<String>, width: Int? = null) {
-            compose.onNodeWithText(labels.first()).performScrollTo()
+            compose.onNode(hasText(labels.first()) and !hasTestTag("seek-limit")).performScrollTo()
             labels.forEach {
-                val bounds = compose.onNodeWithText(it).getUnclippedBoundsInRoot()
+                val bounds = compose.onNode(hasText(it) and !hasTestTag("seek-limit")).getUnclippedBoundsInRoot()
                 if (width != null) assertEquals(it, width.toFloat(), (bounds.right - bounds.left).value, 1f)
             }
             labels.zipWithNext().forEach { (a, b) ->
-                val left = compose.onNodeWithText(a).getUnclippedBoundsInRoot()
-                val right = compose.onNodeWithText(b).getUnclippedBoundsInRoot()
+                val left = compose.onNode(hasText(a) and !hasTestTag("seek-limit")).getUnclippedBoundsInRoot()
+                val right = compose.onNode(hasText(b) and !hasTestTag("seek-limit")).getUnclippedBoundsInRoot()
                 assertEquals(left.top.value, right.top.value, 0.5f)
                 assertEquals(12f, (right.left - left.right).value, 0.5f)
             }
@@ -421,7 +424,7 @@ class SettingsScreenTest {
         assertEquals(12f, (lower.top - upper.bottom).value, 0.5f)
         row(listOf("Вкл", "Выкл"))
         row(listOf("Обычный", "Крупный"))
-        compose.onNodeWithText("Играть последнюю Станцию при запуске").performScrollTo().assertWidthIsEqualTo(916.dp)
+        compose.onNodeWithTag("autostart-switch").performScrollTo().assertWidthIsEqualTo(916.dp).assertHeightIsAtLeast(64.dp)
     }
 
     @Test @Config(sdk = [30, 35]) fun largeMenuKeepsLongDeveloperLabelAndBackButton() {
@@ -450,14 +453,15 @@ class SettingsScreenTest {
             }
         }
         compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithTag("seek-limit").performScrollTo().performClick()
         listOf(1f, 1.3f).forEach { value ->
             compose.runOnIdle { scale.value = value }
             val labels = Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
                 listOf("Приёмник 1", "Приёмник 2") + ThemeChoice.entries.map { it.title } +
                 listOf("Выключено", "Тон", "Звук клавиши", "Тишина", "Вкл", "Выкл", "Обычный", "Крупный") +
-                (10..60 step 5).map { "$it с" } + "Играть последнюю Станцию при запуске"
+                (10..60 step 5).map { "$it с" }
             labels.forEach { text ->
-                compose.onNodeWithText(text).performScrollTo()
+                compose.onNode(hasText(text) and !hasTestTag("seek-limit")).performScrollTo()
                 val layout = textLayout(text)
                 assertEquals(text, 24f, layout.layoutInput.style.fontSize.value, 0f)
                 assertEquals(text, 30f, layout.layoutInput.style.lineHeight.value, 0f)

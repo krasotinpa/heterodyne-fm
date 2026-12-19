@@ -99,7 +99,7 @@ class AdapterContractTest : RadioUiContractTest() {
         shadowOf(context).grantPermissions(permission)
         shadowOf(manager).setProviderEnabled(gps, true)
         val source = fm.heterodyne.app.host.AndroidDrivingSpeedSource(context, main) {}
-        val monitor = DrivingMonitor(source, android.os.SystemClock::elapsedRealtime, module::updateDriving) {}
+        val monitor = DrivingMonitor(source, android.os.SystemClock::elapsedRealtime, module::updateDriving, {})
         fun fix() {
             shadowOf(manager).simulateLocation(android.location.Location(gps).apply {
                 speed = 27.8f
@@ -117,10 +117,12 @@ class AdapterContractTest : RadioUiContractTest() {
         for (lock in listOf(false, true)) {
             shadowOf(context).grantPermissions(permission)
             monitor.start()
+            assertFalse(radio.state.value.gpsAvailable)
             send(RadioAction.EnterParking)
             send(RadioAction.ChangeSetting(SettingChange.GpsLock(lock)))
             send(RadioAction.ExitParking)
             fix()
+            assertTrue(radio.state.value.gpsAvailable)
             pollAfter(3000)
             assertTrue(radio.state.value.moving)
             assertEquals(!lock, Control.Seek in radio.state.value.enabled)
@@ -128,13 +130,16 @@ class AdapterContractTest : RadioUiContractTest() {
             assertTrue(radio.state.value.moving)
             pollAfter(1)
             assertFalse(radio.state.value.moving)
+            assertFalse(radio.state.value.gpsAvailable)
             assertTrue(Control.Seek in radio.state.value.enabled)
             fix()
+            assertTrue(radio.state.value.gpsAvailable)
             pollAfter(3000)
             assertTrue(radio.state.value.moving)
             shadowOf(context).denyPermissions(permission)
             monitor.poll()
             assertFalse(radio.state.value.moving)
+            assertFalse(radio.state.value.gpsAvailable)
             monitor.stop()
         }
     }

@@ -22,16 +22,15 @@ internal fun DiagnosticsScreen(state: RadioUiState, send: (RadioAction) -> Unit)
     val view = state.diagnostics
     val receiver = state.receiver
     val name = receiver.availableProfiles.firstOrNull { it.id == receiver.selected }?.displayName ?: receiver.selected?.value
-    DiagnosticsContent(view.buildVersion, name, receiver.connection == Connection.Observing, view.developerEnabled,
+    DiagnosticsContent(view.buildVersion, name, receiver.connectionTitle, view.developerEnabled,
         view.export, Control.SetDeveloper in state.enabled, Control.ExportJournal in state.enabled,
         { send(RadioAction.SetDeveloper(it)) }, { send(RadioAction.ExportJournal) }, view.rdsGroups)
 }
 
 @Composable
-internal fun DiagnosticsContent(version: String, receiverName: String?, connected: Boolean, developerEnabled: Boolean,
+internal fun DiagnosticsContent(version: String, receiverName: String?, connectionTitle: String, developerEnabled: Boolean,
                                 exportState: ExportState, canSetDeveloper: Boolean, canExport: Boolean,
                                 setDeveloper: (Boolean) -> Unit, export: () -> Unit, rdsGroups: RdsGroupRate? = null) {
-    val colors = LocalAppearanceColors.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
         ParkingHeading("Диагностика")
@@ -41,9 +40,9 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecte
                 ParkingHeading(version)
             }
             ParkingCard(Modifier.weight(1f)) {
-                ParkingNote(receiverName ?: "Приёмник не выбран")
+                receiverName?.let { ParkingNote(it) }
                 ParkingNote("Связь с приёмником")
-                ParkingHeading(if (connected) "Приёмник подключён" else "Приёмник не подключён")
+                ParkingHeading(connectionTitle)
             }
         }
         rdsGroups?.let { rate ->
@@ -69,24 +68,42 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecte
             }
         }
         ParkingCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().heightIn(min = DesignTokens.number("size.touch.min").dp)
-                .testTag("developer-switch")
-                .toggleable(developerEnabled, enabled = canSetDeveloper, role = Role.Switch) {
-                    if (canSetDeveloper) setDeveloper(it)
-                }, verticalAlignment = Alignment.CenterVertically) {
-                BasicText("Режим разработчика: ${if (developerEnabled) "Вкл" else "Выкл"}",
-                    Modifier.weight(1f), style = designTextStyle("settingsBody", colors["text"]))
-                Canvas(Modifier.size(DesignTokens.number("size.touch.min").dp)) {
-                    val inset = DesignTokens.number("space.section").dp.toPx()
-                    val radius = DesignTokens.number("space.plateGap").dp.toPx()
-                    drawRoundRect(if (developerEnabled) colors["accent"] else colors["edge"],
-                        topLeft = Offset(0f, inset), size = Size(size.width, size.height - inset * 2),
-                        cornerRadius = CornerRadius(inset))
-                    drawCircle(if (developerEnabled) colors["onAccent"] else colors["surface"], radius,
-                        center = Offset(if (developerEnabled) size.width - inset else inset, size.height / 2))
-                }
-            }
+            SettingsSwitch("Режим разработчика", developerEnabled, canSetDeveloper,
+                Modifier.testTag("developer-switch"), onChange = setDeveloper)
             ParkingNote("Поток кадров, счётчики звука и кнопки команд. В Эфире виден значок «РАЗРАБОТЧИК».")
+        }
+    }
+}
+
+internal val ReceiverView.connectionTitle: String
+    get() {
+        if (selected == null) return "Не выбран"
+        val binding = availableProfiles.firstOrNull { it.id == selected }?.binding
+        return when (connection) {
+            Connection.Disconnected -> if (binding is ManualBinding.Candidate) "Нужна привязка" else "Нет связи"
+            Connection.DeviceFound, Connection.Open -> "Подключается"
+            Connection.PermissionPending -> "Нужно разрешение"
+            Connection.Observing -> if (binding == ManualBinding.Bound) "Привязан, USB разрешён" else "Подключён"
+        }
+    }
+
+@Composable
+internal fun SettingsSwitch(label: String, checked: Boolean, enabled: Boolean, modifier: Modifier,
+                            onChange: (Boolean) -> Unit) {
+    val colors = LocalAppearanceColors.current
+    Row(modifier.fillMaxWidth().heightIn(min = tokenDp("size.settings.target"))
+        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically) {
+        BasicText("$label: ${if (checked) "Вкл" else "Выкл"}", Modifier.weight(1f),
+            style = designTextStyle("settingsBody", colors["text"]))
+        Canvas(Modifier.size(tokenDp("size.touch.min"))) {
+            val inset = tokenDp("space.section").toPx()
+            val radius = tokenDp("space.plateGap").toPx()
+            drawRoundRect(if (checked) colors["accent"] else colors["edge"],
+                topLeft = Offset(0f, inset), size = Size(size.width, size.height - inset * 2),
+                cornerRadius = CornerRadius(inset))
+            drawCircle(if (checked) colors["onAccent"] else colors["surface"], radius,
+                center = Offset(if (checked) size.width - inset else inset, size.height / 2))
         }
     }
 }

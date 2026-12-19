@@ -29,8 +29,35 @@ class DiagnosticsScreenTest {
         compose.runOnIdle { kind.value = ReceiverId("unknown") }
         compose.onNodeWithText("unknown").assertIsDisplayed()
         compose.runOnIdle { kind.value = null }
-        compose.onNodeWithText("Приёмник не выбран").assertIsDisplayed()
+        compose.onNodeWithText("Не выбран").assertIsDisplayed()
     }
+    @Test fun diagnosticsShowsConnectionProgressWithoutClaimingAnOpenDeviceIsConnected() {
+        val state = mutableStateOf(parking())
+        compose.setContent { DiagnosticsScreen(state.value) {} }
+        for ((connection, label) in listOf(
+            Connection.Disconnected to "Нет связи", Connection.DeviceFound to "Подключается",
+            Connection.PermissionPending to "Нужно разрешение", Connection.Open to "Подключается",
+            Connection.Observing to "Подключён",
+        )) {
+            compose.runOnIdle { state.value = state.value.copy(receiver = state.value.receiver.copy(connection = connection)) }
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+    }
+
+    @Test fun diagnosticsReportsSdrBindingAndUsbPermissionWithoutClaimingAnOpenDevice() {
+        val option = ReceiverOption(ReceiverId("sdr6"), "SDR6 V4", ManualBinding.Candidate(17))
+        val state = mutableStateOf(parking(profiles = listOf(option), selected = option.id))
+        compose.setContent { DiagnosticsScreen(state.value) {} }
+        compose.onNodeWithText("Нужна привязка").assertIsDisplayed()
+        compose.runOnIdle {
+            state.value = state.value.copy(receiver = state.value.receiver.copy(
+                availableProfiles = listOf(option.copy(binding = ManualBinding.Bound)), connection = Connection.Observing,
+            ))
+        }
+        compose.onNodeWithText("Привязан, USB разрешён").assertIsDisplayed()
+        compose.onNodeWithText("Подключён").assertDoesNotExist()
+    }
+
     @get:Rule val compose = createComposeRule()
 
     @Test fun diagnosticsShowsOnlyTheSelectedIqReceiversMeasuredGroupRatio() {
@@ -48,12 +75,12 @@ class DiagnosticsScreenTest {
         val enabled = mutableStateOf(false)
         var exports = 0
         compose.setContent {
-            DiagnosticsContent("test-version", "Модуль", true, enabled.value, ExportState.Idle, true, true,
+            DiagnosticsContent("test-version", "Модуль", "Подключён", enabled.value, ExportState.Idle, true, true,
                 { enabled.value = it }, { exports++ })
         }
         compose.onNodeWithTag("diagnostics-version").assertIsDisplayed()
         compose.onNodeWithText("Связь с приёмником").assertIsDisplayed()
-        compose.onNodeWithText("Приёмник подключён").assertIsDisplayed()
+        compose.onNodeWithText("Подключён").assertIsDisplayed()
         compose.onNodeWithText("Журнал сохраняется в Download внутренней памяти.").assertIsDisplayed()
         compose.onNodeWithText("Скопируйте файл на SSD файловым менеджером.").assertIsDisplayed()
         compose.onNodeWithText("1. Отключите Модуль от USB.").assertDoesNotExist()
@@ -67,7 +94,7 @@ class DiagnosticsScreenTest {
     @Test fun drivingDisablesSwitchAndExport() {
         var changes = 0
         compose.setContent {
-            DiagnosticsContent("test-version", null, false, false, ExportState.Idle, false, false, { changes++ }, { changes++ })
+            DiagnosticsContent("test-version", null, "Не выбран", false, ExportState.Idle, false, false, { changes++ }, { changes++ })
         }
         compose.onNodeWithTag("developer-switch").assertIsNotEnabled().performClick()
         compose.onNodeWithText("Экспорт Журнала").assertIsNotEnabled().performClick()
@@ -78,7 +105,7 @@ class DiagnosticsScreenTest {
         val state = mutableStateOf<ExportState>(ExportState.InProgress)
         var exports = 0
         compose.setContent {
-            DiagnosticsContent("test-version", "Модуль", true, false, state.value, true, true, {}, { exports++ })
+            DiagnosticsContent("test-version", "Модуль", "Подключён", false, state.value, true, true, {}, { exports++ })
         }
         compose.onNodeWithText("Экспорт…").assertIsNotEnabled().performClick()
         assertEquals(0, exports)

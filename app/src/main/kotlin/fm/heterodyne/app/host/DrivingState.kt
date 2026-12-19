@@ -1,5 +1,7 @@
 package fm.heterodyne.app.host
 
+private fun Float.isValidSpeed() = isFinite() && this >= 0f
+
 /** Monotonic milliseconds and GNSS speed in metres per second. No data means parked. */
 data class DrivingState(
     val driving: Boolean = false,
@@ -7,7 +9,7 @@ data class DrivingState(
     private val slowSince: Long? = null,
 ) {
     fun update(speed: Float?, nowMs: Long): DrivingState {
-        if (speed == null || !speed.isFinite() || speed < 0f) return DrivingState()
+        if (speed == null || !speed.isValidSpeed()) return DrivingState()
         return when {
             speed >= 2f -> {
                 val since = fastSince ?: nowMs
@@ -32,10 +34,11 @@ interface DrivingSpeedSource {
 class DrivingMonitor(
     private val source: DrivingSpeedSource,
     private val clock: () -> Long,
-    private val update: (Boolean) -> Unit,
+    private val update: (Boolean, Boolean) -> Unit,
     private val event: (String) -> Unit,
 ) {
     private var state = DrivingState()
+    private var gpsAvailable = false
     private var started = false
 
     fun start() {
@@ -60,10 +63,11 @@ class DrivingMonitor(
 
     private fun apply(speed: Float?, reason: String) {
         val next = state.update(speed, clock())
-        if (next.driving != state.driving) {
-            update(next.driving)
-            event("driving=${next.driving}, speed=$speed m/s, reason=$reason")
-        }
+        val changed = next.driving != state.driving
+        val available = speed?.isValidSpeed() == true
+        if (changed || available != gpsAvailable) update(next.driving, available)
+        if (changed) event("driving=${next.driving}, speed=$speed m/s, reason=$reason")
         state = next
+        gpsAvailable = available
     }
 }

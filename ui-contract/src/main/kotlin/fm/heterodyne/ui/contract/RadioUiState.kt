@@ -13,7 +13,8 @@ data class RadioUiState(
     val diagnostics: DiagnosticsView,
     val enabled: Set<Control>,
     val disabledReason: DisabledReason?,
-    val actionIssue: ActionIssue?
+    val actionIssue: ActionIssue?,
+    val gpsAvailable: Boolean = false,
 )
 
 data class ReceiverView(
