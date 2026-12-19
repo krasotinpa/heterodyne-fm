@@ -9,19 +9,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.performClick as clickNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import fm.heterodyne.ui.compose.RadioSnapshot
 import fm.heterodyne.ui.contract.*
 import org.junit.Assert.*
+import fm.heterodyne.testing.UiFailureEvidence
+import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
 
 class ParkingRecoveryMatrixTest {
-    @get:Rule val ui = createAndroidComposeRule<SandboxActivity>()
+    private val ui = createAndroidComposeRule<SandboxActivity>()
+    private val failureEvidence = UiFailureEvidence(ui, SandboxActivity::class.java)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
+
+    private fun SemanticsNodeInteraction.performClick() = failureEvidence.record("Нажать элемент") { clickNode() }
 
     @Test fun recoveryAndServiceScreensFitAndKeepTheirActions() {
+        failureEvidence.mark("Подготовить сценарии восстановления", "Стоянка")
         val args = InstrumentationRegistry.getArguments()
         val theme = if (args.getString("theme") == "light") ResolvedTheme.Light else ResolvedTheme.Dark
         val width = args.getString("width", "935").toInt()
@@ -119,6 +127,7 @@ class ParkingRecoveryMatrixTest {
 
     private fun capture(scene: String) {
         if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
+        failureEvidence.mark("Снять кадр сценария", scene)
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("screencap -p /data/local/tmp/447-$scene.png").use {

@@ -1,14 +1,21 @@
 package fm.heterodyne.ui.sandbox
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.performClick as clickNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import fm.heterodyne.testing.UiFailureEvidence
+import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
 
 class RdsComparisonTest {
-    @get:Rule val ui = createAndroidComposeRule<SandboxActivity>()
+    private val ui = createAndroidComposeRule<SandboxActivity>()
+    private val failureEvidence = UiFailureEvidence(ui, SandboxActivity::class.java)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
+
+    private fun SemanticsNodeInteraction.performClick() = failureEvidence.record("Нажать элемент") { clickNode() }
 
     @Test fun comparesLongFieldsAndKeepsControlsInPlace() {
         val args = InstrumentationRegistry.getArguments()
@@ -21,6 +28,7 @@ class RdsComparisonTest {
             listOf("Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶").map(::text))
             .map { it.getUnclippedBoundsInRoot() }
 
+        failureEvidence.mark("Открыть сценарий", "Сравнение длинных полей RDS")
         text("Сценарии").performClick()
         text("Сравнение длинных полей RDS").performClick()
         if (args.getString("theme") == "light") text("Сменить тему").performClick()
@@ -67,6 +75,7 @@ class RdsComparisonTest {
 
     private fun capture(scene: String) {
         if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
+        failureEvidence.mark("Снять кадр сценария", scene)
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("screencap -p /data/local/tmp/448-$scene.png").use {
