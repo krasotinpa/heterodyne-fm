@@ -243,6 +243,41 @@ class ParkingSessionTest {
         assertTrue(session.screen.state!!.cityVisits.isEmpty())
     }
 
+    @Test fun queuedChoicesKeepTheirIdsAndOrderWithoutDoubleCountingCityVisits() {
+        val queued = java.util.ArrayDeque<Runnable>()
+        val context = RuntimeEnvironment.getApplication()
+        val main = Handler(Looper.getMainLooper())
+        fun open() = StationsSession(context, main, storage = { queued.add(it) }).also {
+            it.load {}
+            drain(queued)
+        }
+        val session = open()
+        session.selectRegion("moskva")
+        drain(queued)
+        session.selectRegion("yaroslavl")
+        session.selectRegion("yaroslavl")
+        session.selectRegion("svetlyy-58")
+        assertEquals("moskva", session.screen.state?.selectedRegion)
+        assertEquals(3, queued.size)
+        drain(queued)
+        val state = requireNotNull(open().screen.state)
+        assertEquals("svetlyy-58", state.selectedRegion)
+        assertEquals(listOf(CityVisit("svetlyy-58", 1), CityVisit("yaroslavl", 1), CityVisit("moskva", 1)), state.cityVisits)
+
+        val id = "svetlyy-58"
+        session.createSelection(id, "Дорога")
+        session.createSelection(id, "Поездка")
+        drain(queued)
+        session.activateSelection("Дорога", id)
+        session.activateSelection("Поездка", id)
+        assertEquals("Основной", session.screen.state?.regionSelections(id)?.activeName)
+        queued.removeFirst().run()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Дорога", session.screen.state?.regionSelections(id)?.activeName)
+        drain(queued)
+        assertEquals("Поездка", open().screen.state?.regionSelections(id)?.activeName)
+    }
+
     @Test fun queuedChangesInvalidateEarlierRemovalConfirmations() {
         val id = "svetlyy-58"
         val queued = java.util.ArrayDeque<Runnable>()
@@ -263,66 +298,112 @@ class ParkingSessionTest {
         drain(queued)
         assertEquals(listOf(station.copy(name = "Вторая")), entries())
         session.deleteSelection(id, "Б")
+        session.deleteSelection(id, "Б")
+        assertEquals(2, queued.size)
         drain(queued)
         assertEquals(listOf("Основной"), session.screen.state!!.regionSelections(id).selections.map { it.name })
     }
 
-    @Test fun failedStationRemovalPreservesBothSelectionsUntilExplicitRetry() {
+    @Test fun failedSelectionWritesPreserveOrderAndRetryKeepsTheRecipient() {
         val id = "svetlyy-58"
         val first = StationEntry(101200, "Первая")
         val second = StationEntry(90300, "Вторая")
         val third = StationEntry(97700, "Третья")
-        val queued = java.util.ArrayDeque<Runnable>()
-        var contents: String? = null
-        var failWrite = false
-        val file = object : StationsFile {
-            override fun read() = contents
-            override fun writeAtomic(text: String) {
-                if (failWrite) throw java.io.IOException("Test write failure")
-                contents = text
+        val extra = StationEntry(100100, "Новая")
+        val original = listOf(first, second, third)
+        val primary = "Основной"
+        val road = "Дорога"
+        val renamed = "Поездка"
+        val primaryEntries = listOf(second)
+        val initialSelections = linkedMapOf(primary to primaryEntries, road to original)
+        data class Operation(
+            val name: String,
+            val selections: Map<String, List<StationEntry>>,
+            val apply: (StationsSession) -> Unit,
+            val active: String = primary,
+        )
+        val operations = listOf(
+            Operation("create", initialSelections + (renamed to emptyList()), { it.createSelection(id, renamed) }),
+            Operation("rename", linkedMapOf(primary to primaryEntries, renamed to original),
+                { it.renameSelection(id, road, renamed) }),
+            Operation("activate", initialSelections, { it.activateSelection(road, id) }, active = road),
+            Operation("add", initialSelections + (road to original + extra), { it.addStation(id, road, extra) }),
+            Operation("edit", initialSelections + (road to listOf(first, second.copy(name = "Изменена"), third)),
+                { it.editStation(id, road, second, "Изменена") }),
+            Operation("move", initialSelections + (road to listOf(third, first, second)),
+                { it.moveStation(id, road, third, 0) }),
+            Operation("remove", initialSelections + (road to listOf(first, third)),
+                { it.removeStation(id, road, second) }),
+            Operation("delete", mapOf(primary to primaryEntries), { it.deleteSelection(id, road) }),
+        )
+        for (operation in operations) {
+            val queued = java.util.ArrayDeque<Runnable>()
+            var contents: String? = null
+            var failWrite = false
+            val file = object : StationsFile {
+                override fun read() = contents
+                override fun writeAtomic(text: String) {
+                    if (failWrite) throw java.io.IOException("Test write failure")
+                    contents = text
+                }
             }
+            val context = RuntimeEnvironment.getApplication()
+            val main = Handler(Looper.getMainLooper())
+            fun open() = StationsSession(context, main, storage = { queued.add(it) }, file = file).also {
+                it.load {}
+                drain(queued)
+            }
+
+            val session = open()
+            session.selectRegion("yaroslavl")
+            session.createSelection("yaroslavl", road)
+            session.addStation("yaroslavl", road, second)
+            session.selectRegion(id)
+            session.createSelection(id, road)
+            session.addStation(id, primary, second)
+            for (entry in original) session.addStation(id, road, entry)
+            drain(queued)
+            val originalRegions = requireNotNull(session.screen.state).regions
+            session.selectRegion("yaroslavl")
+            operation.apply(session)
+            assertEquals(operation.name, id, session.screen.state?.selectedRegion)
+            drain(queued)
+            assertEquals(operation.name, "yaroslavl", session.screen.state?.selectedRegion)
+            assertEquals(operation.name, originalRegions, session.screen.state?.regions)
+            session.selectRegion(id)
+            drain(queued)
+
+            val before = requireNotNull(session.screen.state)
+            val stored = contents
+            assertEquals(operation.name, primary, before.regionSelections(id).activeName)
+            assertEquals(operation.name, initialSelections.toList(),
+                before.regionSelections(id).selections.map { it.name to it.entries })
+
+            operation.apply(session)
+            assertEquals(operation.name, 1, queued.size)
+            assertEquals(operation.name, stored, contents)
+            failWrite = true
+            drain(queued)
+            assertEquals(operation.name, DataIssue.SaveFailed, session.screen.dataIssue)
+            assertEquals(operation.name, before, session.screen.state)
+            assertEquals(operation.name, stored, contents)
+
+            val reopened = open()
+            assertEquals(operation.name, before, reopened.screen.state)
+            failWrite = false
+            operation.apply(reopened)
+            operation.apply(reopened)
+            assertEquals(operation.name, 2, queued.size)
+            drain(queued)
+            assertNull(operation.name, reopened.screen.dataIssue)
+            val updated = requireNotNull(open().screen.state)
+            assertEquals(operation.name, id, updated.selectedRegion)
+            assertEquals(operation.name, operation.active, updated.regionSelections(id).activeName)
+            assertEquals(operation.name, operation.selections.toList(),
+                updated.regionSelections(id).selections.map { it.name to it.entries })
+
+
         }
-        val context = RuntimeEnvironment.getApplication()
-        val main = Handler(Looper.getMainLooper())
-        val session = StationsSession(context, main, storage = { queued.add(it) }, file = file)
-        session.load {}
-        session.selectRegion(id)
-        session.createSelection(id, "Дорога")
-        session.addStation(id, "Основной", second)
-        session.addStation(id, "Дорога", first)
-        session.addStation(id, "Дорога", second)
-        session.addStation(id, "Дорога", third)
-        drain(queued)
-        val before = requireNotNull(session.screen.state)
-        val stored = contents
-        assertEquals(listOf(second), before.regionSelections(id).active.entries)
-        assertEquals(listOf(first, second, third),
-            before.regionSelections(id).selections.single { it.name == "Дорога" }.entries)
-
-        session.removeStation(id, "Дорога", second)
-        assertEquals(1, queued.size)
-        assertEquals(stored, contents)
-        failWrite = true
-        drain(queued)
-        assertEquals(DataIssue.SaveFailed, session.screen.dataIssue)
-        assertEquals(before, session.screen.state)
-        assertEquals(stored, contents)
-
-        val reopened = StationsSession(context, main, storage = { queued.add(it) }, file = file)
-        reopened.load {}
-        drain(queued)
-        assertEquals(before, reopened.screen.state)
-        failWrite = false
-        reopened.removeStation(id, "Дорога", second)
-        drain(queued)
-        assertNull(reopened.screen.dataIssue)
-        val afterRetry = StationsSession(context, main, storage = { queued.add(it) }, file = file)
-        afterRetry.load {}
-        drain(queued)
-        val updated = requireNotNull(afterRetry.screen.state).regionSelections(id)
-        assertEquals("Основной", updated.activeName)
-        assertEquals(listOf(second), updated.active.entries)
-        assertEquals(listOf(first, third), updated.selections.single { it.name == "Дорога" }.entries)
     }
 
     @Test fun delayedEditFromOldRegionDoesNotChangeNewRegion() {

@@ -154,6 +154,97 @@ class ParkingScreenTest {
         assertTrue(removalActions.isEmpty())
     }
 
+    @Test fun cancelledAndRecreatedFormsDispatchNoSelectionEdits() {
+        val actions = mutableListOf<SelectionEdit>()
+        val data = stationsView(entries = listOf(station(97700, "Первая")))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ParkingScreen(parking(data)) { action ->
+                (action as? RadioAction.Edit)?.change?.takeUnless { it == SelectionEdit.ClearIssue }?.let(actions::add)
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        val forms = listOf(
+            hasText("Создать") to "selection-name",
+            hasText("Переименовать") to "selection-name",
+            hasText("Добавить Станцию") to "station-name",
+            hasTestTag("station:97700") to "station-name",
+        )
+        for ((open, field) in forms) {
+            compose.onNode(open).performClick()
+            compose.onNodeWithTag(field).performTextReplacement("Черновик")
+            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithTag(field).assertDoesNotExist()
+            compose.onNode(open).performClick()
+            compose.onNodeWithTag(field).performTextReplacement("Черновик")
+            restoration.emulateSavedInstanceStateRestore()
+            compose.onNodeWithText("Подборки").performClick()
+            compose.onNodeWithTag(field).assertDoesNotExist()
+            assertTrue(actions.toString(), actions.isEmpty())
+        }
+    }
+
+    @Test fun formsFromOldFrameKeepTheirCityAndSelection() {
+        val actions = mutableListOf<SelectionEdit>()
+        val data = stationsView(entries = listOf(station(97700, "Первая")))
+        val screen = mutableStateOf(parking(data))
+        compose.setContent {
+            ParkingScreen(screen.value) { action ->
+                (action as? RadioAction.Edit)?.change?.takeUnless { it == SelectionEdit.ClearIssue }?.let(actions::add)
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        val ref = SelectionRef("moskva", "Основной")
+        val forms = listOf(
+            hasText("Создать") to SelectionEdit.Create(SelectionRef("moskva", "Черновик")),
+            hasText("Переименовать") to SelectionEdit.Rename(ref, "Черновик"),
+            hasText("Добавить Станцию") to SelectionEdit.Add(ref, station(101200, "Черновик")),
+            hasTestTag("station:97700") to SelectionEdit.EditName(ref, 97700, "Черновик"),
+        )
+        for ((open, expected) in forms) {
+            compose.onNode(open).performClick()
+            val selectionForm = expected is SelectionEdit.Create || expected is SelectionEdit.Rename
+            compose.onNodeWithTag(if (selectionForm) "selection-name" else "station-name").performTextReplacement("Черновик")
+            if (expected is SelectionEdit.Add) compose.onNodeWithTag("station-frequency").performTextReplacement("101,2")
+            val label = when (expected) {
+                is SelectionEdit.Create -> "Создать подборку"
+                is SelectionEdit.Rename -> "Сохранить имя"
+                else -> "Сохранить Станцию"
+            }
+            val submit = compose.onNodeWithText(label).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            compose.runOnIdle {
+                screen.value = parking(data.copy(activeRegionId = "yaroslavl"))
+                submit()
+            }
+            assertEquals(expected, actions.last())
+            compose.onNodeWithText(label).assertDoesNotExist()
+            compose.runOnIdle { screen.value = parking(data) }
+        }
+        assertEquals(forms.map { it.second }, actions)
+    }
+
+    @Test fun activationFromOldFrameKeepsItsCityAndSelection() {
+        val data = stationsView().let { it.copy(selections = it.selections + SelectionView("Дорога", emptyList())) }
+        val screen = mutableStateOf(parking(data))
+        val activations = mutableListOf<RadioAction.ActivateSelection>()
+        compose.setContent {
+            ParkingScreen(screen.value) { action ->
+                if (action is RadioAction.ActivateSelection) activations.add(action)
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Дорога").performClick()
+        val activate = compose.onNodeWithText("Сделать активной").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnIdle {
+            screen.value = parking(data.copy(activeRegionId = "yaroslavl"))
+            activate()
+        }
+        assertEquals(listOf(RadioAction.ActivateSelection("moskva", "Дорога")), activations)
+        compose.onNodeWithText("Дорога").performClick()
+        compose.onNodeWithText("Сделать активной").performClick()
+        assertEquals(RadioAction.ActivateSelection("yaroslavl", "Дорога"), activations.last())
+    }
+
     @Test fun deletingOnlyTheConfirmedSelectionRequiresItsNameAndCount() {
         val ref = SelectionRef("moskva", "Дорога")
         val second = SelectionView(ref.name, listOf(station(90300, "Одна"), station(97700, "Две")))
@@ -761,6 +852,7 @@ class ParkingScreenTest {
         val first = StationView(90300, "Первая")
         val second = StationView(91000, "Вторая")
         val state = stationsView(entries = listOf(first, second), catalog = listOf(CatalogStationView("a", 92000, "Справочная")))
+            .let { it.copy(selections = it.selections + SelectionView("Дорога", emptyList())) }
         val ref = SelectionRef("moskva", "Основной")
         val edits = mutableListOf<SelectionEdit>()
         compose.setContent {
@@ -773,7 +865,26 @@ class ParkingScreenTest {
         assertEquals(SelectionEdit.Add(ref, station(92000, "Справочная"), "a"), edits.single())
         compose.onNodeWithTag("station:90300").assertHeightIsEqualTo(56.dp)
         compose.onAllNodesWithText("×")[0].assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
-        compose.onNodeWithTag("station:90300").performTouchInput {
+        val firstRow = compose.onNodeWithTag("station:90300")
+        firstRow.performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            moveBy(Offset(0f, 80.dp.toPx()), delayMillis = 100)
+            cancel()
+        }
+        assertEquals(1, edits.size)
+        val switchSelection = compose.onNodeWithText("Дорога").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        firstRow.performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            moveBy(Offset(0f, 80.dp.toPx()), delayMillis = 100)
+        }
+        compose.runOnIdle { switchSelection() }
+        compose.onNodeWithText("Дорога").assertIsSelected()
+        compose.onNodeWithTag("parking-menu").performTouchInput { up() }
+        assertEquals(1, edits.size)
+        compose.onNodeWithText("Основной").performClick()
+        firstRow.performTouchInput {
             down(center)
             advanceEventTime(1000)
             moveBy(Offset(0f, 80.dp.toPx()), delayMillis = 100)

@@ -321,8 +321,12 @@ class CatalogSessionTest {
                 contents = text
             }
         }
-        fun session() = StationsSession(context, Handler(Looper.getMainLooper()), Executor { it.run() }, file)
-        fun idle() = shadowOf(Looper.getMainLooper()).idle()
+        val queued = java.util.ArrayDeque<Runnable>()
+        fun session() = StationsSession(context, Handler(Looper.getMainLooper()), Executor { queued.add(it) }, file)
+        fun idle() {
+            while (queued.isNotEmpty()) queued.removeFirst().run()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
         val session = session()
         session.load {}; idle()
         session.selectRegion("retired"); idle()
@@ -338,7 +342,11 @@ class CatalogSessionTest {
         fail = false
         session.deleteObsoleteRegion("moskva"); idle()
         assertEquals("retired", session.screen.state!!.selectedRegion)
-        session.deleteObsoleteRegion("retired"); idle()
+        session.deleteObsoleteRegion("retired")
+        session.deleteObsoleteRegion("retired")
+        assertEquals(selections, session.screen.state!!.regions.getValue("retired"))
+        assertEquals(2, queued.size)
+        idle()
         assertNull(session.screen.state!!.selectedRegion)
         assertFalse("retired" in session.screen.state!!.regions)
         val restarted = session()

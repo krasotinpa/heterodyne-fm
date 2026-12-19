@@ -500,6 +500,51 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Удалить Регион retired").assertDoesNotExist()
     }
 
+    @Test fun oldCityRowKeepsItsIdAndRecreatingPickerDropsObsoleteCityConfirmation() {
+        val regions = listOf(
+            RegionView("moskva", "Москва", false),
+            RegionView("retired", "retired", true),
+        )
+        val data = stationsView().copy(regionIndex = RegionIndex(regions))
+        val screen = mutableStateOf(data)
+        val sent = mutableListOf<RadioAction>()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ParkingScreen(parking(screen.value)) {
+                if (it is RadioAction.SelectRegion || it is RadioAction.DeleteObsoleteRegion) sent.add(it)
+            }
+        }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        val select = compose.onNodeWithTag("city:retired").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnIdle {
+            screen.value = screen.value.copy(regionIndex = RegionIndex(regions.map {
+                if (it.id == "retired") it.copy(name = "Другое название") else it
+            }))
+            select()
+        }
+        assertEquals(listOf(RadioAction.SelectRegion("retired")), sent)
+        compose.onNodeWithContentDescription("Удалить Регион Другое название").performClick()
+        val confirm = compose.onNodeWithText("Удалить Регион и Подборки")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnIdle {
+            screen.value = data.copy(regionIndex = RegionIndex(regions.map { it.copy(obsolete = false) }))
+            confirm()
+        }
+        compose.onNodeWithText("Удалить Регион и Подборки").assertDoesNotExist()
+        val requests = listOf(RadioAction.SelectRegion("retired"), RadioAction.DeleteObsoleteRegion("retired"))
+        assertEquals(requests, sent)
+        compose.runOnIdle { screen.value = data }
+        compose.onNodeWithContentDescription("Удалить Регион retired").performClick()
+        compose.onNodeWithText("Удалить Регион и Подборки").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithText("Удалить Регион и Подборки").assertDoesNotExist()
+        assertEquals(requests, sent)
+    }
+
     @Test fun confirmingNamesakeDeletionIdentifiesTheTerritoryAndDeletesOnlyThatId() {
         val regions = listOf(RegionView("one", "Светлый", true, "Первая область"),
             RegionView("two", "Светлый", true, "Вторая область"))
