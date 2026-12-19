@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -61,6 +63,7 @@ private const val WIDE = "ru-rRU-w1920dp-h1080dp-land-mdpi"
 class VisualRegressionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private lateinit var focus: FocusManager
     private val confirmed = station(97700, "Радио Маяк")
     private val stations = stationsView(
         entries = listOf(station(87500, "Первая"), confirmed),
@@ -231,9 +234,14 @@ class VisualRegressionTest {
         render(parking(data), ResolvedTheme.Light, 1.3f)
         compose.onNodeWithText("Подборки", useUnmergedTree = true).checkStyle(24, 30)
         openEditor()
+        for (action in listOf("Сделать активной", "Создать", "Переименовать", "Удалить Подборку",
+            "Добавить Станцию", "Сохранить текущую частоту")) {
+            val node = compose.onNodeWithText(action).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(action, node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        }
         compose.onNodeWithText("Справочник →").checkStyle(28, 34)
         val names = compose.onAllNodesWithText(title, useUnmergedTree = true).assertCountEquals(2)
-        val frequencies = compose.onAllNodesWithText("108000 кГц", useUnmergedTree = true).assertCountEquals(2)
+        val frequencies = compose.onAllNodesWithText("108,0 МГц", useUnmergedTree = true).assertCountEquals(2)
         repeat(2) { i ->
             names[i].checkStyle(24, 30, ellipsis = true)
             frequencies[i].checkStyle(20, 26)
@@ -279,6 +287,7 @@ class VisualRegressionTest {
             compose.onNodeWithTag("station-name").performTextReplacement("Новая")
             compose.onNodeWithTag("station-frequency").performClick().performTextReplacement("200,0")
             compose.onNodeWithText("Сохранить Станцию").performClick()
+            compose.runOnIdle { focus.clearFocus() }
             compose.onNodeWithTag("station-frequency").assertIsNotFocused()
             assertStationEditorRow()
             val layouts = mutableListOf<TextLayoutResult>()
@@ -324,6 +333,7 @@ class VisualRegressionTest {
     private fun render(state: RadioUiState, theme: ResolvedTheme, fontScale: Float) {
         RuntimeEnvironment.setFontScale(fontScale)
         compose.setContent {
+            focus = LocalFocusManager.current
             assertEquals(fontScale, LocalDensity.current.fontScale)
             assertEquals(1f, LocalDensity.current.density)
             RadioSnapshot(state.copy(settings = state.settings.copy(resolvedTheme = theme)), {})

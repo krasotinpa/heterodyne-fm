@@ -66,7 +66,7 @@ class SettingsScreenTest {
             compose.onNodeWithText("Создать").performClick()
             compose.onNodeWithTag("selection-name").assertIsDisplayed()
             compose.onNodeWithText("Отмена").performClick()
-            compose.onNodeWithText("Удалить Подборку").performScrollTo().performClick()
+            compose.onNodeWithText("Удалить Подборку").assertIsDisplayed().performClick()
             compose.onNodeWithText("Удалить подборку «В дороге»? Станций: 1").assertIsDisplayed()
             compose.onNodeWithText("Подтвердить удаление").assertIsDisplayed()
             compose.onNodeWithText("Отмена").performClick()
@@ -77,6 +77,50 @@ class SettingsScreenTest {
             compose.onNodeWithText("Сохранить Станцию").assertIsDisplayed()
             compose.onNodeWithText("Отмена").performClick()
         }
+    }
+
+    @Test fun stationFieldsAndErrorsFitAboveTheKeyboardAtLargeFont() {
+        val height = mutableStateOf(416.dp)
+        val stations = mutableStateOf(stationsView())
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
+                Box(Modifier.requiredSize(1024.dp, height.value)) {
+                    ParkingScreen(parking(stations.value)) {}
+                }
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Добавить Станцию").performClick()
+        val field = compose.onNodeWithTag("station-frequency")
+        field.performClick().performTextReplacement("200,0")
+        // Space left by system bars and the API 30 decimal keyboard at 1024 × 600.
+        compose.runOnIdle {
+            height.value = 192.dp
+            stations.value = stations.value.copy(dataIssue = DataIssue.SaveFailed)
+        }
+        compose.onNodeWithText("Сохранить Станцию").performClick()
+        field.assertIsFocused().assertTextEquals("200,0")
+        for (text in listOf("Не удалось сохранить состояние", "Сохранить в «Основной»", "Частота, МГц", "Сохранить Станцию", "Отмена",
+            "Введите имя Станции: от 1 до 32 символов", "Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")) {
+            textLayout(text).assertFits(text)
+        }
+    }
+
+    @Test fun selectedTabStaysBesideActivationWhenTheKeyboardCloses() {
+        val selections = (1..10).map { SelectionView("В дороге $it", emptyList()) }
+        val data = stationsView().copy(selections = selections, activeSelectionName = selections.last().name)
+        val height = mutableStateOf(416.dp)
+        compose.setContent {
+            Box(Modifier.requiredSize(1024.dp, height.value)) { ParkingScreen(parking(data)) {} }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Добавить Станцию").performClick()
+        compose.runOnIdle { height.value = 192.dp }
+        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Сделать активной").assertIsDisplayed()
+        compose.runOnIdle { height.value = 416.dp }
+        val selected = compose.onNodeWithText(selections.last().name).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(selected.size.width.toFloat(), selected.boundsInRoot.width, 1f)
     }
 
     @Test fun longSelectionNameKeepsStationsVisible() {

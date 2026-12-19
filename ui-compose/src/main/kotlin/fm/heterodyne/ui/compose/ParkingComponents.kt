@@ -37,7 +37,7 @@ internal fun RowScope.StationLabel(name: String, frequencyKhz: Int) {
     val color = LocalAppearanceColors.current["text"]
     BasicText(name, Modifier.weight(1f).padding(horizontal = tokenDp("space.plateGap")),
         style = designTextStyle("settingsBody", color), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    BasicText("$frequencyKhz кГц", style = designTextStyle("settingsNote", color), maxLines = 1)
+    BasicText("${formatStationFrequency(frequencyKhz)} МГц", style = designTextStyle("settingsNote", color), maxLines = 1)
 }
 
 @Composable

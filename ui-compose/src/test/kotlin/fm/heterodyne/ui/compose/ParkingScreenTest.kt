@@ -248,7 +248,7 @@ class ParkingScreenTest {
         compose.onNodeWithTag("station-name").performTextReplacement("Новое имя")
         compose.onNodeWithText("Сохранить Станцию").performClick()
         compose.onNodeWithTag("station-name").assertDoesNotExist()
-        compose.onNodeWithTag("station:101700").assertTextContains("Новое имя").assertTextContains("101700 кГц")
+        compose.onNodeWithTag("station:101700").assertTextContains("Новое имя").assertTextContains("101,7 МГц")
     }
 
     @Test fun currentFrequencyPreservesKhzAndRejectsFrequencyOutsideStep() {
@@ -266,6 +266,31 @@ class ParkingScreenTest {
         compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1").assertIsDisplayed()
         compose.onNodeWithTag("station-name").assertIsDisplayed()
         assertEquals(emptyList<StationView>(), added)
+    }
+
+    @Test fun invalidFrequencyKeepsTheCursorAndBothSeparatorsWorkAtFmLimits() {
+        val added = mutableListOf<Int>()
+        compose.setContent {
+            ParkingScreen(parking(stationsView())) { action ->
+                val change = (action as? RadioAction.Edit)?.change
+                if (change is SelectionEdit.Add) added.add(change.station.frequencyKhz)
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Добавить Станцию").performClick()
+        compose.onNodeWithText("87,5–108,0 МГц · шаг 0,1 · точка или запятая").assertIsDisplayed()
+        compose.onNodeWithTag("station-name").performTextReplacement("Тест")
+        val field = compose.onNodeWithTag("station-frequency")
+        val save = compose.onNodeWithText("Сохранить Станцию")
+        field.performClick().performTextReplacement("200,0")
+        save.performClick()
+        field.assertIsFocused().assertTextEquals("200,0")
+        compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1").assertIsDisplayed()
+        for (text in listOf("87,5", "99.3", "108,0")) {
+            field.performTextReplacement(text)
+            save.performClick()
+        }
+        assertEquals(listOf(87500, 99300, 108000), added)
     }
 
     @Test fun stationFormAddsNamedMhzFrequencyAndEditsOnlyName() {
@@ -645,7 +670,7 @@ class ParkingScreenTest {
         compose.onNodeWithText("Сохранить Станцию").performClick()
         assertEquals(SelectionEdit.Add(SelectionRef("moskva", "Основной"), station(92000, "Чăваш Ен"), "city-ch"), changes.single())
         compose.onNodeWithText("Отмена").performClick()
-        compose.onNodeWithText(title).assert(hasAnySibling(hasText("92000 кГц")))
+        compose.onNodeWithText(title).assert(hasAnySibling(hasText("92,0 МГц")))
     }
 
     @Test fun aboutOpensTheReleaseSourceWhenNoCitySuppliesASource() {
