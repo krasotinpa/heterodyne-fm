@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 const assert = require('node:assert/strict');
-const { readFileSync, realpathSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 async function reachable(locator) {
@@ -44,7 +47,8 @@ async function checkPage(context, url, theme) {
         }
 
         const frequency = () => find('#mhz').innerText();
-        const stationStatus = () => Promise.all(['#mhz', '#start', '#status', '#name'].map(selector => find(selector).innerText()));
+        const status = () => find('#status').innerText();
+        const stationStatus = () => Promise.all([frequency(), find('#start').innerText(), status(), find('#name').innerText()]);
         const initialStatus = await stationStatus();
         const initialPicker = await find('#list').boundingBox();
         const strip = find('#mem');
@@ -57,16 +61,24 @@ async function checkPage(context, url, theme) {
                 y: bounds.y + bounds.height / 2,
             }],
         });
-        await touch('touchStart', 0.85);
-        for (const fraction of [0.75, 0.65, 0.55, 0.45, 0.35, 0.25]) {
-            await touch('touchMove', fraction);
+        for (const endEvent of ['touchEnd', 'touchCancel']) {
+            await strip.press('Home');
+            await touch('touchStart', 0.85);
+            for (const fraction of [0.75, 0.65, 0.55, 0.45, 0.35, 0.25]) {
+                await touch('touchMove', fraction);
+            }
+            await touch(endEvent);
+            await page.waitForFunction(() => document.querySelector('#mem').scrollLeft > 0);
+            assert.deepEqual(await find('#list').boundingBox(), initialPicker, 'Selection switcher moved');
+            assert.deepEqual(await stationStatus(), initialStatus, 'Swipe initiated a transition or changed playback');
+            // A prototype transition confirms after 650 ms.
+            await page.waitForTimeout(700);
+            assert.deepEqual(await stationStatus(), initialStatus, 'Swipe changed station after the transition delay');
         }
-        await touch('touchEnd');
-        await page.waitForFunction(() => document.querySelector('#mem').scrollLeft > 0);
-        assert.deepEqual(await find('#list').boundingBox(), initialPicker, 'Selection switcher moved');
-        assert.deepEqual(await stationStatus(), initialStatus, 'Swiping initiated a transition or changed playback');
 
         await find('#mem [data-tune="903"]').tap();
+        assert.match(await status(), /Ожидание · 90,3/, 'The tap did not start a pending transition');
+        assert.equal(await frequency(), initialStatus[0], 'Tuning changed before confirmation');
         await page.waitForFunction(() => document.querySelector('#mhz').textContent === '90,3');
 
         await click('#park');
@@ -108,33 +120,45 @@ async function checkPage(context, url, theme) {
 }
 
 async function main() {
-    const [, , file] = process.argv;
+    const [, , file, expectedDigest] = process.argv;
     const { PLAYWRIGHT_MODULE, CHROMIUM_EXECUTABLE } = process.env;
     assert(file && PLAYWRIGHT_MODULE && CHROMIUM_EXECUTABLE,
         'Pass an HTML file and set PLAYWRIGHT_MODULE and CHROMIUM_EXECUTABLE to installed tools');
-    const sourcePath = realpathSync(file);
-    const html = readFileSync(sourcePath, 'utf8');
+    const input = readFileSync(file);
+    if (expectedDigest) {
+        assert.equal(createHash('sha256').update(input).digest('hex'), expectedDigest,
+            'Prototype bytes changed after selection');
+    }
+    const html = input.toString('utf8');
     assert.match(html, /data-v="A"/, 'The pilot scenarios require the A prototype');
-    const resources = [...html.matchAll(/data:[\w/+-]+;base64,/g)].map(match => match[0]);
+    const resources = [...html.matchAll(/\bdata:[^,\s"'<>)]*,/g)].map(match => match[0]);
     assert.deepEqual(resources, ['data:font/ttf;base64,'], 'Review new or missing embedded resources');
     assert.match(html, /Golos Text · SIL OFL<\/summary><pre>Copyright 2019 The Golos Text Project Authors/);
     assert.match(html, /SIL OPEN FONT LICENSE Version 1\.1/);
     assert.match(html, /THE FONT SOFTWARE IS PROVIDED "AS IS"|THE FONT SOFTWARE IS PROVIDED &quot;AS IS&quot;/);
     const { chromium } = require(PLAYWRIGHT_MODULE);
-    const browser = await chromium.launch({ executablePath: CHROMIUM_EXECUTABLE, chromiumSandbox: true });
+    const directory = mkdtempSync(join(tmpdir(), 'heterodyne-prototype-'));
     try {
-        for (const [width, height] of [[1024, 600], [1280, 720], [1920, 1080]]) {
-            const context = await browser.newContext({
-                viewport: { width, height }, offline: true, serviceWorkers: 'block', hasTouch: true,
-            });
-            try {
-                for (const theme of ['night', 'day']) await checkPage(context, pathToFileURL(sourcePath).href, theme);
-            } finally {
-                await context.close();
+        const snapshot = join(directory, 'prototype.html');
+        writeFileSync(snapshot, input, { mode: 0o400, flag: 'wx' });
+        const url = pathToFileURL(snapshot).href;
+        const browser = await chromium.launch({ executablePath: CHROMIUM_EXECUTABLE, chromiumSandbox: true });
+        try {
+            for (const [width, height] of [[1024, 600], [1280, 720], [1920, 1080]]) {
+                const context = await browser.newContext({
+                    viewport: { width, height }, offline: true, serviceWorkers: 'block', hasTouch: true,
+                });
+                try {
+                    for (const theme of ['night', 'day']) await checkPage(context, url, theme);
+                } finally {
+                    await context.close();
+                }
             }
+        } finally {
+            await browser.close();
         }
     } finally {
-        await browser.close();
+        rmSync(directory, { recursive: true, force: true });
     }
 }
 

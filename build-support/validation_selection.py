@@ -255,7 +255,7 @@ def main():
         diff_known = False
     if args.prototype_gate:
         if diff_known and prototype_eligible(paths, base, checkout):
-            print(PROTOTYPE_A)
+            print(PROTOTYPE_A_DIGEST, PROTOTYPE_A)
         return
     groups = {path: affected(path) for path in paths}
     selected = set(groups.values())
@@ -296,7 +296,7 @@ def main():
         return
     if args.prototype_pilot:
         eligible = diff_known and prototype_eligible(paths, base, checkout)
-        print("Prototype pilot:", "eligible" if eligible else "full")
+        print("Prototype pilot:", "eligible" if eligible else "use changed")
     print("Active gate:", mode)
     print("WinUSB uses its own Windows workflow.")
     planned = set()

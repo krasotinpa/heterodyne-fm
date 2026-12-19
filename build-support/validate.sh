@@ -90,9 +90,9 @@ case "${1:-all}" in
         fi
         ;;
     prototype)
-        prototype=$(python3 build-support/validation_selection.py --prototype-gate)
-        if [[ -z $prototype ]]; then
-            echo "Prototype pilot: full fallback to changed."
+        selection=$(python3 build-support/validation_selection.py --prototype-gate)
+        if [[ -z $selection ]]; then
+            echo "Prototype pilot: using the required changed gate."
             exec bash build-support/validate.sh changed
         fi
         echo "Prototype pilot: eligible. Run the required gate separately."
@@ -100,7 +100,8 @@ case "${1:-all}" in
             echo "Set CHROMIUM_EXECUTABLE and PLAYWRIGHT_MODULE to installed browser tools." >&2
             exit 2
         fi
-        unshare --map-current-user --net -- node build-support/check-prototype-a.cjs "$prototype"
+        read -r digest prototype <<< "$selection"
+        unshare --map-current-user --net -- node build-support/check-prototype-a.cjs "$prototype" "$digest"
         ;;
     plan) shift; python3 build-support/validation_selection.py "$@" ;;
     *) echo "Usage: $0 [all|python|android|plan|prototype|changed|ci|ci-android]" >&2; exit 2 ;;
