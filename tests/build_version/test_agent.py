@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -32,7 +33,23 @@ class AgentTest(unittest.TestCase):
         # Keep the canonical URL visible to the CLI while routing fetch and push locally.
         origin = str(self.root / "origin")
         self.git("clone", "--bare", ".", origin)
-        self.git("config", f"url.{origin}.insteadOf", "https://github.com/krasotinpa/heterodyne-fm.git")
+        # Redirect only the network operations. Remote URL inspection still uses real Git.
+        git = self.root / "git"
+        git.write_text("#!" + sys.executable + "\n" + f"""
+import os
+import subprocess
+import sys
+exe = {shutil.which("git")!r}
+args = sys.argv[1:]
+if args[0] in ("fetch", "push"):
+    flags = ["--push"] if args[0] == "push" else []
+    urls = subprocess.check_output([exe, "remote", "get-url", *flags, "--all", "origin"], text=True)
+    if urls.splitlines() != ["https://github.com/krasotinpa/heterodyne-fm.git"]:
+        sys.exit("test Git transport refused non-fixture destination")
+    args[:0] = ["-c", "url." + {origin!r} + ".insteadOf=https://github.com/krasotinpa/heterodyne-fm.git"]
+os.execv(exe, [exe, *args])
+""")
+        git.chmod(0o755)
         self.data = self.root / "data.json"
         self.log = self.root / "gh.log"
         gh = self.root / "gh"
@@ -138,6 +155,37 @@ else:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.log.read_text().splitlines()[-1])[-1], body)
         self.assertFalse(marker.exists())
+
+    def test_pr_rejects_foreign_push_and_fetch_destinations(self):
+        self.git("switch", "-c", BRANCH)
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "--allow-empty", "-m", "change")
+        head = self.git("rev-parse", "HEAD").strip()
+        body_path = self.root / "body.md"
+        body_path.write_text("Test")
+        destination = "https://github.com/other/heterodyne-fm.git"
+        # Logging Git also verifies the refusal happened before fetch, push or creating a PR.
+        git = self.root / "git"
+        git.write_text(git.read_text().replace("os.execv(exe, [exe, *args])", """
+with open(sys.argv[0] + ".log", "a") as log:
+    print(sys.argv[1], file=log)
+os.execv(exe, [exe, *args])
+"""))
+        git_log = self.root / "git.log"
+        for key, value in [
+            ("remote.origin.pushurl", destination),
+            (f"url.{destination}.pushInsteadOf", "https://github.com/krasotinpa/heterodyne-fm.git"),
+            (f"url.{destination}.insteadOf", "https://github.com/krasotinpa/heterodyne-fm.git"),
+        ]:
+            with self.subTest(key=key):
+                self.git("config", key, value)
+                git_log.write_text("")
+                result = self.cli("pr", "--head", head, "--title", "Test", "--body-file", str(body_path))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("origin", result.stderr)
+                self.assertFalse({"fetch", "push"} & set(git_log.read_text().splitlines()))
+                self.assertFalse(self.log.exists())
+                self.git("config", "--unset", key)
 
     def test_external_refusal_reports_exit_code(self):
         self.responses = [(["pr", "view"], "fail")]

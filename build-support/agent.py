@@ -10,6 +10,11 @@ import sys
 
 REPO = "krasotinpa/heterodyne-fm"
 API = f"repos/{REPO}"
+PROJECT_URLS = {
+    f"{scheme}{REPO}{ending}"
+    for scheme in ("https://github.com/", "git@github.com:", "ssh://git@github.com/")
+    for ending in ("", ".git")
+}
 REQUIRED_CHECKS = ("python", "android")
 
 
@@ -53,11 +58,14 @@ def pages(endpoint):
 def project():
     # Read the configured URL before any insteadOf rewrite.
     urls = git("config", "--get-all", "remote.origin.url").splitlines()
-    allowed = {f"{scheme}{REPO}{ending}" for scheme in (
-        "https://github.com/", "git@github.com:", "ssh://git@github.com/"
-    ) for ending in ("", ".git")}
-    require(len(urls) == 1 and urls[0] in allowed, f"origin должен указывать на {REPO}")
+    require(len(urls) == 1 and urls[0] in PROJECT_URLS, f"origin должен указывать на {REPO}")
     return Path(git("rev-parse", "--show-toplevel"))
+
+
+def check_remote(*options):
+    urls = git("remote", "get-url", *options, "--all", "origin").splitlines()
+    require(len(urls) == 1 and urls[0] in PROJECT_URLS,
+            f"Эффективный адрес origin должен указывать на {REPO}")
 
 
 def branch_name(branch):
@@ -117,11 +125,12 @@ def status(args):
     }
 
 
-def start(args):
+def start(args, root):
     branch = branch_name(args.branch)
     worktree = args.worktree.resolve()
     require(not worktree.exists(), "Путь worktree уже занят")
-    require(not worktree.is_relative_to(project()), "Создайте worktree вне текущего рабочего дерева")
+    require(not worktree.is_relative_to(root), "Создайте worktree вне текущего рабочего дерева")
+    check_remote()
     git("fetch", "origin")
     info = status(args)
     require(not info["problems"], ", ".join(info["problems"]))
@@ -142,11 +151,16 @@ def current_head(expected):
     return branch
 
 
+def current_base(head):
+    base = git("rev-parse", "origin/main")
+    require(base != head and git("merge-base", base, head) == base,
+            "Нужна ветка с изменениями поверх актуальной локальной origin/main")
+    return base
+
+
 def review(args):
     branch = current_head(args.head)
-    base = git("rev-parse", "origin/main")
-    require(base != args.head and git("merge-base", base, args.head) == base,
-            "Нужна ветка с изменениями поверх актуальной локальной origin/main")
+    base = current_base(args.head)
     revision = f"{base}...{args.head}"
     return {"base": base, "head": args.head, "branch": branch,
             "files": git("diff", "--name-status", revision).splitlines(),
@@ -155,12 +169,11 @@ def review(args):
 
 def pr(args):
     require(args.body_file.is_file(), "Укажите существующий файл описания PR")
-    # An explicit push URL can differ from the fetch URL.
-    push_urls = git("remote", "get-url", "--push", "--all", "origin").splitlines()
-    require(len(push_urls) == 1, "origin имеет несколько адресов push")
+    check_remote()
+    check_remote("--push")
     git("fetch", "origin")
-    point = review(args)
-    branch = point["branch"]
+    branch = current_head(args.head)
+    current_base(args.head)
     target = f"refs/heads/{branch}"
     git("push", "origin", f"{args.head}:{target}")
     current_head(args.head)
@@ -219,7 +232,10 @@ def main():
             branch_name(git("branch", "--show-current"))
             # Preserve the native validator output and exit contract, including DEFER.
             return subprocess.run([root / "build-support/validate.sh", "changed"], cwd=root).returncode
-        result = {"status": status, "start": start, "review": review, "pr": pr, "ci": ci}[args.action](args)
+        if args.action == "start":
+            result = start(args, root)
+        else:
+            result = {"status": status, "review": review, "pr": pr, "ci": ci}[args.action](args)
         print(json.dumps(result, ensure_ascii=False))
         if args.action == "status":
             return int(bool(result["problems"]))
