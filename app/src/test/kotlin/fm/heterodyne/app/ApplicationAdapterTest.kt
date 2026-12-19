@@ -217,7 +217,7 @@ class ApplicationAdapterTest : AdapterFixture() {
 
     @Config(qualifiers = "w1024dp-h600dp-land")
     @OptIn(ExperimentalTestApi::class)
-    @Test fun sharedZipOffersOnlyCheckedBytesBeforeTheCityPromptAndSupportsCancellationAndRestore() {
+    @Test fun sharedZipOffersOnlyCheckedBytesAndReturnsToParkingWithoutCityPrompt() {
         connect(selectMoscow = false)
         fun checkZip() {
             assertTrue(adapter.importCatalog { sharedZip() })
@@ -239,7 +239,8 @@ class ApplicationAdapterTest : AdapterFixture() {
             runOnUiThread { drainStorage() }
             onNodeWithText("Справочник обновлён: Ревизия 2026-11-30").assertIsDisplayed()
             onNodeWithText("Закрыть").performClick()
-            onNodeWithText("Пропустить").assertIsDisplayed().performClick()
+            onNodeWithTag("settings-regions").assertDoesNotExist()
+            onNodeWithText("Выбрать город").assertIsDisplayed()
             runOnUiThread { drainStorage() }
             onNodeWithText("Пропустить").assertDoesNotExist()
             onNodeWithText("Настройки").performClick()
@@ -284,26 +285,36 @@ class ApplicationAdapterTest : AdapterFixture() {
             setContent { RadioContent(radio) }
             onNodeWithTag("efir-status").assertTextEquals("Город не выбран")
             onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки").assertDoesNotExist()
+            onNodeWithText("Выберите город на Стоянке").assertIsDisplayed()
             onNodeWithContentDescription("Стоянка").performClick()
-            onNodeWithText("Пропустить").assertIsDisplayed()
+            onNodeWithTag("settings-regions").assertDoesNotExist()
+            onNodeWithText("Выбрать город").performClick()
+            onNodeWithTag("city-query").assertIsDisplayed()
             runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
             onNodeWithTag("settings-regions").assertDoesNotExist()
             assertEquals(ScreenMode.Parking, radio.state.value.mode)
             onNodeWithText("← Эфир").performClick()
             onNodeWithContentDescription("Стоянка").performClick()
-            onNodeWithText("Пропустить").assertIsDisplayed()
+            onNodeWithTag("settings-regions").assertDoesNotExist()
+            onNodeWithText("Выбрать город").performClick()
+            onNodeWithTag("city-query").assertIsDisplayed()
             runOnUiThread { adapter.submit(RadioAction.ChangeSetting(SettingChange.GpsLock(true))) }
             runOnUiThread { module.updateDriving(true) }
             onNodeWithTag("settings-regions").assertDoesNotExist()
+            repeat(7) { onNodeWithContentDescription("Стоянка").performClick() }
+            onNodeWithTag("settings-regions").assertDoesNotExist()
+            onNodeWithText("Выбрать город").assertIsDisplayed()
+            onNodeWithText("← Эфир").performClick()
             runOnUiThread { module.updateDriving(false) }
             onNodeWithContentDescription("Стоянка").performClick()
+            onNodeWithText("Выбрать город").performClick()
             onNodeWithTag("city-query").performTextReplacement("све орен")
             onNodeWithTag("city:svetlyy-58").performClick()
             runOnUiThread { drainStorage() }
             assertEquals("svetlyy-58", radio.state.value.stations.activeRegionId)
             onNodeWithTag("city-query").assertTextEquals("све орен")
             runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
-            onNodeWithTag("region-button").performScrollTo().assertTextEquals("Регион: Оренбургская область / Светлый ›")
+            onNodeWithText("Оренбургская область / Светлый").assertIsDisplayed()
             onNodeWithText("← Эфир").performClick()
             onNodeWithTag("efir-frequency").assertTextEquals("90,3")
         }

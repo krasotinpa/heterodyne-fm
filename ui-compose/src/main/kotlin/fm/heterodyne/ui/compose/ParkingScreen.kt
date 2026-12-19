@@ -79,7 +79,6 @@ private fun SharedCatalog(update: CatalogUpdate.Shared, enabled: Set<Control>, s
 internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, send: (RadioAction) -> Unit) {
     if (state.mode != ScreenMode.Parking) return
     val screen = state.stations
-    var offerCity by remember(screen.loaded) { mutableStateOf(screen.loaded && screen.activeRegionId == null) }
     val update = screen.catalogUpdate
     if (update is CatalogUpdate.Shared) {
         SharedCatalog(update, state.enabled, send)
@@ -98,19 +97,17 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
     fun edit(change: SelectionEdit) = send(RadioAction.Edit(change))
     fun setting(change: SettingChange) = send(RadioAction.ChangeSetting(change))
     fun back() = send(RadioAction.ExitParking)
-    var page by rememberSaveable { mutableStateOf("Меню стоянки") }
+    // Each admission starts at home, even when a previous Activity saved a nested page.
+    var page by remember { mutableStateOf("Меню стоянки") }
     fun navigate(destination: String) {
-        offerCity = false
         if (page == "Подборки" && destination != page) clearIssue()
         page = destination
     }
     var regionsOpen by remember { mutableStateOf(false) }
-    if (offerCity || regionsOpen) {
-        val skip = offerCity && regionId == null
-        RegionPicker(screen, state.enabled, skip, send) {
-            regionsOpen = false
-            navigate(if (skip) "Меню стоянки" else "Настройки")
-        }
+    val settingsScroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
+    if (regionsOpen) {
+        val backLabel = if (page == "Настройки") "← Настройки" else "Назад"
+        RegionPicker(screen, state.enabled, backLabel, send) { regionsOpen = false }
         return
     }
     val toolsAvailable = diagnostics.developerEnabled
@@ -126,7 +123,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
             .padding(DesignTokens.number("space.window").dp)) {
             Control("← Эфир", Control.ExitParking in state.enabled, ::back, Modifier.fillMaxWidth()
                 .height(DesignTokens.number("size.parkMenu.back").dp), selected = true, settings = true)
-            ParkingNote("Режим стоянки")
+            ParkingMenuItem("Стоянка", page == "Меню стоянки") { navigate("Меню стоянки") }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val destinations = listOf("Подборки", "Настройки", "Диагностика", "О приложении") +
                     if (toolsAvailable) listOf("Режим разработчика") else emptyList()
@@ -147,7 +144,11 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                 else -> Unit
             }
             when (page) {
-                "Меню стоянки" -> ParkingHeading("Режим стоянки")
+                "Меню стоянки" -> ParkingHome(state, { regionsOpen = true }, ::navigate)
+                "Справочник" -> Column(Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
+                    CatalogSettings(state, send)
+                }
                 "Диагностика" -> DiagnosticsScreen(state, send)
                 "Режим разработчика" -> if (toolsAvailable) {
                     DisposableEffect(onToolsClosed) { onDispose(onToolsClosed) }
@@ -155,10 +156,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                 }
                 "Настройки" -> {
                     val gap = tokenDp("size.settings.gap")
-                    // Keep scroll state only for this visit; rememberScrollState uses rememberSaveable.
-                    val scroll = remember { androidx.compose.foundation.ScrollState(0) }
                     Column(Modifier.fillMaxWidth().weight(1f)
-                        .verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        .verticalScroll(settingsScroll), verticalArrangement = Arrangement.spacedBy(gap)) {
                         if (receiver.availableProfiles.size > 1) ReceiverSetting(receiver, canSet, ::setting)
                         SettingsGroup("Запуск", first = receiver.availableProfiles.size <= 1)
                         Control("Играть последнюю Станцию при запуске", canSet,
@@ -213,20 +212,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
                         }
                         GpsLockSetting(settings.gpsLock, canSet) { setting(SettingChange.GpsLock(it)) }
-                        SettingsGroup("Справочник")
-                        screen.catalogRevision?.let { ParkingNote("Ревизия $it") }
-                        val canUpdate = Control.UpdateCatalog in state.enabled && update != CatalogUpdate.InProgress
-                        Control(if (update == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
-                            canUpdate, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
-                        Control("Вернуть встроенный Справочник", canUpdate,
-                            { send(RadioAction.RestoreCatalog) }, Modifier.fillMaxWidth(), settings = true)
-                        when (update) {
-                            CatalogUpdate.NoUpdate -> ParkingNote("Нет обновлений")
-                            CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
-                            CatalogUpdate.Failed -> ParkingText("Не удалось обновить Справочник")
-                            is CatalogUpdate.Updated -> ParkingNote("Справочник обновлён: Ревизия ${update.revision}")
-                            else -> Unit
-                        }
+                        CatalogSettings(state, send)
                         SettingsGroup("Регион")
                         Control("Регион: ${screen.regionIndex.byId[regionId]?.markedName ?: "Выбрать город"} ›", true, { regionsOpen = true },
                             Modifier.fillMaxWidth().testTag("region-button"), settings = true)
@@ -417,10 +403,70 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             }
                         }
                     }
+                } else {
+                    ParkingHeading("Выберите город для Подборок")
+                    ParkingText(if (screen.loaded) "Город не выбран" else "Загрузка Справочника…")
+                    Control("Выбрать город", screen.loaded, { regionsOpen = true }, Modifier.fillMaxWidth(), settings = true)
                 }
                 "О приложении" -> AboutScreen(diagnostics.buildVersion, screen.catalogSource)
             }
         }
+    }
+}
+
+@Composable
+private fun ParkingHome(state: RadioUiState, openCity: () -> Unit, navigate: (String) -> Unit) {
+    val stations = state.stations
+    val city = stations.regionIndex.byId[stations.activeRegionId]
+    val receiver = state.receiver.availableProfiles.firstOrNull { it.id == state.receiver.selected }
+    val gap = tokenDp("size.settings.gap")
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+        ParkingHeading("Город и станции")
+        ParkingNote("Настраивайте только на стоянке")
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(IntrinsicSize.Min)) {
+            Shortcut("Выбрать город", when {
+                !stations.loaded -> "Загрузка Справочника…"
+                city == null -> "Город не выбран"
+                else -> city.markedName
+            }, stations.loaded, openCity)
+            Shortcut("Мои подборки", stations.activeSelectionName ?: "Выберите город") { navigate("Подборки") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(IntrinsicSize.Min)) {
+            val receiverTitle = if (state.receiver.availableProfiles.size > 1) "Приёмник" else "Настройки радио"
+            Shortcut(receiverTitle, receiver?.displayName ?: "Не выбран") { navigate("Настройки") }
+            Shortcut("Справочник", stations.catalogRevision?.let { "Ревизия $it" } ?: "Управление") { navigate("Справочник") }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Shortcut(title: String, detail: String, enabled: Boolean = true, click: () -> Unit) {
+    Control(title, enabled, click, Modifier.weight(1f).fillMaxHeight(), settings = true) { color ->
+        Column(Modifier.fillMaxWidth().padding(tokenDp("space.section"))) {
+            ParkingText(title, color)
+            BasicText(detail, style = designTextStyle("settingsNote", color),
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun CatalogSettings(state: RadioUiState, send: (RadioAction) -> Unit) {
+    val screen = state.stations
+    val update = screen.catalogUpdate
+    SettingsGroup("Справочник")
+    screen.catalogRevision?.let { ParkingNote("Ревизия $it") }
+    val canUpdate = Control.UpdateCatalog in state.enabled && update != CatalogUpdate.InProgress
+    Control(if (update == CatalogUpdate.InProgress) "Обновление Справочника…" else "Обновить Справочник",
+        canUpdate, { send(RadioAction.UpdateCatalog) }, Modifier.fillMaxWidth(), settings = true)
+    Control("Вернуть встроенный Справочник", canUpdate,
+        { send(RadioAction.RestoreCatalog) }, Modifier.fillMaxWidth(), settings = true)
+    when (update) {
+        CatalogUpdate.NoUpdate -> ParkingNote("Нет обновлений")
+        CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
+        CatalogUpdate.Failed -> ParkingText("Не удалось обновить Справочник")
+        is CatalogUpdate.Updated -> ParkingNote("Справочник обновлён: Ревизия ${update.revision}")
+        else -> Unit
     }
 }
 

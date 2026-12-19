@@ -47,16 +47,16 @@ private fun Int.quantity(one: String, few: String, many: String): String {
 private data class Area(val name: String?)
 
 @Composable
-internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, skip: Boolean,
+internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, backLabel: String,
                           send: (RadioAction) -> Unit, close: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalAppearanceColors.current["bg"]).imePadding()) {
         // Keep room for the search field and two complete city rows at font scale 1.3.
-        CityPicker(screen, enabled, skip, send, close, compact = maxHeight < 320.dp)
+        CityPicker(screen, enabled, backLabel, send, close, compact = maxHeight < 320.dp)
     }
 }
 
 @Composable
-private fun CityPicker(screen: StationsView, enabled: Set<Control>, skip: Boolean,
+private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: String,
                        send: (RadioAction) -> Unit, close: () -> Unit, compact: Boolean) {
     val gap = tokenDp("size.settings.gap")
     val colors = LocalAppearanceColors.current
@@ -101,7 +101,7 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, skip: Boolea
         screen.dataIssue?.let { ParkingText(it.text()) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             val button = Modifier.width(tokenDp("size.setSwitcher.widthLarge"))
-            Control(if (skip) "Пропустить" else "← Настройки", true, close, button.pickerFocus(colors["text"]), settings = true)
+            Control(backLabel, true, close, button.pickerFocus(colors["text"]), settings = true)
             val hint = "Поиск по региону и городу"
             BasicTextField(query, { query = it }, Modifier.weight(1f).pickerFocus(colors["text"]).testTag("city-query").semantics { contentDescription = hint },
                 textStyle = designTextStyle("settingsBody", colors["text"]), cursorBrush = SolidColor(colors["text"]), singleLine = true,

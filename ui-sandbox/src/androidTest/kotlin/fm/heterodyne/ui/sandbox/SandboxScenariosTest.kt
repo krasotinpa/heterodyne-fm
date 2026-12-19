@@ -129,6 +129,26 @@ class SandboxScenariosTest {
         ui.onNodeWithContentDescription("Стоянка").assertIsEnabled()
     }
 
+    @Test fun parkingShowsSelectionsAfterExplicitCityChoiceWithoutRetuning() {
+        scenario("Выбор города")
+        text("Выбрать город").assertIsDisplayed().performClick()
+        ui.onNodeWithTag("city-query").performTextReplacement("старый")
+        ui.onNodeWithTag("city:retired").performClick()
+        ui.onNodeWithContentDescription("Удалить Регион Саратовская область / Старый город").performClick()
+        text("Удалить Регион и Подборки").performClick()
+        text("Назад").performClick()
+        text("Мои подборки").performClick()
+        text("Город не выбран").assertIsDisplayed()
+        text("Выбрать город").performClick()
+        ui.onNodeWithTag("city-query").performTextReplacement("югра")
+        ui.onNodeWithTag("city:svetlyy-north").performClick()
+        text("Назад").performClick()
+        text("Подборки").assertIsSelected()
+        text("Добавить Станцию").assertIsDisplayed()
+        text("← Эфир").performClick()
+        frequency("90,3")
+    }
+
     @Test fun searchDistinguishesLongNamesakesAndMotionClosesThePicker() {
         scenario("Выбор города")
         text("Настройки").performClick()

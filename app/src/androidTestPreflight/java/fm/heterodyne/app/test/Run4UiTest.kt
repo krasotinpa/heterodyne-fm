@@ -44,7 +44,7 @@ class Run4UiTest {
     private fun parked() {
         waitFor { app.session.screen.state != null }
         compose.onNodeWithContentDescription("Стоянка").performClick()
-        if (app.radio.state.value.stations.activeRegionId == null) click("Пропустить")
+        compose.onNodeWithText("Выбрать город").assertIsDisplayed()
     }
     private val moscow = "Москва / Москва"
     private val yaroslavl = "Ярославская область / Ярославль"
