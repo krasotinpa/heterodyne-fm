@@ -242,6 +242,30 @@ class ParkingSessionTest {
         assertTrue(session.screen.state!!.cityVisits.isEmpty())
     }
 
+    @Test fun queuedChangesInvalidateEarlierRemovalConfirmations() {
+        val id = "svetlyy-58"
+        val queued = java.util.ArrayDeque<Runnable>()
+        val session = StationsSession(RuntimeEnvironment.getApplication(), Handler(Looper.getMainLooper()), storage = { queued.add(it) })
+        session.load {}
+        session.selectRegion(id)
+        session.createSelection(id, "Б")
+        drain(queued)
+        fun entries() = session.screen.state!!.regionSelections(id).selections.single { it.name == "Б" }.entries
+        assertTrue(entries().isEmpty())
+        val station = StationEntry(97700, "Первая")
+        session.addStation(id, "Б", station)
+        session.deleteSelection(id, "Б") // The UI still shows an empty selection.
+        drain(queued)
+        assertEquals(listOf(station), entries())
+        session.editStation(id, "Б", station, "Вторая")
+        session.removeStation(id, "Б", station)
+        drain(queued)
+        assertEquals(listOf(station.copy(name = "Вторая")), entries())
+        session.deleteSelection(id, "Б")
+        drain(queued)
+        assertEquals(listOf("Основной"), session.screen.state!!.regionSelections(id).selections.map { it.name })
+    }
+
     @Test fun delayedEditFromOldRegionDoesNotChangeNewRegion() {
         val context = RuntimeEnvironment.getApplication()
         val entry = StationEntry(90300)

@@ -5,6 +5,7 @@ import android.os.CancellationSignal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import fm.heterodyne.ui.contract.*
+import fm.heterodyne.app.stations.Change
 import fm.heterodyne.app.stations.ChangeError
 import fm.heterodyne.app.module.Band
 import fm.heterodyne.app.module.TuneTarget
@@ -305,7 +306,19 @@ class StationsSession(
 
     fun createSelection(regionId: String, name: String) = changeRegion(regionId) { it.createSelection(name) }
     fun renameSelection(regionId: String, name: String, newName: String) = changeRegion(regionId) { it.rename(name, newName) }
-    fun deleteSelection(regionId: String, name: String) = changeRegion(regionId) { it.delete(name) }
+
+    // A previous queued edit may alter the list after the user confirmed the displayed snapshot.
+    private fun publishedSelection(regionId: String, name: String) =
+        screen.state?.regionSelections(regionId)?.selections?.firstOrNull { it.name == name }
+
+    fun deleteSelection(regionId: String, name: String) {
+        val expected = publishedSelection(regionId, name)
+        changeRegion(regionId) { region ->
+            if (expected != null && expected in region.selections) region.delete(name)
+            else Change(error = ChangeError.NOT_FOUND)
+        }
+    }
+
     fun addStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry) = changeSelection(regionId, name) {
         val trimmed = entry.name?.trim().orEmpty()
         when {
@@ -320,7 +333,13 @@ class StationsSession(
     }
     fun editStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry, newName: String) =
         changeSelection(regionId, name) { it.editStation(entry, newName) }
-    fun removeStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry) = changeSelection(regionId, name) { it.remove(entry) }
+    fun removeStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry) {
+        val expected = publishedSelection(regionId, name)
+        changeSelection(regionId, name) { selection ->
+            if (selection == expected) selection.remove(entry) else Change(error = ChangeError.NOT_FOUND)
+        }
+    }
+
     fun moveStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry, to: Int) = changeSelection(regionId, name) { selection ->
         val from = selection.entries.indexOfFirst { it.frequencyKhz == entry.frequencyKhz }
         selection.move(from, to)

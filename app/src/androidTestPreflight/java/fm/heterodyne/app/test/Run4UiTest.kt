@@ -376,10 +376,11 @@ class Run4UiTest {
         selectCity("yaroslavl", yaroslavl)
         selectCity("moskva", moscow)
         click("Подборки")
-        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(selectionName)
         click("Создать")
+        compose.onNodeWithTag("selection-name").performTextReplacement(selectionName)
+        click("Создать подборку")
         waitFor { app.session.screen.state?.regionSelections("moskva")?.selections?.any { it.name == selectionName } == true }
-        click(selectionName)
+        compose.onNodeWithText(selectionName).assertIsSelected()
         compose.onNodeWithText("Сделать активной").performScrollTo().performClick()
         waitFor { app.session.screen.state?.regionSelections("moskva")?.activeName == selectionName }
         click("Добавить Станцию")
@@ -387,7 +388,11 @@ class Run4UiTest {
         compose.onNodeWithTag("station-frequency").performTextInput("90,5")
         click("Сохранить Станцию")
         waitFor { app.session.activeEntries.singleOrNull()?.frequencyKhz == 90500 }
-        compose.onNodeWithTag("station:90500").performClick()
+        // Storage and IME state can both update before the list has been laid out.
+        waitForKeyboard(false)
+        val savedRow = compose.onNodeWithTag("station:90500")
+        waitFor { savedRow.isDisplayed() }
+        savedRow.assertTextContains("Тест FM").performClick()
         compose.onNodeWithTag("station-frequency").assertIsNotEnabled()
         compose.onNodeWithTag("station-name").performTextReplacement("Тест FM 2")
         click("Сохранить Станцию")

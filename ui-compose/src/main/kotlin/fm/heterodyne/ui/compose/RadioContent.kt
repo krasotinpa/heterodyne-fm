@@ -11,12 +11,22 @@ import kotlinx.coroutines.launch
 /** All screen data and user intents cross RadioUi. The host invalidates tools work on disposal. */
 @Composable
 fun RadioContent(radio: RadioUi, modifier: Modifier = Modifier, onToolsClosed: () -> Unit = {}) {
-    val state by radio.state.collectAsStateWithLifecycle()
+    val state = radio.state.collectAsStateWithLifecycle().value
     val scope = rememberCoroutineScope()
     var rejected by remember(radio, state.mode, state.receiver.selected, state.stations.activeRegionId,
         state.stations.activeSelectionName) { mutableStateOf<RejectReason?>(null) }
     val send: (RadioAction) -> Unit = { action ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // The clicked confirmation belongs to the rendered frame, which can lag behind StateFlow.
+            val edit = (action as? RadioAction.Edit)?.change
+            if (edit is SelectionEdit.Delete || edit is SelectionEdit.Remove) {
+                val latest = radio.state.value.stations
+                if (state.stations.activeRegionId != latest.activeRegionId ||
+                    state.stations.selections != latest.selections) {
+                    rejected = RejectReason.StaleContext
+                    return@launch
+                }
+            }
             val admission = radio.dispatch(action)
             // Background refreshes do not replace feedback from a user gesture.
             if (action != RadioAction.RefreshDiagnostics)
