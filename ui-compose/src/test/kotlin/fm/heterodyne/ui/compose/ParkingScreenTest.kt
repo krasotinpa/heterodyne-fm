@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -103,6 +104,54 @@ class ParkingScreenTest {
         compose.onNodeWithText("Удалить подборку «В дороге»? Станций: 2").assertIsDisplayed()
         compose.onNodeWithText("Подтвердить удаление").performClick()
         assertEquals(listOf(SelectionEdit.Delete(SelectionRef("moskva", b.name))), sends)
+    }
+
+    @Test fun cityChangeInvalidatesDeletionEvenWhenSelectionsLookIdentical() {
+        val station = station(97700, "Первая")
+        val data = stationsView(entries = listOf(station))
+        val removals = mutableListOf<SelectionEdit.Remove>()
+        val radio = object : RadioUi {
+            override val state = MutableStateFlow(parking(data))
+            override suspend fun dispatch(action: RadioAction): Admission {
+                ((action as? RadioAction.Edit)?.change as? SelectionEdit.Remove)?.let(removals::add)
+                return Admission.Accepted
+            }
+        }
+        compose.setContent { RadioContent(radio) }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithContentDescription("Удалить Станцию Первая").performClick()
+        val confirm = compose.onNodeWithText("Подтвердить удаление")
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnIdle {
+            radio.state.value = parking(data.copy(activeRegionId = "yaroslavl"))
+            confirm()
+        }
+        compose.onNodeWithText("Подтвердить удаление").assertDoesNotExist()
+        assertTrue(removals.toString(), removals.isEmpty())
+
+        compose.onNodeWithContentDescription("Удалить Станцию Первая").performClick()
+        compose.onNodeWithText("Подтвердить удаление").performClick()
+        assertEquals(listOf(SelectionEdit.Remove(SelectionRef("yaroslavl", "Основной"), station.frequencyKhz)), removals)
+    }
+
+    @Test fun recreatingParkingDropsUnconfirmedStationRemoval() {
+        val removalActions = mutableListOf<SelectionEdit.Remove>()
+        val data = stationsView(entries = listOf(station(97700, "Первая")))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ParkingScreen(parking(data)) { action ->
+                ((action as? RadioAction.Edit)?.change as? SelectionEdit.Remove)?.let(removalActions::add)
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithContentDescription("Удалить Станцию Первая").performClick()
+        compose.onNodeWithText("Подтвердить удаление").assertIsDisplayed()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Подтвердить удаление").assertDoesNotExist()
+        compose.onNodeWithTag("station:97700").assertIsDisplayed()
+        assertTrue(removalActions.isEmpty())
     }
 
     @Test fun deletingOnlyTheConfirmedSelectionRequiresItsNameAndCount() {

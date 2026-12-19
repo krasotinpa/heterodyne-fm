@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import fm.heterodyne.app.StationsSession
+import fm.heterodyne.ui.contract.DataIssue
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -264,6 +265,64 @@ class ParkingSessionTest {
         session.deleteSelection(id, "Б")
         drain(queued)
         assertEquals(listOf("Основной"), session.screen.state!!.regionSelections(id).selections.map { it.name })
+    }
+
+    @Test fun failedStationRemovalPreservesBothSelectionsUntilExplicitRetry() {
+        val id = "svetlyy-58"
+        val first = StationEntry(101200, "Первая")
+        val second = StationEntry(90300, "Вторая")
+        val third = StationEntry(97700, "Третья")
+        val queued = java.util.ArrayDeque<Runnable>()
+        var contents: String? = null
+        var failWrite = false
+        val file = object : StationsFile {
+            override fun read() = contents
+            override fun writeAtomic(text: String) {
+                if (failWrite) throw java.io.IOException("Test write failure")
+                contents = text
+            }
+        }
+        val context = RuntimeEnvironment.getApplication()
+        val main = Handler(Looper.getMainLooper())
+        val session = StationsSession(context, main, storage = { queued.add(it) }, file = file)
+        session.load {}
+        session.selectRegion(id)
+        session.createSelection(id, "Дорога")
+        session.addStation(id, "Основной", second)
+        session.addStation(id, "Дорога", first)
+        session.addStation(id, "Дорога", second)
+        session.addStation(id, "Дорога", third)
+        drain(queued)
+        val before = requireNotNull(session.screen.state)
+        val stored = contents
+        assertEquals(listOf(second), before.regionSelections(id).active.entries)
+        assertEquals(listOf(first, second, third),
+            before.regionSelections(id).selections.single { it.name == "Дорога" }.entries)
+
+        session.removeStation(id, "Дорога", second)
+        assertEquals(1, queued.size)
+        assertEquals(stored, contents)
+        failWrite = true
+        drain(queued)
+        assertEquals(DataIssue.SaveFailed, session.screen.dataIssue)
+        assertEquals(before, session.screen.state)
+        assertEquals(stored, contents)
+
+        val reopened = StationsSession(context, main, storage = { queued.add(it) }, file = file)
+        reopened.load {}
+        drain(queued)
+        assertEquals(before, reopened.screen.state)
+        failWrite = false
+        reopened.removeStation(id, "Дорога", second)
+        drain(queued)
+        assertNull(reopened.screen.dataIssue)
+        val afterRetry = StationsSession(context, main, storage = { queued.add(it) }, file = file)
+        afterRetry.load {}
+        drain(queued)
+        val updated = requireNotNull(afterRetry.screen.state).regionSelections(id)
+        assertEquals("Основной", updated.activeName)
+        assertEquals(listOf(second), updated.active.entries)
+        assertEquals(listOf(first, third), updated.selections.single { it.name == "Дорога" }.entries)
     }
 
     @Test fun delayedEditFromOldRegionDoesNotChangeNewRegion() {
