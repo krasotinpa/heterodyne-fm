@@ -209,7 +209,7 @@ class VisualRegressionTest {
             compose.onNodeWithTag("efir-status").checkStyle(22, 26)
             compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(if (large) 116.dp else 88.dp)
             compose.onNodeWithText("Поиск").checkStyle(20, 24)
-            compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo(if (large) 84.dp else 64.dp)
+            compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo(if (large) 88.dp else 76.dp)
                 .assertWidthIsEqualTo(if (large) 316.dp else 244.dp)
             val name = compose.onNodeWithText(longName, useUnmergedTree = true)
             name.checkStyle(30, 35, ellipsis = true)

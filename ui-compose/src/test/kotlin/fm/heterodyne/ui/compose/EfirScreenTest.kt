@@ -126,7 +126,7 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, features = emptySet()), {})
         }
-        compose.onNodeWithTag("seek-group").assertWidthIsEqualTo(224.dp)
+        compose.onNodeWithTag("seek-group").assertWidthIsEqualTo(272.dp)
         compose.onNodeWithTag("band-reserved").assertHeightIsEqualTo(DesignTokens.number("size.bandButton.height").dp)
         compose.onNodeWithContentDescription("Поиск ◀").assertDoesNotExist()
         compose.onNodeWithContentDescription("Поиск ▶").assertDoesNotExist()
@@ -150,6 +150,84 @@ class EfirScreenTest {
         compose.onNodeWithTag("efir-status").assertTextEquals("идёт поиск…")
     }
 
+    @Test @Config(qualifiers = "w935dp-h493dp-land-mdpi")
+    fun seekTargetsHaveRoomAndDispatchOnlyTheirDirection() {
+        val actions = mutableListOf<RadioAction>()
+        val state = sampleRadio(stationsView(listOf(station(99000)), catalog),
+            tuning(confirmed = station(99000)))
+        compose.setContent { EfirScreen(state, actions::add) }
+        val down = compose.onNodeWithContentDescription("Поиск ◀")
+        val up = compose.onNodeWithContentDescription("Поиск ▶")
+        val parking = compose.onNodeWithContentDescription("Стоянка")
+        for (button in listOf(down, up)) {
+            button.assertWidthIsEqualTo(76.dp).assertHeightIsEqualTo(76.dp)
+            button.performTouchInput { click(centerRight - Offset(2f, 0f)) }
+        }
+        assertTrue(down.fetchSemanticsNode().boundsInRoot.right < up.fetchSemanticsNode().boundsInRoot.left)
+        assertTrue(parking.fetchSemanticsNode().boundsInRoot.left - up.fetchSemanticsNode().boundsInRoot.right >= 16f)
+        assertEquals(listOf(RadioAction.Seek(Direction.Down), RadioAction.Seek(Direction.Up)), actions)
+    }
+
+    @Test @Config(qualifiers = "w935dp-h493dp-land-mdpi")
+    fun ribbonDragAndCancelKeepPlaybackAndOnlyATapSelects() {
+        val entries = List(12) { station(88000 + it * 100, "Длинное имя станции $it") }
+        val stations = stationsView(entries, List(20) { CatalogStationView("$it", 90000 + it * 100, "Ряд $it") })
+        val state = sampleRadio(stations, tuning(confirmed = entries.first()), playing = true)
+        val actions = mutableListOf<RadioAction>()
+        compose.setContent { EfirScreen(state, actions::add) }
+        val ribbon = compose.onNodeWithTag("station-ribbon")
+        val switcher = compose.onNodeWithText("Подборка: Основной")
+        val switcherBounds = switcher.fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithText("1 · Длинное имя станции 0")
+        val firstBounds = first.fetchSemanticsNode().boundsInRoot
+        ribbon.performTouchInput { swipeLeft() }
+        assertTrue(!first.isDisplayed() || first.fetchSemanticsNode().boundsInRoot != firstBounds)
+        ribbon.performTouchInput {
+            down(center)
+            moveBy(Offset(-100f, 0f))
+            cancel()
+        }
+        assertTrue(actions.isEmpty())
+        compose.onNodeWithTag("efir-frequency").assertTextEquals("88,0")
+        compose.onAllNodesWithText("Стоп").onFirst().assertIsDisplayed()
+        repeat(entries.size) { ribbon.performTouchInput { swipeLeft() } }
+        assertTrue(actions.isEmpty())
+        compose.onNodeWithText("12 · Длинное имя станции 11").performTouchInput { click() }
+        assertEquals(listOf(RadioAction.SelectStation("moskva", StationRef.Selection("Основной", entries.last().frequencyKhz))), actions)
+        compose.onNodeWithTag("catalog-grid").performScrollToIndex(19)
+        compose.onNodeWithText("12 · Длинное имя станции 11").assertIsDisplayed()
+        repeat(entries.size) { ribbon.performTouchInput { swipeRight() } }
+        first.assertIsDisplayed()
+        assertEquals(firstBounds, first.fetchSemanticsNode().boundsInRoot)
+        assertEquals(switcherBounds, switcher.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test @Config(qualifiers = "w935dp-h493dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun menuShowsTheDistinguishingEndOfLongSelectionNames() {
+        val names = listOf("Одинаковое начало длинного названия для Москвы", "Одинаковое начало длинного названия для Казани")
+        val stations = initial.copy(selections = initial.selections + names.map { SelectionView(it, emptyList()) })
+        val state = sampleRadio(stations, tuning(confirmed = station(87500)))
+        val actions = mutableListOf<RadioAction>()
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)
+            ) { EfirScreen(state, actions::add) }
+        }
+        compose.onNodeWithText("Подборка: Основной").performClick()
+        for (name in names) {
+            val label = compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("selection-menu")),
+                useUnmergedTree = true)
+            val layout = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val text = layout.single()
+            assertTrue("$name: ${text.size}, ${text.lineCount} lines", !text.hasVisualOverflow)
+            assertEquals(name.length, text.getLineEnd(text.lineCount - 1, visibleEnd = true))
+        }
+        compose.onNodeWithText(names.last()).performScrollTo().performClick()
+        assertEquals(listOf(RadioAction.ActivateSelection("moskva", names.last())), actions)
+    }
+
     @Test fun seekGroupKeepsFixedWidthInParkingPauseAndDriving() {
         val driving = mutableStateOf(false)
         val state = mutableStateOf(TuningPhase.Idle)
@@ -159,7 +237,7 @@ class EfirScreenTest {
         listOf(false to TuningPhase.Idle, false to TuningPhase.CommandPause,
             true to TuningPhase.CommandPause, true to TuningPhase.Idle).forEach { (moving, transition) ->
             compose.runOnIdle { driving.value = moving; state.value = transition }
-            compose.onNodeWithTag("seek-group").assertWidthIsEqualTo(224.dp)
+            compose.onNodeWithTag("seek-group").assertWidthIsEqualTo(272.dp)
         }
     }
 
@@ -466,7 +544,7 @@ class EfirScreenTest {
         }
         compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(88.dp)
         compose.onNodeWithTag("efir-frequency").assertWidthIsEqualTo(160.dp)
-        compose.onNodeWithText("6 · Кнопка 5").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(64.dp)
+        compose.onNodeWithText("6 · Кнопка 5").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(76.dp)
         fun bounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
         assertTrue(bounds("7 · Кнопка 6").width < 244f)
         assertEquals(bounds("Ряд 4").top, bounds("Ряд 1").top)
@@ -553,6 +631,28 @@ class EfirScreenTest {
             compose.onNodeWithText((error ?: RejectReason.TransportError).text()).assertIsDisplayed()
             compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(84.dp)
             compose.onNodeWithText("Справочная").assertHeightIsEqualTo(84.dp)
+        }
+    }
+
+    @Test fun confirmedDuplicateKeepsSelectionAndUsesQuieterCatalogColors() {
+        val entry = station(90300, "Одинаковое имя")
+        val data = stationsView(listOf(entry), listOf(CatalogStationView("confirmed", 90300, "Одинаковое имя"),
+            CatalogStationView("other", 90500, "Одинаковое имя")))
+        val colors = AppearanceColors(Palette.Coral, ResolvedTheme.Dark)
+        compose.setContent { EfirScreen(sampleRadio(data, tuning(confirmed = entry)), {}) }
+
+        compose.onNodeWithText("1 · Одинаковое имя").assertIsSelected()
+        compose.onNode(hasText("90,3") and hasAnyAncestor(hasTestTag("catalog-grid"))).assertIsSelected()
+        compose.onNode(hasText("90,5") and hasAnyAncestor(hasTestTag("catalog-grid"))).assertIsNotSelected()
+        for ((tag, text, expected) in listOf(
+            Triple("station-ribbon", "1 · 90,3", colors["onAccent"]),
+            Triple("catalog-grid", "90,3", colors["accentText"])
+        )) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)) and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals(expected, layouts.single().layoutInput.style.color)
         }
     }
 
@@ -735,8 +835,8 @@ class EfirScreenTest {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true), events::add)
         }
         listOf("Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶", "Поиск ◀", "Поиск ▶",
-            "Подборка: Дорога", "Старт", "Стоянка").forEach {
-            if (it == "Подборка: Дорога") compose.onNodeWithText("Подборка: Основной").performClick()
+            "Дорога", "Старт", "Стоянка").forEach {
+            if (it == "Дорога") compose.onNodeWithText("Подборка: Основной").performClick()
             val node = if (it.startsWith("Поиск")) compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
             node.assertWidthIsAtLeast(tokenDp("size.touch.min")).assertHeightIsAtLeast(tokenDp("size.touch.min")).performClick()
         }
