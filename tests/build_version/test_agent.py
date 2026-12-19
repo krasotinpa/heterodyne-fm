@@ -1,0 +1,169 @@
+"""Exercise the project CLI with real Git and an offline GitHub substitute."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+AGENT = Path(__file__).resolve().parents[2] / "build-support/agent.py"
+REPO = "repos/krasotinpa/heterodyne-fm"
+BRANCH = "codex/458-cli"
+
+
+class AgentTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+        self.git("init", "-b", "main")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "--allow-empty", "-m", "base")
+        self.git("remote", "add", "origin", "https://github.com/krasotinpa/heterodyne-fm.git")
+        self.sha = self.git("rev-parse", "HEAD").strip()
+        self.git("update-ref", "refs/remotes/origin/main", self.sha)
+        # Keep the canonical URL visible to the CLI while routing fetch and push locally.
+        origin = str(self.root / "origin")
+        self.git("clone", "--bare", ".", origin)
+        self.git("config", f"url.{origin}.insteadOf", "https://github.com/krasotinpa/heterodyne-fm.git")
+        self.data = self.root / "data.json"
+        self.log = self.root / "gh.log"
+        gh = self.root / "gh"
+        gh.write_text("#!" + sys.executable + "\n" + """
+import json
+from pathlib import Path
+import sys
+root = Path(__file__).parent
+args = sys.argv[1:]
+if '--body-file' in args:
+    args.append(Path(args[args.index('--body-file') + 1]).read_text())
+with (root / 'gh.log').open('a') as log:
+    print(json.dumps(args), file=log)
+data = json.loads((root / 'data.json').read_text())
+for prefix, response in data:
+    if args[:len(prefix)] == prefix:
+        if response == 'fail':
+            print('external error', file=sys.stderr)
+            sys.exit(7)
+        print(json.dumps(response))
+        break
+else:
+    sys.exit(9)
+""")
+        gh.chmod(0o755)
+        self.issue = {"state": "open", "labels": [{"name": "ready-for-agent"}], "assignees": [], "body": ""}
+        self.blockers = []
+        self.pulls = []
+        self.responses = []
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.repo, env=self.env, text=True,
+                                       stderr=subprocess.DEVNULL)
+
+    def cli(self, *args):
+        fixture = [
+            (["api", f"{REPO}/issues/458"], self.issue),
+            (["api", "user"], {"login": "codex"}),
+            (["api", f"{REPO}/issues/458/dependencies/blocked_by?state=open"], [self.blockers]),
+            (["api", f"{REPO}/pulls?state=open"], [self.pulls]),
+            *self.responses,
+        ]
+        self.data.write_text(json.dumps(fixture))
+        return subprocess.run([sys.executable, AGENT, *args], cwd=self.repo, env=self.env,
+                              text=True, capture_output=True)
+
+    def test_status_is_read_only_and_reports_base(self):
+        result = self.cli("status", "458", "--path", "docs/new.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["base"], self.sha)
+        self.assertFalse(any("edit" in line for line in self.log.read_text().splitlines()))
+
+    def test_status_and_start_reject_foreign_owner_blockers_and_conflicts(self):
+        self.issue["assignees"] = [{"login": "other"}]
+        problems = ["назначение", "блокер", "пересечение"]
+        for problem in problems:
+            with self.subTest(problem=problem):
+                result = self.cli("start", "458", "--path", "docs/new.md",
+                                  "--branch", BRANCH, "--worktree", str(self.root / "work"))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(problem, result.stderr.lower())
+                self.assertFalse((self.root / "work").exists())
+            if problem == "назначение":
+                self.issue["assignees"] = []
+                self.blockers = [{"number": 123, "state": "open"}]
+            else:
+                self.blockers = []
+                self.pulls = [{"number": 99, "head": {"ref": "other", "repo": {"full_name": "fork/test"}}}]
+                self.responses = [(["api", f"{REPO}/pulls/99/files"],
+                                   [[{"filename": "other.md", "previous_filename": "docs/new.md"}]])]
+        self.assertFalse(any("edit" in line for line in self.log.read_text().splitlines()))
+
+    def test_start_fetches_creates_and_claims(self):
+        self.responses = [(["issue", "edit"], "claimed")]
+        worktree = self.root / "work"
+        result = self.cli("start", "458", "--path", "docs", "--branch", BRANCH,
+                          "--worktree", str(worktree))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((worktree / ".git").exists())
+        self.assertEqual(json.loads(result.stdout)["head"], self.sha)
+        self.assertIn("--add-assignee", self.log.read_text())
+
+    def test_review_rejects_main_and_mismatched_sha(self):
+        result = self.cli("review", "--head", self.sha)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("ветк", result.stderr.lower())
+        self.git("switch", "-c", BRANCH)
+        result = self.cli("review", "--head", "0" * 40)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SHA", result.stderr)
+
+    def test_pr_passes_literal_body_as_file(self):
+        self.git("switch", "-c", BRANCH)
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "--allow-empty", "-m", "change")
+        head = self.git("rev-parse", "HEAD").strip()
+        body_path = self.root / "body.md"
+        marker = self.root / "executed"
+        body = f"`touch {marker}` and $(touch {marker})\n"
+        body_path.write_text(body)
+        self.responses = [(["pr", "create"], "PR created")]
+        result = self.cli("pr", "--head", head, "--title", "Test", "--body-file", str(body_path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(self.log.read_text().splitlines()[-1])[-1], body)
+        self.assertFalse(marker.exists())
+
+    def test_external_refusal_reports_exit_code(self):
+        self.responses = [(["pr", "view"], "fail")]
+        result = self.cli("ci", "99", "--head", self.sha)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("exit 7", result.stderr)
+        self.assertIn("external error", result.stderr)
+
+    def test_ci_requires_both_checks_from_current_sha(self):
+        self.git("switch", "-c", BRANCH)
+        pr = {"headRefOid": self.sha, "headRefName": BRANCH, "baseRefName": "main",
+              "isCrossRepository": False}
+        check = {"name": "python", "head_sha": self.sha, "app": {"slug": "github-actions"},
+                 "status": "completed", "conclusion": "success"}
+        android = dict(check, name="android", head_sha="0" * 40)
+        checks = [check, android]
+        self.responses = [(["pr", "view"], pr),
+                          (["api", f"{REPO}/commits/{self.sha}/check-runs?filter=latest"], [{"check_runs": checks}])]
+        result = self.cli("ci", "99", "--head", self.sha)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("android", result.stderr)
+        android["head_sha"] = self.sha
+        result = self.cli("ci", "99", "--head", self.sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["head"], self.sha)
+        pr["headRefOid"] = "0" * 40
+        result = self.cli("ci", "99", "--head", self.sha)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SHA", result.stderr)
