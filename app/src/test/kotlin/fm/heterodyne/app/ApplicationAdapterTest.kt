@@ -548,6 +548,68 @@ class ApplicationAdapterTest : AdapterFixture() {
         assertEquals(108000, radio.state.value.tuning.confirmed?.frequencyKhz)
     }
 
+    @Test fun emptyMoscowSelectionKeepsCatalogTargetAndWheelSeekPause() {
+        connect()
+        receive(28)
+        idleMain()
+        assertEquals(Admission.Accepted, send(RadioAction.EnterParking))
+        assertEquals(Admission.Accepted, send(RadioAction.Edit(SelectionEdit.Create(SelectionRef("moskva", "Пустая")))))
+        drainStorage()
+        assertEquals(Admission.Accepted, send(RadioAction.ActivateSelection("moskva", "Пустая")))
+        drainStorage()
+        assertEquals(Admission.Accepted, send(RadioAction.ExitParking))
+        val stations = radio.state.value.stations
+        assertEquals("moskva", stations.activeRegionId)
+        assertTrue(stations.selections.first { it.name == stations.activeSelectionName }.entries.isEmpty())
+        val station = stations.catalog.first { it.frequencyKhz != 90300 }
+        assertEquals(Admission.Accepted, send(RadioAction.SelectStation("moskva", StationRef.Catalog(station.id))))
+        drainWorker()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(301))
+        transport.enqueueReceived(byteArrayOf())
+        poll()
+        idleMain()
+        assertEquals(TuningPhase.Waiting, radio.state.value.tuning.phase)
+        assertEquals(station.frequencyKhz, radio.state.value.tuning.targetKhz)
+        assertNull(radio.state.value.disabledReason)
+        receive((station.frequencyKhz - 87500) / 100)
+        idleMain()
+
+        module.updateDriving(true)
+        module.seekStation(fm.heterodyne.app.module.Direction.Up)
+        drainWorker()
+        receive(29)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        transport.enqueueReceived(byteArrayOf())
+        poll()
+        idleMain()
+        assertEquals(TuningPhase.Idle, radio.state.value.tuning.phase)
+        module.seekStation(fm.heterodyne.app.module.Direction.Down)
+        drainWorker()
+        idleMain()
+        assertTrue(requireNotNull(radio.state.value.tuning.wheelSeekHintSeconds) > 0)
+        assertNull(radio.state.value.disabledReason)
+        assertEquals(2, transport.sendCount)
+    }
+
+    @Test fun stepIsUnavailableUntilModuleSearchEnds() {
+        connect()
+        receive(28)
+        shadowOf(main.looper).idle()
+        assertTrue(Control.Step in radio.state.value.enabled)
+        assertEquals(Admission.Accepted, send(RadioAction.Seek(Direction.Up)))
+        drainWorker()
+        shadowOf(main.looper).idle()
+        assertEquals(TuningPhase.Seeking, radio.state.value.tuning.phase)
+        assertFalse(Control.Step in radio.state.value.enabled)
+        assertEquals(Admission.Rejected(RejectReason.Busy), send(RadioAction.Step(Direction.Down)))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
+        receive(29)
+        shadowOf(main.looper).idle()
+        assertEquals(TuningPhase.SeekIncomplete, radio.state.value.tuning.phase)
+        assertTrue(Control.Step in radio.state.value.enabled)
+        assertEquals(1, transport.sendCount)
+    }
+
     @Test fun screenSeekExpiresButWheelStillOperatesWithoutAnActivity() {
         connect()
         receive(28)

@@ -35,7 +35,6 @@ internal fun sampleRadio(
         !connected -> DisabledReason.Connecting
         tuning.phase == TuningPhase.Unconfirmed -> DisabledReason.Unconfirmed
         tuning.confirmed == null -> DisabledReason.Connecting
-        empty && tuning.phase !in listOf(TuningPhase.Seeking, TuningPhase.SeekIncomplete) -> DisabledReason.EmptySelection
         else -> null
     }
     val enabled = buildSet {
@@ -44,7 +43,7 @@ internal fun sampleRadio(
         if (!connected) add(Control.RetryPermission) else {
             addAll(listOf(Control.Start, Control.Stop, Control.SelectStation, Control.CheckConnection))
             if (!empty) add(Control.MoveInSelection)
-            if (tuning.pause?.kind != PauseKind.Step) add(Control.Step)
+            if (tuning.pause?.kind != PauseKind.Step && tuning.phase != TuningPhase.Seeking) add(Control.Step)
             if (tuning.pause?.kind != PauseKind.Seek && tuning.phase != TuningPhase.Seeking) add(Control.Seek)
         }
     }

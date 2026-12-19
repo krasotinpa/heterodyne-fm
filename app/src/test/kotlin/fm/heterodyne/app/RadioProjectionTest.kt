@@ -44,9 +44,9 @@ class RadioProjectionTest {
         assertTrue(reads.isEmpty())
     }
 
-    @Test fun receiverProblemsOutrankAnEmptySelection() {
+    @Test fun receiverReasonsDescribeOnlyConnectionAndTransition() {
         fun reason(connection: ConnectionState, phase: TransitionState, band: Band? = Band.FM) =
-            disabledReason(connection, phase, band, emptySelection = true)
+            disabledReason(connection, phase, band)
         assertEquals(DisabledReason.Unresponsive, reason(ConnectionState.Disconnected, TransitionState.Unresponsive))
         assertEquals(DisabledReason.Disconnected, reason(ConnectionState.Disconnected, TransitionState.Unconfirmed))
         assertEquals(DisabledReason.PermissionPending, reason(ConnectionState.PermissionPending, TransitionState.Disconnected))
@@ -55,10 +55,10 @@ class RadioProjectionTest {
         }
         assertEquals(DisabledReason.Unconfirmed, reason(ConnectionState.Observing, TransitionState.Unconfirmed))
         assertEquals(DisabledReason.Connecting, reason(ConnectionState.Observing, TransitionState.Idle, null))
-        assertEquals(DisabledReason.EmptySelection, reason(ConnectionState.Observing, TransitionState.Idle))
+        assertNull(reason(ConnectionState.Observing, TransitionState.Idle))
         for (phase in listOf(TransitionState.Seeking, TransitionState.SeekIncomplete)) {
             assertNull(reason(ConnectionState.Observing, phase))
         }
-        assertNull(disabledReason(ConnectionState.Observing, TransitionState.CommandPause, Band.FM, emptySelection = false))
+        assertNull(disabledReason(ConnectionState.Observing, TransitionState.CommandPause, Band.FM))
     }
 }

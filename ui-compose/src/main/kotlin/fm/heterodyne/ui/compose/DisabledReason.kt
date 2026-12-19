@@ -8,13 +8,12 @@ internal fun DisabledReason.text() = when (this) {
     DisabledReason.PermissionPending -> "Нужно разрешение USB"
     DisabledReason.Connecting -> "Подключение идёт"
     DisabledReason.Unconfirmed -> "Нет ответа от приёмника"
-    DisabledReason.EmptySelection -> "Подборка пуста"
 }
 
 internal fun DataIssue.text() = when (this) {
     DataIssue.LoadFailed -> "Не удалось прочитать Справочники"
     DataIssue.SaveFailed -> "Не удалось сохранить состояние"
-    DataIssue.Recovered -> "Данные восстановлены: использованы значения по умолчанию"
+    DataIssue.Recovered -> "Восстановлены исходные данные"
 }
 
 internal fun RejectReason.text() = when (this) {

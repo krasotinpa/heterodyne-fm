@@ -144,7 +144,7 @@ class ApplicationAdapter internal constructor(
         val tune = module.transition
         val confirmed = module.currentStation?.let { stations.station(it.frequencyKhz) }
         val saved = screen.state?.lastStation?.takeUnless { band == Band.AM }?.let { stations.station(it.frequencyKhz) }
-        val reason = disabledReason(module.moduleState, tune.state, band, stations.activeRegionId != null && module.activeEntries.isEmpty())
+        val reason = disabledReason(module.moduleState, tune.state, band)
         return RadioUiState(if (parked) ScreenMode.Parking else ScreenMode.Efir, module.driving,
             ReceiverView(module.selectedReceiver?.let { ReceiverId(it.value) }, profiles, enumValueOf(module.moduleState.name),
                 buildSet {
@@ -205,9 +205,8 @@ class ApplicationAdapter internal constructor(
                 control == Control.Seek && blocked -> RejectReason.WrongMode
                 control == Control.Seek && !module.capabilities.seek -> RejectReason.Unsupported
                 control == Control.CheckConnection && module.transition.state != TransitionState.Unconfirmed -> RejectReason.IncompatibleState
-                control in listOf(Control.TuneFrequency, Control.SelectStation, Control.MoveInSelection) &&
+                control in listOf(Control.TuneFrequency, Control.SelectStation, Control.MoveInSelection, Control.Step, Control.Seek) &&
                     module.transition.state == TransitionState.Seeking -> RejectReason.Busy
-                control == Control.Seek && module.transition.state == TransitionState.Seeking -> RejectReason.Busy
                 control == Control.Step && pause?.kind == fm.heterodyne.app.receiver.PauseKind.Step -> RejectReason.RateLimited
                 control == Control.Seek && pause?.kind == fm.heterodyne.app.receiver.PauseKind.Seek -> RejectReason.RateLimited
                 control == Control.SelectStation && stations.catalog.isEmpty() && module.activeEntries.isEmpty() -> RejectReason.StaleContext

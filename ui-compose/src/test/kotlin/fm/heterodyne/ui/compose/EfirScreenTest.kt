@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
@@ -114,12 +115,12 @@ class EfirScreenTest {
         compose.onAllNodes(hasTestTag("pause-ring-Up") or hasTestTag("pause-ring-Down")).assertCountEquals(0)
     }
 
-    @Test fun stepRemainsAvailableDuringSeeking() {
+    @Test fun stepIsDisabledDuringSeeking() {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Seeking, null, station(87500)), true), {})
         }
-        compose.onNodeWithText("Шаг ◀").assertIsEnabled()
-        compose.onNodeWithText("Шаг ▶").assertIsEnabled()
+        compose.onNodeWithText("Шаг ◀").assertIsNotEnabled()
+        compose.onNodeWithText("Шаг ▶").assertIsNotEnabled()
     }
 
     @Test fun fmOnlyReceiverReservesBandAndSeekSpaceWithoutControls() {
@@ -134,6 +135,22 @@ class EfirScreenTest {
     }
 
     @get:Rule val compose = createComposeRule()
+
+    @Test fun operationStatusRemainsVisibleWithEmptySelection() {
+        val transition = mutableStateOf(tuning(TuningPhase.Waiting, 90300, station(87500)))
+        val seekHint = mutableStateOf<Int?>(null)
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(catalog = catalog), transition.value, true,
+                driving = true, seekHint = seekHint.value), {})
+        }
+        compose.onNodeWithTag("efir-status").assertTextEquals("ожидание")
+        compose.onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки").assertIsDisplayed()
+        compose.runOnIdle {
+            transition.value = tuning(TuningPhase.CommandPause, confirmed = station(90300))
+            seekHint.value = 4
+        }
+        compose.onNodeWithTag("efir-status").assertTextEquals("Поиск доступен через 4 с")
+    }
 
     @Test fun drivingSeekHintAppearsInStatusAndKeepsControlsEnabled() {
         compose.setContent {
@@ -410,6 +427,7 @@ class EfirScreenTest {
                 EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(TuningPhase.Unresponsive, null, null), true), {})
             }
         }
+        compose.onNodeWithTag("efir-name").assertTextEquals("Частота не выбрана")
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithTag("efir-status").assertTextEquals("Модуль не отвечает, переподключите USB")
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
@@ -443,7 +461,7 @@ class EfirScreenTest {
         assertTrue(!bounds.overlaps(compose.onNodeWithTag("catalog-grid").fetchSemanticsNode().boundsInRoot))
     }
 
-    @Test fun connectionAndEmptySelectionReasonsReserveRds() {
+    @Test fun connectionAndRegionStatusesReserveRds() {
         val connection = mutableStateOf(Connection.Disconnected)
         compose.setContent {
             EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(TuningPhase.Idle, null, station(87500)), connection.value == Connection.Observing, connectionState = connection.value), {})
@@ -454,7 +472,8 @@ class EfirScreenTest {
             val results = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag("efir-status").performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult) { it(results) }
-            assertEquals(24f, results.single().layoutInput.style.fontSize.value)
+            assertEquals(if (state == Connection.Observing) DesignTokens.number("font.style.efirStatus.size") else 24f,
+                results.single().layoutInput.style.fontSize.value)
             compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(92.dp)
             compose.onNodeWithTag("rds-reserved").assertHeightIsEqualTo(tokenDp("size.rds.height"))
         }
@@ -566,7 +585,7 @@ class EfirScreenTest {
         fun checkCenter(label: String) {
             val left = compose.onNodeWithText("Подборка: Основной").fetchSemanticsNode().boundsInRoot.right
             val right = compose.onNodeWithTag("efir-center").fetchSemanticsNode().boundsInRoot.right
-            val plate = compose.onNodeWithText(label).assertIsDisplayed().assertIsSelected()
+            val plate = compose.onNodeWithText(label).assertIsDisplayed()
             assertEquals((left + right) / 2 + 4 * compose.density.density,
                 plate.fetchSemanticsNode().boundsInRoot.center.x, 1.5f)
         }
@@ -601,7 +620,7 @@ class EfirScreenTest {
             compose.onNodeWithTag("efir-rds").assertTextEquals("Концерт").assertHeightIsEqualTo(28.dp)
             compose.onNodeWithText("Поиск").assertDoesNotExist()
             compose.onNodeWithText("РАЗРАБОТЧИК").assertIsDisplayed()
-            compose.onNodeWithTag("efir-status").assertTextEquals("Подборка пуста")
+            compose.onNodeWithTag("efir-status").assertTextEquals("Москва")
             compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(84.dp)
             val layout = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки")
@@ -634,7 +653,7 @@ class EfirScreenTest {
         }
     }
 
-    @Test fun confirmedDuplicateKeepsSelectionAndUsesQuieterCatalogColors() {
+    @Test fun confirmedDuplicateUsesQuieterCatalogColorsAndOneSelectedPlate() {
         val entry = station(90300, "Одинаковое имя")
         val data = stationsView(listOf(entry), listOf(CatalogStationView("confirmed", 90300, "Одинаковое имя"),
             CatalogStationView("other", 90500, "Одинаковое имя")))
@@ -642,7 +661,7 @@ class EfirScreenTest {
         compose.setContent { EfirScreen(sampleRadio(data, tuning(confirmed = entry)), {}) }
 
         compose.onNodeWithText("1 · Одинаковое имя").assertIsSelected()
-        compose.onNode(hasText("90,3") and hasAnyAncestor(hasTestTag("catalog-grid"))).assertIsSelected()
+        compose.onNode(hasText("90,3") and hasAnyAncestor(hasTestTag("catalog-grid"))).assertIsNotSelected()
         compose.onNode(hasText("90,5") and hasAnyAncestor(hasTestTag("catalog-grid"))).assertIsNotSelected()
         for ((tag, text, expected) in listOf(
             Triple("station-ribbon", "1 · 90,3", colors["onAccent"]),
@@ -756,7 +775,7 @@ class EfirScreenTest {
             Connection.Disconnected to "Приёмник отключён",
             Connection.PermissionPending to "Нужно разрешение USB",
             Connection.DeviceFound to "Подключение идёт",
-            Connection.Observing to "Подборка пуста",
+            Connection.Observing to "Москва",
         ).forEach { (state, reason) ->
             compose.runOnIdle { connection.value = state }
             compose.onNodeWithTag("efir-status").assertTextEquals(reason).assertIsDisplayed()
@@ -814,7 +833,7 @@ class EfirScreenTest {
             compose.onNodeWithText("Старт").assertIsNotEnabled()
         }
         compose.runOnIdle { connection.value = Connection.Observing }
-        compose.onNodeWithTag("efir-status").assertTextEquals("Подборка пуста")
+        compose.onNodeWithTag("efir-status").assertTextEquals("Москва")
         compose.onNodeWithText("Станция ◀").assertIsNotEnabled()
         compose.onNodeWithText("Станция ▶").assertIsNotEnabled()
         listOf("Старт", "Шаг ◀", "Шаг ▶").forEach { compose.onNodeWithText(it).assertIsEnabled() }
@@ -861,11 +880,24 @@ class EfirScreenTest {
         compose.onNodeWithText("Стоянка").assertIsEnabled()
     }
 
-    @Test fun pendingTargetStaysSelectedWhileIdleDuringCommandLimit() {
-        compose.setContent {
-            EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, 90300, station(87500)), true), {})
-        }
-        compose.onNodeWithText("Справочная", substring = true).assertIsSelected()
+    @Test fun stationSemanticsDistinguishConfirmedAndPendingAcrossBothLists() {
+        val old = station(90300, "Первая")
+        val next = station(101200, "Вторая")
+        val data = stationsView(listOf(old, next), listOf(
+            CatalogStationView("old", 90300, "Первая"), CatalogStationView("next", 101200, "Вторая")))
+        val transition = mutableStateOf(tuning(TuningPhase.Waiting, 101200, old))
+        compose.setContent { EfirScreen(sampleRadio(data, transition.value), {}) }
+
+        val confirmed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Подтверждена")
+        val pending = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ожидаем ответ")
+        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+        compose.onAllNodes(selected and confirmed).assertCountEquals(1)
+        compose.onAllNodes(pending).assertCountEquals(2)
+        compose.onAllNodes(selected and pending).assertCountEquals(0)
+        compose.runOnIdle { transition.value = tuning(confirmed = next) }
+        compose.onAllNodes(pending).assertCountEquals(0)
+        compose.onAllNodes(selected and confirmed).assertCountEquals(1)
+        compose.onNodeWithText("2 · Вторая").assertIsSelected()
     }
 
     @Test fun transitionBannersFollowControllerSnapshotAndKeepLastConfirmedFrequency() {
@@ -876,7 +908,7 @@ class EfirScreenTest {
             EfirScreen(sampleRadio(initial, snapshot.value, true), { if (it == RadioAction.CheckConnection) checks++ })
         }
         compose.onNodeWithText("ожидание").assertIsDisplayed()
-        compose.onNodeWithText("Справочная", substring = true).assertIsSelected()
+        compose.onNodeWithText("Справочная", substring = true).assertIsNotSelected()
         compose.onAllNodesWithText("87,5").onFirst().assertIsDisplayed()
         listOf(
             TuningPhase.Unconfirmed to "Нет ответа от приёмника",

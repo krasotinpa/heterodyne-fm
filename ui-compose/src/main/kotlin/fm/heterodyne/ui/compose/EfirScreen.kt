@@ -42,6 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
@@ -79,9 +82,12 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
     val manual = state.receiver.availableProfiles.singleOrNull {
         it.binding is ManualBinding.Candidate && (state.receiver.selected == null || state.receiver.selected == it.id)
     }?.takeUnless { connected }
-    val reason = if (manual != null) "Привяжите ${manual.displayName} на Стоянке"
-        else if (connected && state.playback.focus == FocusEffect.AutostartDenied) "Нет фокуса, нажмите Старт"
-        else state.disabledReason?.text()
+    val reason = when {
+        manual != null -> "Привяжите ${manual.displayName} на Стоянке"
+        connected && state.playback.focus == FocusEffect.AutostartDenied &&
+            (state.disabledReason == null || state.disabledReason == DisabledReason.Connecting) -> "Нет фокуса, нажмите Старт"
+        else -> state.disabledReason?.text()
+    }
     val actionError = (rejected ?: state.actionIssue?.reason)?.text()?.takeUnless { it == reason }
     val saved = confirmed == null && displayed != null
     val faded = saved || transition.phase in listOf(TuningPhase.Unconfirmed, TuningPhase.Unresponsive, TuningPhase.Disconnected)
@@ -104,13 +110,19 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val showActions = transition.phase == TuningPhase.Unconfirmed || !connected ||
             actionError != null || screen.dataIssue != null || !screen.loaded
         val large = LocalDensity.current.fontScale > 1f
-        val separateStatus = (reason != null || transition.wheelSeekHintSeconds != null) &&
+        val operation = when (transition.phase) {
+            TuningPhase.Waiting -> "ожидание"
+            TuningPhase.Seeking -> "идёт поиск…"
+            TuningPhase.SeekIncomplete -> "Поиск не завершён"
+            else -> transition.wheelSeekHintSeconds?.let { "Поиск доступен через $it с" }
+        }
+        val separateStatus = (reason != null || operation != null) &&
             maxWidth < (if (large) 1500.dp else 1200.dp)
         val topHeight = when {
             separateStatus && state.diagnostics.developerEnabled -> if (large) 144.dp else 128.dp
             separateStatus -> efirDp("topBar.height") + if (large) 4.dp else 16.dp
             state.diagnostics.developerEnabled && !large -> 104.dp
-            reason != null -> efirDp("topBar.height") + 4.dp
+            reason != null || entries.isEmpty() -> efirDp("topBar.height") + 4.dp
             else -> efirDp("topBar.height")
         }
         // Keep a complete row even when the smallest window also needs bottom actions.
@@ -127,17 +139,13 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             else -> tokenDp("size.spectrum.height")
         }
         @Composable fun Status() {
-            val status = reason ?: transition.wheelSeekHintSeconds?.takeIf { transition.phase != TuningPhase.Seeking }
-                ?.let { "Поиск доступен через $it с" } ?: when (transition.phase) {
-                TuningPhase.Waiting -> "ожидание"
-                TuningPhase.Seeking -> "идёт поиск…"
-                TuningPhase.SeekIncomplete -> "Поиск не завершён"
-                else -> screen.regions.firstOrNull { it.id == region }?.name
-                    ?: if (screen.loaded && region == null) "Город не выбран" else "—"
-            }
-            BasicText(status, Modifier.testTag("efir-status"),
+            val status = reason ?: operation ?: screen.regions.firstOrNull { it.id == region }?.name
+                ?: if (screen.loaded && region == null) "Город не выбран" else "—"
+            BasicText(status, Modifier.testTag("efir-status").semantics {
+                liveRegion = LiveRegionMode.Polite
+                if (state.disabledReason == DisabledReason.Unconfirmed) stateDescription = "Перестройка не подтверждена"
+            },
                 style = designTextStyle(if (reason != null) "efirReason" else "efirStatus", when {
-                    state.disabledReason == DisabledReason.EmptySelection && state.playback.focus != FocusEffect.AutostartDenied -> Accent
                     reason != null -> LocalAppearanceColors.current["danger"]
                     transition.phase == TuningPhase.Waiting || transition.phase == TuningPhase.Seeking -> Accent
                     else -> Muted
@@ -152,9 +160,11 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     BasicText(displayed?.frequencyKhz?.let(::frequencyText) ?: "—",
                         Modifier.testTag("efir-frequency").widthIn(min = tokenDp("size.topBar.frequencyMin")), maxLines = 1, style = designTextStyle("freq", LocalAppearanceColors.current[if (faded) "disabledText" else "text"]))
                     Column(Modifier.weight(1f)) {
-                        BasicText(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() } ?: "Частота вне Подборки",
+                        BasicText(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() } ?: if (displayed == null) "Частота не выбрана" else "Частота вне Подборки",
                             Modifier.testTag("efir-name"),
-                            style = designTextStyle("efirTitle", LocalAppearanceColors.current[if (saved) "disabledText" else "text"]), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            style = designTextStyle(if (displayed == null) "efirStatus" else "efirTitle",
+                                LocalAppearanceColors.current[if (saved) "disabledText" else "text"]),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (!separateStatus) Status()
                         val fields = transition.rds?.takeIf { Feature.Rds in state.receiver.features && connected && confirmed != null &&
                             transition.targetKhz == null && (transition.phase == TuningPhase.Idle || transition.phase == TuningPhase.CommandPause) }
@@ -293,8 +303,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     val buttonModifier = Modifier.height(tokenDp("size.touch.min"))
                         .widthIn(min = tokenDp("size.touch.min"))
                     if (transition.phase == TuningPhase.Unconfirmed)
-                        Control("Проверить связь", Control.CheckConnection in state.enabled, { send(RadioAction.CheckConnection) }, buttonModifier)
-                    if (!connected && manual == null) Control("Подключить приёмник", Control.RetryPermission in state.enabled, { send(RadioAction.RetryPermission) }, buttonModifier)
+                        Control("Проверить связь", Control.CheckConnection in state.enabled, { send(RadioAction.CheckConnection) }, buttonModifier, recovery = true)
+                    if (!connected && manual == null) Control("Подключить приёмник", Control.RetryPermission in state.enabled, { send(RadioAction.RetryPermission) }, buttonModifier, recovery = true)
                     val messages = buildList {
                         actionError?.let { add(it) }
                         screen.dataIssue?.let { add(it.text()) }
@@ -387,12 +397,12 @@ private fun StationPlate(name: String?, frequencyKhz: Int, number: Int?, transit
     val title = name?.takeIf { it.isNotBlank() } ?: "Без имени"
     val faded = current && transition.phase in listOf(TuningPhase.Unconfirmed, TuningPhase.Unresponsive, TuningPhase.Disconnected)
     Control(title, connected, select, modifier, selected = current || target, waiting = target,
-        label = EfirLabel.Plate(frequencyText(frequencyKhz), number),
+        label = EfirLabel.Plate(frequencyText(frequencyKhz), number, duplicate),
         faded = faded, outlined = duplicate && current && connected && !faded)
 }
 
 internal sealed interface EfirLabel {
-    data class Plate(val frequency: String, val number: Int?) : EfirLabel
+    data class Plate(val frequency: String, val number: Int?, val duplicate: Boolean) : EfirLabel
     data object Switcher : EfirLabel
     data object SelectionOption : EfirLabel
 }
@@ -404,7 +414,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                      parkIcon: Boolean = false,
                      parkShowLabel: Boolean = true, parkLargeIcon: Boolean = false,
                      edge: Boolean = false, playback: Boolean? = null, faded: Boolean = false,
-                     settings: Boolean = false,
+                     settings: Boolean = false, recovery: Boolean = false,
                      settingsContent: (@Composable (Color) -> Unit)? = null) {
     val colors = LocalAppearanceColors.current
     val stationButton = edge && text.startsWith("Станция")
@@ -463,7 +473,11 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
         }
         .semantics {
-            this.selected = selected
+            this.selected = if (label is EfirLabel.Plate) selected && !waiting && !label.duplicate else selected
+            if (label is EfirLabel.Plate) {
+                if (waiting) stateDescription = "Ожидаем ответ"
+                else if (selected && !faded) stateDescription = "Подтверждена"
+            }
             if (description != null) contentDescription = description
             if (edge || playback != null) this.text = AnnotatedString(text)
         }
@@ -529,7 +543,11 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             else -> Modifier
         },
             style = (if (settings) designSettingsTextStyle("settingsBody", foreground)
-                else designTextStyle(if (switcher || selectionOption) "efirSelection" else "button", foreground)).let {
+                else designTextStyle(when {
+                    switcher || selectionOption -> "efirSelection"
+                    recovery -> "cardTitle"
+                    else -> "button"
+                }, foreground)).let {
                 if (settings) it.copy(textAlign = TextAlign.Center) else it
             },
             maxLines = when {
