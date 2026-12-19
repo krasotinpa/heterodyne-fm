@@ -1,6 +1,6 @@
 # Профили эмулятора и геометрия Sandbox
 
-Проверка [#454](https://github.com/krasotinpa/heterodyne-fm/issues/454) выполнена в WSL2 `Ubuntu` 26.04.1 LTS, Python 3.14.4, Emulator 37.2.13 и Android 11 API 30 default x86_64 revision 10. База — `1aaeb1945dac8dd019fb73213a648f7ce9ee26e9`.
+Проверка [#454](https://github.com/krasotinpa/heterodyne-fm/issues/454) выполнена в WSL2 `Ubuntu` 26.04.1 LTS, Python 3.14.4, Emulator 37.2.13 и Android 11 API 30 default x86_64 revision 10. База — `1aaeb1945dac8dd019fb73213a648f7ce9ee26e9`. Коммит реализации, проверенный независимым review, — `ce619a35466b217d361dcf3fa060fe1325974970`.
 
 ## Причина расхождения в #440
 

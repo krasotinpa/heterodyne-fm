@@ -262,7 +262,8 @@ class SandboxScenariosTest {
         val expected = mapOf(
             "API" to image[1].removePrefix("android-").toInt(),
             "ABI" to image[3],
-            "display" to dimensions("display"),
+            "imageFingerprint" to catalog.getString("imageFingerprint"),
+            "physicalDisplay" to dimensions("display"),
             "window" to dimensions("display"),
             "locale" to catalog.getString("locale"),
             "systemInsets" to profile.getJSONArray("systemInsets").let { values ->
@@ -279,17 +280,18 @@ class SandboxScenariosTest {
         val actual = ui.runOnIdle {
             val activity = ui.activity
             val configuration = activity.resources.configuration
-            val display = activity.windowManager.maximumWindowMetrics.bounds
-            val window = activity.windowManager.currentWindowMetrics.bounds
-            val metricsInsets = activity.windowManager.currentWindowMetrics.windowInsets
-            val bars = metricsInsets.getInsetsIgnoringVisibility(
+            val display = requireNotNull(activity.display).mode
+            val metrics = activity.windowManager.currentWindowMetrics
+            val window = metrics.bounds
+            val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
             )
             val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
             mapOf(
                 "API" to Build.VERSION.SDK_INT,
                 "ABI" to Build.SUPPORTED_ABIS.first(),
-                "display" to "${display.width()}x${display.height()}",
+                "imageFingerprint" to Build.FINGERPRINT,
+                "physicalDisplay" to "${display.physicalWidth}x${display.physicalHeight}",
                 "window" to "${window.width()}x${window.height()}",
                 "locale" to configuration.locales[0].toLanguageTag(),
                 "systemInsets" to "${bars.left},${bars.top},${bars.right},${bars.bottom}",
@@ -308,7 +310,6 @@ class SandboxScenariosTest {
             "${it.key}: expected ${it.value}, got ${actual[it.key]}"
         }
         check(differences.isEmpty()) { "Emulator configuration mismatch ($name): $differences" }
-        println("Emulator profile $name: $actual")
     }
 
     private fun Bitmap.save(file: File) = file.outputStream().use {

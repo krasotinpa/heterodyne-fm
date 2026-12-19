@@ -121,13 +121,16 @@ ANDROID_AVD_HOME="$PWD/.scratch/preflight-fixtures/sandbox-325-fresh/avd" \
   -no-boot-anim -gpu swiftshader -camera-back none -camera-front none -no-metrics -memory 2048
 ```
 
-В другом терминале проверь имя AVD, `qemu=1` и `boot_completed=1` по [инструкции](android-emulator.md#подготовка-и-запуск).
-Затем выполни установку и сравнение.
+В другом терминале дождись завершения загрузки и проверь имя AVD и `qemu=1` на том же выделенном порту. Затем выполни установку и сравнение.
 
 ```bash
+(
 set -euo pipefail
 . build-support/android-env.sh
 sandbox_adb() { adb -P 5065 -s emulator-5580 "$@"; }
+test "$(sandbox_adb emu avd name | head -n 1 | tr -d '\r')" = sandbox-325-fresh
+test "$(sandbox_adb shell getprop ro.kernel.qemu)" = 1
+test "$(sandbox_adb shell getprop sys.boot_completed)" = 1
 sandbox_adb shell settings put system font_scale 1.0
 sandbox_adb shell settings put secure show_ime_with_hard_keyboard 1
 ./gradlew -p build-support/ui-compose-standalone :ui-sandbox:assembleDebug :ui-sandbox:assembleDebugAndroidTest
@@ -139,10 +142,18 @@ sandbox_adb shell am instrument -w -r -e disableAnalytics true \
   fm.heterodyne.ui.sandbox.test/androidx.test.runner.AndroidJUnitRunner |
   tee .scratch/sandbox-325-fresh.instrument.log
 grep -Fxq 'OK (1 test)' .scratch/sandbox-325-fresh.instrument.log
+)
 ```
 
-Тест сверяет параметры Android, фактическое окно приложения и границы общего UI Compose перед каждым сравнением.
+Тест сверяет идентификатор сборки образа Android, физический режим дисплея, параметры Android, фактическое окно приложения и границы общего UI Compose перед каждым сравнением.
 При расхождении он завершает сценарий сообщением `Emulator configuration mismatch` и выводит ожидаемые и полученные значения.
 Последняя команда завершит прогон с ошибкой, даже если `am instrument` вернул 0.
 При совпадении конфигурации тест пишет снимки в кэш Sandbox и сравнивает их попиксельно. Эталоны в тестовом APK доступны только для чтения.
-После прогона сверь имя AVD и останови свой Emulator и ADB по [инструкции](android-emulator.md#подготовка-и-запуск).
+После прогона останови свой Emulator и ADB на тех же портах. Запусти блок и после отказа проверки.
+
+```bash
+. build-support/android-env.sh
+if test "$(adb -P 5065 -s emulator-5580 emu avd name | head -n 1 | tr -d '\r')" = sandbox-325-fresh; then
+  adb -P 5065 -s emulator-5580 emu kill && adb -P 5065 kill-server
+fi
+```

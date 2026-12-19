@@ -241,6 +241,7 @@ class PreflightTest(unittest.TestCase):
         config = (fixture / "avd/reference.avd/config.ini").read_text()
         self.assertIn("hw.lcd.width=1280", config)
         self.assertIn("hw.mainKeys=no", config)
+        self.assertIn("hw.device.name=pixel_5", config)
         self.assertIn("hw.keyboard=yes", config)
 
     def test_prepare_named_profile_refuses_image_revision_mismatch(self):
