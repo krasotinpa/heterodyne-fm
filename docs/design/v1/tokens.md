@@ -2,6 +2,8 @@
 
 Читаемая версия `tokens.json`. Размеры в dp, шрифты в sp. Имена токенов совпадают с прототипом: `TOKENS.color.palettes.<палитра>.<тема>.<имя>`, `TOKENS.size.<группа>.<имя>` и т. д.
 
+Размеры Поиска и высота плашек Подборки в таблице соответствуют приложению после [#444](https://github.com/krasotinpa/heterodyne-fm/issues/444).
+
 Палитра по умолчанию — **Коралл**. Тема: Авто (день — светлая, ночь или нет данных — тёмная), Тёмная, Светлая.
 
 ## 1. Цвета
@@ -138,10 +140,10 @@
 | `size.stationButton.minHeight` | 150 |
 | `size.stepButton.width` | 96 |
 | `size.stepButton.height` | 112 |
-| `size.seekButton.width` | 52 |
-| `size.seekButton.height` | 48 |
-| `size.seekGroup.height` | 56 |
-| `size.seekGroup.width` | 224 |
+| `size.seekButton.width` | 76 |
+| `size.seekButton.height` | 76 |
+| `size.seekGroup.height` | 76 |
+| `size.seekGroup.width` | 272 |
 | `size.parkButton.height` | 56 |
 | `size.parkButton.iconBox` | 36 |
 | `size.parkButton.iconBoxLarge` | 44 |
@@ -188,6 +190,8 @@
 | `size.plate.catalogColumns` | 5 |
 | `size.plate.heightLarge` | 84 |
 | `size.plate.presetWidthLarge` | 316 |
+| `size.memoryPlate.height` | 76 |
+| `size.memoryPlate.heightLarge` | 88 |
 | `size.setSwitcher.width` | 148 |
 | `size.setSwitcher.height` | 64 |
 | `size.setSwitcher.widthLarge` | 184 |

@@ -31,7 +31,7 @@ class SandboxScenariosTest {
         scenario("Нет USB")
         ui.onNodeWithContentDescription("Сохранённая Станция 90,3").assertExists()
         text("Подборка: Первая").performClick()
-        text("Подборка: Вторая").performClick()
+        text("Вторая").performClick()
         text("Подборка: Вторая").assertExists()
         frequency("90,3")
     }
