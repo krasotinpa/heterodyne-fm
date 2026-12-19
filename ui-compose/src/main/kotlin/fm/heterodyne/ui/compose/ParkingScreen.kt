@@ -237,8 +237,22 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, columns = 2, enabled = canSet)
                         }
                         SettingsRow("Отметка на шкале") {
-                            SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker },
-                                { setting(SettingChange.Marker(it)) }, columns = 3, enabled = canSet)
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val gap = tokenDp("size.settings.gap")
+                                val markers = ScaleMarker.entries
+                                val minWidth = with(LocalDensity.current) {
+                                    val available = constraints.maxWidth - gap.roundToPx() * (markers.size - 1)
+                                    (available / markers.size).coerceAtLeast(0).toDp()
+                                }
+                                Row(Modifier.testTag("scale-marker-options").horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                    markers.forEach { marker ->
+                                        Control(marker.title, canSet, { setting(SettingChange.Marker(marker)) },
+                                            Modifier.widthIn(min = minWidth),
+                                            selected = marker == settings.scaleMarker, settings = true)
+                                    }
+                                }
+                            }
                             ParkingNote("Образец · ${settings.palette.title} · ${settings.scaleMarker.title}")
                             BandScale(emptyList(), emptyList(), TuningView(
                                 confirmed = StationView(97700, null), targetKhz = null, saved = null,

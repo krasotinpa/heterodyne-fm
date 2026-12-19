@@ -417,7 +417,7 @@ class SettingsScreenTest {
         row(listOf("Выключено", "Тон"), 452)
         row(listOf("Звук клавиши", "Тишина"), 452)
         Palette.entries.chunked(2).forEach { row(it.map(Palette::title), 452) }
-        ScaleMarker.entries.chunked(3).forEach { row(it.map(ScaleMarker::title), 297) }
+        row(ScaleMarker.entries.map { it.title }, 174)
         row((10..35 step 5).map { "$it с" }, 143)
         row((40..60 step 5).map { "$it с" }, 143)
         val upper = compose.onNodeWithText("10 с").getUnclippedBoundsInRoot()
@@ -466,7 +466,8 @@ class SettingsScreenTest {
                 val layout = textLayout(text)
                 assertEquals(text, 28f, layout.layoutInput.style.fontSize.value, 0f)
                 assertEquals(text, 36f, layout.layoutInput.style.lineHeight.value, 0f)
-                assertTrue(text, layout.lineCount <= 2)
+                val maxLines = if (ScaleMarker.entries.any { it.title == text }) 1 else 2
+                assertTrue(text, layout.lineCount <= maxLines)
                 layout.assertFits("$text scale=$value")
             }
         }

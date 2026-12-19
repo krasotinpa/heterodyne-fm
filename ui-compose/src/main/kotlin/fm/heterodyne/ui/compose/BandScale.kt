@@ -148,16 +148,25 @@ internal fun BandScale(
                 val stripeWidth = markWidth(cursorTarget,
                     with(density) { tokenDp("size.scale.confirmed.0").toPx() }, true)
                 if (marker == ScaleMarker.Stripe) {
-                    Box(Modifier.align(Alignment.CenterStart)
+                    val scaleHeight = tokenDp("size.scale.height")
+                    val targetHeight = tokenDp("size.scale.preview.1")
+                    val targetWidth = with(density) { tokenDp("size.scale.preview.0").toPx() }
+                    val crossingMark = fraction != bandFraction(cursorTarget) && frequencies.any {
+                        it != cursorTarget && kotlin.math.abs(bandFraction(it) - fraction) * width < (stripeWidth + targetWidth) / 2
+                    }
+                    // Route the moving stripe below the center marks while their horizontal bounds intersect.
+                    val visibleHeight = if (crossingMark) (scaleHeight - targetHeight) / 2 else tokenDp("size.scale.confirmed.1")
+                    Box(Modifier.align(if (crossingMark) Alignment.BottomStart else Alignment.CenterStart)
                         .offset { IntOffset((fraction * width - stripeWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { stripeWidth.toDp() }).height(tokenDp("size.scale.confirmed.1"))
+                        .width(with(density) { stripeWidth.toDp() }).height(visibleHeight)
                         .background(colors[if (faded) "disabledText" else "accent"])
                         .testTag("band-scale-confirmed-stripe")
                         .semantics { contentDescription = "${if (transition.confirmed == null) "Сохранённая" else "Подтверждённая"} Станция ${frequencyText(cursorTarget)}" })
                     // Draw the slider last so its full-height stem remains visible.
                     val sliderWidth = minOf(with(density) { tokenDp("size.scale.slider").toPx() }, stripeWidth / 2)
-                    Box(Modifier.zIndex(1f).offset { IntOffset((fraction * width - sliderWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { sliderWidth.toDp() }).fillMaxHeight()
+                    Box(Modifier.zIndex(1f).align(Alignment.BottomStart)
+                        .offset { IntOffset((fraction * width - sliderWidth / 2).roundToInt(), 0) }
+                        .width(with(density) { sliderWidth.toDp() }).height(if (crossingMark) visibleHeight else scaleHeight)
                         .background(colors[if (faded) "disabledText" else "accent"]).testTag("band-scale-marker")
                         .semantics { contentDescription = "${if (transition.confirmed == null) "Сохранённая" else "Подтверждённая"} частота ${frequencyText(cursorTarget)}" })
                 } else {

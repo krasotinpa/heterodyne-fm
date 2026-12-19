@@ -54,6 +54,34 @@ class BandScaleTest {
         assertEquals(start, position(), 1f)
     }
 
+    @Test fun movingStripeLeavesCatalogMarksAndTargetOutlineVisible() {
+        val snap = mutableStateOf(tuning(confirmed = station(90300)))
+        val catalog = (91000..104900 step 100).map {
+            CatalogStationView("station-$it", it, "Станция")
+        }
+        compose.setContent {
+            BandScale(catalog, emptyList(), snap.value, marker = ScaleMarker.Stripe)
+        }
+        val stripe = compose.onNodeWithTag("band-scale-confirmed-stripe")
+        val scale = compose.onNodeWithTag("band-scale")
+        fun height() = stripe.fetchSemanticsNode().boundsInRoot.height
+        val initialHeight = height()
+        val initialCenter = stripe.fetchSemanticsNode().boundsInRoot.center.x
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { snap.value = tuning(confirmed = station(105000)) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(48)
+        assertTrue("stripe did not move", stripe.fetchSemanticsNode().boundsInRoot.center.x > initialCenter)
+        assertTrue("stripe covers a catalog mark", height() < initialHeight)
+        assertEquals(scale.fetchSemanticsNode().boundsInRoot.bottom, stripe.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+
+        compose.runOnIdle { snap.value = tuning(TuningPhase.Waiting, 104500, station(105000)) }
+        compose.mainClock.advanceTimeBy(16)
+        compose.onNodeWithTag("band-scale-preview-target").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(300)
+        assertEquals(initialHeight, height(), 1f)
+    }
+
     @Test fun savedCursorMovesToConfirmedFrequencyForEveryShape() {
         val shape = mutableStateOf(ScaleMarker.Pin)
         val snapshot = mutableStateOf(tuning(TuningPhase.Disconnected, null, null))

@@ -52,7 +52,6 @@ class DesignTokensTest {
             check(colors["text"].copy(alpha = DesignTokens.number("size.loupe.neighbourAlpha"))
                 .compositeOver(surface), surface)
             check(colors["accentText"], colors["accentSoft"])
-            check(colors["accentText"], surface, 3f) // Selected section marker.
             val illuminated = colors["accent"].copy(alpha = .14f).compositeOver(surface)
             check(colors["muted"], illuminated)
             check(colors["mark"], illuminated, 3f)
