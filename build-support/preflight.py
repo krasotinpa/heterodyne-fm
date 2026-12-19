@@ -204,10 +204,41 @@ def check(args):
     return expected
 
 
+def profile_config(sdk, name):
+    catalog = json.loads((ROOT / "build-support/emulator-profiles/profiles.json").read_text())
+    require(name in catalog["profiles"], f"unknown emulator profile: {name}")
+    image = sdk.resolve() / catalog["image"].replace(";", "/")
+    require((image / "system.img").is_file(), f"expected system image {catalog['image']}")
+    revision = properties(image / "source.properties").get("Pkg.Revision")
+    require(revision == catalog["imageRevision"],
+            f"system image revision: expected {catalog['imageRevision']}, got {revision}")
+    profile = catalog["profiles"][name]
+    width, height = profile["display"]
+    config = {
+        "hw.lcd.width": str(width),
+        "hw.lcd.height": str(height),
+        "hw.lcd.density": str(catalog["densityDpi"]),
+        "hw.initialOrientation": catalog["orientation"],
+        "hw.keyboard": "yes" if catalog["hardwareKeyboard"] else "no",
+        "hw.mainKeys": "no",
+        "hw.dPad": "no",
+        "hw.trackBall": "no",
+        "hw.camera.back": "none",
+        "hw.camera.front": "none",
+        "showDeviceFrame": "no",
+        "vm.heapSize": "256M",
+    }
+    if device := profile.get("device"):
+        config["hw.device.name"] = device
+    return config, image
+
+
 def check_fixture_inputs(args):
     require(1024 <= args.adb_port <= 65535 and args.adb_port != 5037, "private ADB port required")
     require(5554 <= args.emulator_port <= 5682 and args.emulator_port % 2 == 0
             and args.adb_port not in (args.emulator_port, args.emulator_port + 1), "invalid fixture ports")
+    if getattr(args, "profile", None):
+        return profile_config(args.sdk, args.profile)
     require(args.template.is_file(), "AVD template is unavailable")
     config = properties(args.template)
     require(config.get("abi.type") == "x86_64", "template ABI must be x86_64")
@@ -218,19 +249,22 @@ def check_fixture_inputs(args):
 
 def prepare(args):
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", args.name), "invalid fixture name")
-    original = sha256(args.template)
+    original = sha256(args.template) if args.template else None
     config, image = check_fixture_inputs(args)
     # Copy device settings only. Never copy personal disks, snapshots or path properties.
-    config = {key: value for key, value in config.items()
-              if key.startswith("hw.") and not key.endswith((".path", ".initPath"))
-              and not Path(value).is_absolute()}
+    profile = getattr(args, "profile", None)
+    if not profile:
+        config = {key: value for key, value in config.items()
+                  if key.startswith("hw.") and not key.endswith((".path", ".initPath"))
+                  and not Path(value).is_absolute()}
+        config.update({"hw.initialOrientation": "landscape", "hw.lcd.width": "1280",
+                       "hw.lcd.height": "720", "hw.lcd.density": "160"})
     root = ROOT / ".scratch/preflight-fixtures" / args.name
     require(not any(p.is_symlink() for p in (root, *root.parents)), "fixture symlink")
     root.mkdir(parents=True, exist_ok=False)
     avd = root / "avd" / (args.name + ".avd")
     avd.mkdir(parents=True)
-    config.update({"abi.type": "x86_64", "hw.cpu.arch": "x86_64", "hw.initialOrientation": "landscape",
-        "hw.lcd.width": "1280", "hw.lcd.height": "720", "hw.lcd.density": "160", "hw.ramSize": "2048",
+    config.update({"abi.type": "x86_64", "hw.cpu.arch": "x86_64", "hw.ramSize": "2048",
         "hw.audioInput": "no", "hw.audioOutput": "yes", "hw.sdCard": "no", "image.sysdir.1": str(image) + "/", "tag.id": "default", "target": "android-30",
         "disk.dataPartition.path": str(avd / "userdata-qemu.img"), "disk.dataPartition.size": "2G",
         "fastboot.forceColdBoot": "yes", "fastboot.forceFastBoot": "no",
@@ -240,8 +274,8 @@ def prepare(args):
     manifest = root / "fixture.json"
     manifest.write_text(json.dumps(dict(schema=1, state="stopped", avd_name=args.name,
         adb_port=args.adb_port, emulator_port=args.emulator_port, serial=f"emulator-{args.emulator_port}",
-        template_sha256=original), indent=2))
-    require(sha256(args.template) == original, "template changed during copy")
+        template_sha256=original, **({"profile": profile} if profile else {})), indent=2))
+    require(not args.template or sha256(args.template) == original, "template changed during copy")
     args.manifest = manifest
     return dict(manifest=str(manifest), **fixture(args))
 
@@ -1018,7 +1052,12 @@ def main():
         command.add_argument("--sdk", type=Path, default=Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk")))
         if name in ("prepare", "run"):
             command.add_argument("--name", required=name == "prepare")
-            command.add_argument("--template", type=Path, required=name == "prepare")
+            if name == "prepare":
+                source = command.add_mutually_exclusive_group(required=True)
+                source.add_argument("--template", type=Path)
+                source.add_argument("--profile")
+            else:
+                command.add_argument("--template", type=Path)
             command.add_argument("--adb-port", type=int, default=5038)
             command.add_argument("--emulator-port", type=int, default=5580)
         if name == "prepare":

@@ -103,3 +103,57 @@ Instrumentation вызывает Android `screencap` на каждом экра�
 Он также снимает ошибку частоты и синтетическую ошибку обновления Справочника.
 Для кадра ошибки частоты Compose вызывает действие сохранения через семантику элемента. Доступность кнопки оценивай по PNG отдельно.
 Результаты и ограничения записывай в [отчёт блока 4](../validation/run4-preflight-block4.md).
+
+## Сравнение эталонов UI Sandbox
+
+Сценарий «Светлая и тёмная Темы» из [#325](../validation/issue-325.md#сценарии-на-avd) сравнивает два PNG в `ui-sandbox/src/androidTest/assets/`. Используй профиль [sandbox-reference](android-emulator.md#именованные-профили-ui).
+
+Выполни команды из корня worktree. Пример использует новое имя `sandbox-325-fresh` и свободные порты 5065, 5580 и 5581. Emulator запускается без USB forwarding. SDK и основной AVD остаются на месте.
+
+```bash
+. build-support/android-env.sh
+python3 build-support/preflight.py prepare --profile sandbox-reference \
+  --name sandbox-325-fresh --adb-port 5065 --emulator-port 5580
+adb -P 5065 --one-device emulator-5580 start-server
+ANDROID_AVD_HOME="$PWD/.scratch/preflight-fixtures/sandbox-325-fresh/avd" \
+  ANDROID_ADB_SERVER_PORT=5065 ADB_SERVER_SOCKET=tcp:localhost:5065 \
+  emulator -avd sandbox-325-fresh -port 5580 -no-window -no-audio -no-snapshot \
+  -no-boot-anim -gpu swiftshader -camera-back none -camera-front none -no-metrics -memory 2048
+```
+
+В другом терминале дождись завершения загрузки и проверь имя AVD и `qemu=1` на том же выделенном порту. Затем выполни установку и сравнение.
+
+```bash
+(
+set -euo pipefail
+. build-support/android-env.sh
+sandbox_adb() { adb -P 5065 -s emulator-5580 "$@"; }
+test "$(sandbox_adb emu avd name | head -n 1 | tr -d '\r')" = sandbox-325-fresh
+test "$(sandbox_adb shell getprop ro.kernel.qemu)" = 1
+test "$(sandbox_adb shell getprop sys.boot_completed)" = 1
+sandbox_adb shell settings put system font_scale 1.0
+sandbox_adb shell settings put secure show_ime_with_hard_keyboard 1
+./gradlew -p build-support/ui-compose-standalone :ui-sandbox:assembleDebug :ui-sandbox:assembleDebugAndroidTest
+sandbox_apks=build-support/ui-compose-standalone/build/ui-sandbox/outputs/apk
+sandbox_adb install -r -t "$sandbox_apks/debug/ui-sandbox-debug.apk"
+sandbox_adb install -r -t "$sandbox_apks/androidTest/debug/ui-sandbox-debug-androidTest.apk"
+sandbox_adb shell am instrument -w -r -e disableAnalytics true \
+  -e class 'fm.heterodyne.ui.sandbox.SandboxScenariosTest#bothThemesRenderTheSameConfirmedStation' \
+  fm.heterodyne.ui.sandbox.test/androidx.test.runner.AndroidJUnitRunner |
+  tee .scratch/sandbox-325-fresh.instrument.log
+grep -Fxq 'OK (1 test)' .scratch/sandbox-325-fresh.instrument.log
+)
+```
+
+Тест сверяет идентификатор сборки образа Android, физический режим дисплея, параметры Android, фактическое окно приложения и границы общего UI Compose перед каждым сравнением.
+При расхождении он завершает сценарий сообщением `Emulator configuration mismatch` и выводит ожидаемые и полученные значения.
+Последняя команда завершит прогон с ошибкой, даже если `am instrument` вернул 0.
+При совпадении конфигурации тест пишет снимки в кэш Sandbox и сравнивает их попиксельно. Эталоны в тестовом APK доступны только для чтения.
+После прогона останови свой Emulator и ADB на тех же портах. Запусти блок и после отказа проверки.
+
+```bash
+. build-support/android-env.sh
+if test "$(adb -P 5065 -s emulator-5580 emu avd name | head -n 1 | tr -d '\r')" = sandbox-325-fresh; then
+  adb -P 5065 -s emulator-5580 emu kill && adb -P 5065 kill-server
+fi
+```

@@ -25,6 +25,7 @@ class PreflightTest(unittest.TestCase):
         support.mkdir()
         if SCRIPT.exists():
             shutil.copyfile(SCRIPT, support / SCRIPT.name)
+            shutil.copytree(SCRIPT.parent / "emulator-profiles", support / "emulator-profiles")
         self.script = support / SCRIPT.name
         self.trace = self.root / "effects"
         (support / "validate.sh").write_text(
@@ -227,6 +228,31 @@ class PreflightTest(unittest.TestCase):
         result = self.cli("check", "--apk", str(self.apk), "--passport", str(passport))
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertFalse(self.trace.exists())
+
+    def test_prepare_named_profile_without_user_template(self):
+        image = self.sdk / "system-images/android-30/default/x86_64"
+        image.mkdir(parents=True)
+        (image / "system.img").touch()
+        (image / "source.properties").write_text("Pkg.Revision=10\n")
+        result = self.cli("prepare", "--name", "reference", "--profile", "sandbox-reference")
+        self.assertEqual(0, result.returncode, result.stderr)
+        fixture = self.root / ".scratch/preflight-fixtures/reference"
+        self.assertEqual("sandbox-reference", json.loads((fixture / "fixture.json").read_text())["profile"])
+        config = (fixture / "avd/reference.avd/config.ini").read_text()
+        self.assertIn("hw.lcd.width=1280", config)
+        self.assertIn("hw.mainKeys=no", config)
+        self.assertIn("hw.device.name=pixel_5", config)
+        self.assertIn("hw.keyboard=yes", config)
+
+    def test_prepare_named_profile_refuses_image_revision_mismatch(self):
+        image = self.sdk / "system-images/android-30/default/x86_64"
+        image.mkdir(parents=True)
+        (image / "system.img").touch()
+        (image / "source.properties").write_text("Pkg.Revision=11\n")
+        result = self.cli("prepare", "--name", "wrong", "--profile", "sandbox-reference")
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("expected 10, got 11", result.stderr)
+        self.assertFalse((self.root / ".scratch/preflight-fixtures/wrong").exists())
 
     def test_prepare_copies_config_without_shared_disks_and_refuses_reuse(self):
         template = self.root / "user-avd/config.ini"

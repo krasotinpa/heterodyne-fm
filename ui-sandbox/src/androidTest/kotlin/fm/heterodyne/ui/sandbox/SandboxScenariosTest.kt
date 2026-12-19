@@ -1,14 +1,21 @@
 package fm.heterodyne.ui.sandbox
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
+import android.provider.Settings
+import android.view.WindowInsets
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import java.io.File
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.json.JSONObject
 import org.junit.Rule
+import kotlin.math.roundToInt
 import org.junit.Test
 
 class SandboxScenariosTest {
@@ -223,7 +230,10 @@ class SandboxScenariosTest {
     }
 
     private fun checkImage(theme: String) {
-        val actual = ui.onNodeWithTag("sandbox-radio").captureToImage().asAndroidBitmap()
+        val radio = ui.onNodeWithTag("sandbox-radio")
+        val bounds = radio.fetchSemanticsNode().boundsInWindow
+        verifyReferenceProfile(bounds)
+        val actual = radio.captureToImage().asAndroidBitmap()
         val directory = ui.activity.cacheDir
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val expected = assets.open("sandbox-$theme.png").use(BitmapFactory::decodeStream)
@@ -238,6 +248,68 @@ class SandboxScenariosTest {
         }
         diff.save(File(directory, "sandbox-$theme-diff.png"))
         throw AssertionError("Different $theme reference. See cache/sandbox-$theme{,-actual,-diff}.png")
+    }
+
+    private fun verifyReferenceProfile(bounds: Rect) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val catalog = instrumentation.context.assets.open("profiles.json").bufferedReader().use {
+            JSONObject(it.readText())
+        }
+        val name = "sandbox-reference"
+        val profile = catalog.getJSONObject("profiles").getJSONObject(name)
+        fun dimensions(key: String) = profile.getJSONArray(key).let { "${it.getInt(0)}x${it.getInt(1)}" }
+        val image = catalog.getString("image").split(';')
+        val expected = mapOf(
+            "API" to image[1].removePrefix("android-").toInt(),
+            "ABI" to image[3],
+            "imageFingerprint" to catalog.getString("imageFingerprint"),
+            "physicalDisplay" to dimensions("display"),
+            "window" to dimensions("display"),
+            "locale" to catalog.getString("locale"),
+            "systemInsets" to profile.getJSONArray("systemInsets").let { values ->
+                (0 until values.length()).joinToString(",") { values.getInt(it).toString() }
+            },
+            "densityDpi" to catalog.getInt("densityDpi"),
+            "fontScale" to profile.getDouble("fontScale").toFloat(),
+            "landscape" to (catalog.getString("orientation") == "landscape"),
+            "hardwareKeyboard" to catalog.getBoolean("hardwareKeyboard"),
+            "showImeWithHardwareKeyboard" to profile.getBoolean("showImeWithHardwareKeyboard"),
+            "IME visible" to false,
+            "radioArea" to dimensions("radioArea"),
+        )
+        val actual = ui.runOnIdle {
+            val activity = ui.activity
+            val configuration = activity.resources.configuration
+            val display = requireNotNull(activity.display).mode
+            val metrics = activity.windowManager.currentWindowMetrics
+            val window = metrics.bounds
+            val bars = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
+            mapOf(
+                "API" to Build.VERSION.SDK_INT,
+                "ABI" to Build.SUPPORTED_ABIS.first(),
+                "imageFingerprint" to Build.FINGERPRINT,
+                "physicalDisplay" to "${display.physicalWidth}x${display.physicalHeight}",
+                "window" to "${window.width()}x${window.height()}",
+                "locale" to configuration.locales[0].toLanguageTag(),
+                "systemInsets" to "${bars.left},${bars.top},${bars.right},${bars.bottom}",
+                "densityDpi" to configuration.densityDpi,
+                "fontScale" to configuration.fontScale,
+                "landscape" to (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE),
+                "hardwareKeyboard" to (configuration.keyboard == Configuration.KEYBOARD_QWERTY),
+                "showImeWithHardwareKeyboard" to (Settings.Secure.getInt(
+                    activity.contentResolver, "show_ime_with_hard_keyboard", 0
+                ) == 1),
+                "IME visible" to insets.isVisible(WindowInsets.Type.ime()),
+                "radioArea" to "${bounds.width.roundToInt()}x${bounds.height.roundToInt()}",
+            )
+        }
+        val differences = expected.entries.filter { actual[it.key] != it.value }.joinToString {
+            "${it.key}: expected ${it.value}, got ${actual[it.key]}"
+        }
+        check(differences.isEmpty()) { "Emulator configuration mismatch ($name): $differences" }
     }
 
     private fun Bitmap.save(file: File) = file.outputStream().use {
