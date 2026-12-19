@@ -388,9 +388,11 @@ class Run4UiTest {
         compose.onNodeWithTag("station-frequency").performTextInput("90,5")
         click("Сохранить Станцию")
         waitFor { app.session.activeEntries.singleOrNull()?.frequencyKhz == 90500 }
-        // A storage update can arrive while the keyboard still covers the editor list.
+        // Storage and IME state can both update before the list has been laid out.
         waitForKeyboard(false)
-        compose.onNodeWithTag("station:90500").assertIsDisplayed().performClick()
+        val savedRow = compose.onNodeWithTag("station:90500")
+        waitFor { savedRow.isDisplayed() }
+        savedRow.assertTextContains("Тест FM").performClick()
         compose.onNodeWithTag("station-frequency").assertIsNotEnabled()
         compose.onNodeWithTag("station-name").performTextReplacement("Тест FM 2")
         click("Сохранить Станцию")
