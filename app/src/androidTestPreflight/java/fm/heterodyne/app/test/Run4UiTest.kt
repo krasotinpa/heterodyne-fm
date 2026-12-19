@@ -13,6 +13,13 @@ import androidx.compose.ui.semantics.getOrNull
 import java.util.concurrent.atomic.AtomicLong
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.performClick as clickNode
+import androidx.compose.ui.test.performScrollTo as scrollToNode
+import androidx.compose.ui.test.performScrollToKey as scrollToKey
+import androidx.compose.ui.test.performScrollToNode as scrollToMatch
+import androidx.compose.ui.test.performTextInput as inputText
+import androidx.compose.ui.test.performTextReplacement as replaceText
+import androidx.compose.ui.test.performTextClearance as clearText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,22 +43,36 @@ import java.security.MessageDigest
 @RunWith(AndroidJUnit4::class)
 class Run4UiTest {
     private val compose = createAndroidComposeRule<MainActivity>()
-    private val failureEvidence = UiFailureEvidence(compose) { app.radio.state.value.mode.name }
+    private val failureEvidence = UiFailureEvidence(compose, MainActivity::class.java)
     @get:Rule val rules: RuleChain = RuleChain.outerRule(compose).around(failureEvidence)
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val app get() = instrumentation.targetContext.applicationContext as PreflightApplication
     private val selectionName = "Проверка 4"
     private fun note(text: String) = instrumentation.sendStatus(0, Bundle().apply { putString("stream", "$text\n") })
     private fun waitFor(test: () -> Boolean) = compose.waitUntil(15000, test)
-    private fun click(text: String): SemanticsNodeInteraction {
-        failureEvidence.mark("Нажать «$text»")
-        return compose.onNode(hasText(text) and hasClickAction() and !hasSetTextAction()).performClick()
+    private fun click(text: String) = failureEvidence.record("Нажать «$text»") {
+        compose.onNode(hasText(text) and hasClickAction() and !hasSetTextAction()).clickNode()
     }
-    private fun setting(text: String) = compose.onNodeWithText(text).performScrollTo()
+    private fun setting(text: String) = failureEvidence.record("Прокрутить к настройке «$text»") {
+        compose.onNodeWithText(text).scrollToNode()
+    }
+    private fun SemanticsNodeInteraction.performClick() = failureEvidence.record("Нажать элемент") { clickNode() }
+    private fun SemanticsNodeInteraction.performScrollTo() = failureEvidence.record("Прокрутить к элементу") { scrollToNode() }
+    private fun SemanticsNodeInteraction.performScrollToKey(key: String) =
+        failureEvidence.record("Прокрутить список к строке $key") { scrollToKey(key) }
+    private fun SemanticsNodeInteraction.performScrollToNode(matcher: SemanticsMatcher) =
+        failureEvidence.record("Прокрутить список к условию ${matcher.description}") { scrollToMatch(matcher) }
+    private fun SemanticsNodeInteraction.performTextInput(text: String) =
+        failureEvidence.record("Ввести текст") { inputText(text) }
+    private fun SemanticsNodeInteraction.performTextReplacement(text: String) =
+        failureEvidence.record("Заменить текст") { replaceText(text) }
+    private fun SemanticsNodeInteraction.performTextClearance() =
+        failureEvidence.record("Очистить текст") { clearText() }
+
     private fun parked() {
         failureEvidence.mark("Открыть Стоянку", "Стоянка")
         waitFor { app.session.screen.state != null }
-        compose.onNodeWithContentDescription("Стоянка").performClick()
+        compose.onNodeWithContentDescription("Стоянка").clickNode()
         compose.onNodeWithText("Выбрать город").assertIsDisplayed()
     }
     private val moscow = "Москва / Москва"
@@ -59,11 +80,16 @@ class Run4UiTest {
 
     private fun regionButton() = compose.onNodeWithTag("region-button").performScrollTo()
 
-    private fun openCities() { regionButton().performClick() }
+    private fun openCities() {
+        val button = regionButton()
+        failureEvidence.mark("Открыть список городов", "Выбор города")
+        button.clickNode()
+    }
 
     private fun cityRow(id: String, label: String): SemanticsNodeInteraction {
         val area = label.substringBefore(" / ")
         val areas = app.radio.state.value.stations.regionIndex.areas
+        failureEvidence.mark("Прокрутить список областей к «$area»")
         compose.onNodeWithTag("settings-areas").performScrollToIndex(areas.keys.indexOf(area))
         compose.onNodeWithTag("area:$area").performClick()
         compose.onNodeWithTag("settings-regions").performScrollToKey(id)
@@ -83,6 +109,7 @@ class Run4UiTest {
     /** Time the actual action and draw passes; instrumentation lookup, scroll, idle and assertions are outside. */
     private fun drawTimes(control: SemanticsNodeInteraction, visibleResponse: (SemanticsNode) -> Boolean,
         text: String? = null, dataShown: (SemanticsNode) -> Boolean = visibleResponse): Pair<Long, Long> {
+        failureEvidence.mark("Измерить отклик на действие в выборе города", "Выбор города")
         val root = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode()
         val observer = compose.activity.window.decorView.viewTreeObserver
         val response = AtomicLong()
@@ -329,9 +356,10 @@ class Run4UiTest {
             // Capture the compositor through Android's shell screencap while this screen is open.
             shell("screencap -p $folder/$screen.png")
         }
-        fun activate(text: String) =
+        fun activate(text: String) = failureEvidence.record("Вызвать действие «$text»") {
             compose.onNode(hasText(text) and hasClickAction() and !hasSetTextAction())
-                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                .performSemanticsAction(SemanticsActions.OnClick)
+        }
 
         parked()
         click("Настройки")

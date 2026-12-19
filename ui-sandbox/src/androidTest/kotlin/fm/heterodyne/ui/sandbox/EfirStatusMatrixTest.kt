@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.performClick as clickNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -22,8 +23,10 @@ import org.junit.Test
 
 class EfirStatusMatrixTest {
     private val ui = createAndroidComposeRule<SandboxActivity>()
-    private val failureEvidence = UiFailureEvidence(ui)
+    private val failureEvidence = UiFailureEvidence(ui, SandboxActivity::class.java)
     @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
+
+    private fun SemanticsNodeInteraction.performClick() = failureEvidence.record("Нажать элемент") { clickNode() }
 
     @Test fun efirStatusesFitAndExposeOneSelectedStation() {
         failureEvidence.mark("Подготовить матрицу статусов", "Эфир")
@@ -47,8 +50,8 @@ class EfirStatusMatrixTest {
             }
         }
         fun capture(scenario: String) {
-            failureEvidence.mark("Снять кадр сценария", scenario)
             if (args.getString("capture") != "true") return
+            failureEvidence.mark("Снять кадр сценария", scenario)
             ui.waitForIdle()
             InstrumentationRegistry.getInstrumentation().uiAutomation
                 .executeShellCommand("screencap -p /data/local/tmp/446-$scenario.png").use {

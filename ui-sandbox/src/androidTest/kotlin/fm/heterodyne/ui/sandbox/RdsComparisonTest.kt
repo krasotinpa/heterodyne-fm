@@ -1,6 +1,7 @@
 package fm.heterodyne.ui.sandbox
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.performClick as clickNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -11,8 +12,10 @@ import org.junit.Test
 
 class RdsComparisonTest {
     private val ui = createAndroidComposeRule<SandboxActivity>()
-    private val failureEvidence = UiFailureEvidence(ui)
+    private val failureEvidence = UiFailureEvidence(ui, SandboxActivity::class.java)
     @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
+
+    private fun SemanticsNodeInteraction.performClick() = failureEvidence.record("Нажать элемент") { clickNode() }
 
     @Test fun comparesLongFieldsAndKeepsControlsInPlace() {
         val args = InstrumentationRegistry.getArguments()
@@ -71,8 +74,8 @@ class RdsComparisonTest {
     }
 
     private fun capture(scene: String) {
-        failureEvidence.mark("Снять кадр сценария", scene)
         if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
+        failureEvidence.mark("Снять кадр сценария", scene)
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("screencap -p /data/local/tmp/448-$scene.png").use {

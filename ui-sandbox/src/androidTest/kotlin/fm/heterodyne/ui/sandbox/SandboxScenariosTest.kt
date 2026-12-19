@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.performClick as clickNode
 import java.io.File
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.json.JSONObject
@@ -22,13 +23,16 @@ import org.junit.Test
 
 class SandboxScenariosTest {
     private val ui = createAndroidComposeRule<SandboxActivity>()
-    private val failureEvidence = UiFailureEvidence(ui)
+    private val failureEvidence = UiFailureEvidence(ui, SandboxActivity::class.java)
     @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
 
+    private fun SemanticsNodeInteraction.performClick() = failureEvidence.record("Нажать элемент") { clickNode() }
+
     private fun scenario(title: String) {
-        failureEvidence.mark("Открыть сценарий", title)
-        ui.onNodeWithText("Сценарии").performClick()
-        ui.onNodeWithText(title).performClick()
+        failureEvidence.mark("Открыть список сценариев")
+        ui.onNodeWithText("Сценарии").clickNode()
+        failureEvidence.mark("Открыть сценарий «$title»", title)
+        ui.onNodeWithText(title).clickNode()
     }
 
     private fun next() = ui.onNodeWithTag("next-cue").performClick()
