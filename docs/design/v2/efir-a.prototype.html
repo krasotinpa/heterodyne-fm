@@ -117,7 +117,11 @@ summary{font-size:15px}
 #content .pair h3{margin:8px 0}
 #box #parking .item b{font-weight:550}
 #box #content .pair .panel{height:100%;margin-bottom:0}#content .pair{margin-bottom:12px}
-#content .row:has(#query)>button{flex:0 0 auto}
+.citySearch{position:relative;flex:1;min-width:0}
+#parking #query{padding-right:70px;min-height:64px;outline-offset:-2px}
+#box #parking #clearQuery{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:56px;min-height:56px;padding:0;border:0;box-shadow:none;background:none;color:var(--text);font-size:36px;line-height:1}
+#box #parking #clearQuery:not([hidden]):hover{background:var(--key)}
+#content #frequent{flex:none}
 #box #parking button[data-do^="palette"][aria-pressed=true]{color:var(--on);background:var(--c)}
 #box #parking button[data-do^="palette"][aria-pressed=true]:before{content:"✓ "}
 #box #parking button[data-do^="palette"] span{-webkit-text-stroke:1px #4c4231}
@@ -496,7 +500,12 @@ function go(next,message=''){
   pair(tile('Выбрать город',cityLabel(),'cities'),tile('Мои подборки',city===null?'Выберите город':esc(preset)+' · '+active().length+' ст.','collections'))+'<br>'+
   pair(tile('Приёмник',receiver+' · '+binding(),'sound'),tile('Справочник',revision,'catalog'))
  }
- if(next==='cities')html=heading('Выберите город',action('Назад','back'))+row('<input id="query" style="flex:1" type="search" placeholder="Поиск по региону и городу" aria-label="Поиск по региону и городу">'+(historyIds.length?action('Частые','quick'):'')+action('Очистить','clear'))+'<div id="cityStatus" class="active"></div><div id="columns"></div>'
+ if(next==='cities'){
+  const field='<div class="citySearch"><input id="query" type="text" role="searchbox" enterkeyhint="search" autocomplete="off" placeholder="Поиск по региону и городу" aria-label="Поиск по региону и городу">'+
+   action('×','clear','','id="clearQuery" aria-label="Очистить поиск" hidden')+'</div>'
+  html=heading('Выберите город',action('Назад','back'))+row(field+action('Частые','quick','','id="frequent" hidden'))+
+   '<div id="cityStatus" class="active"></div><div id="columns"></div>'
+ }
  if(next==='collections')html=heading('Подборки',city===null?'':action('Создать','create','chosen'))+(city===null?panel('Город не выбран','Выберите город, чтобы открыть его подборки.')+action('Выбрать город','cities','chosen'):editor())
  if(next==='sound'){
   html=heading('Приём и звук')+row(action((receiver==='Модуль'?'✓ ':'')+'Модуль','module',receiver==='Модуль'?'chosen':'')+action((receiver==='SDR6 V4'?'✓ ':'')+'SDR6 V4','sdr',receiver==='SDR6 V4'?'chosen':'',mode==='usb'||bound?'disabled':''))+
@@ -519,16 +528,34 @@ function go(next,message=''){
  if(next==='zip')html=heading('Справочник из ZIP')+panel('Установить версию 19.12.2026?','Подборки сохранятся. Устанавливайте ZIP только из доверенного источника. Это имитация.')+row(action('Установить','install','chosen')+action('Отмена','home'))
  if(next==='zipFail')html=heading('Справочник из ZIP')+panel('Не удалось установить справочник','Проверьте доступ к файлу и повторите передачу из приложения «Файлы».')+action('Закрыть','home','full')
  $('content').innerHTML=(notice?'<div role="status" class="panel">'+esc(notice)+'</div>':'')+html
- if(next==='cities'){$('query').oninput=()=>{areas='';quick=false;cityList()};cityList()}
+ if(next==='cities'){
+  $('query').oninput=updateSearch
+  $('columns').onmousedown=e=>{if(e.target.closest('[data-do^="area "]')&&document.activeElement===$('query'))e.preventDefault()}
+  cityList()
+ }
  $('content').scrollTop=prev
 }
+function updateSearch(){
+ quick=false
+ if(!$('query').value||$('clearQuery').hidden)areas=''
+ cityList()
+}
 function cityList(){
+ const searching=$('query').value.length>0
+ $('clearQuery').hidden=!searching
+ $('frequent').hidden=searching||!historyIds.length
+ $('frequent').textContent=quick?'К городам':'Частые'
  const q=$('query').value.toLowerCase().replaceAll('ё','е').trim().split(/\s+/)
  const matches=(quick?historyIds:cities.map((_,i)=>i)).filter(i=>q.every(t=>cities[i].join(' ').toLowerCase().replaceAll('ё','е').includes(t)))
  const left=[...new Set(matches.map(i=>cities[i][1]))]
+ if(!left.includes(areas))areas=''
  const right=matches.filter(i=>!areas||cities[i][1]===areas)
  $('cityStatus').textContent=notice||cityLabel()
  $('columns').innerHTML=pair('<h3>Регионы</h3><div class="scroll cities">'+left.map(a=>action(a+' · '+matches.filter(i=>cities[i][1]===a).length,'area '+cities.findIndex(c=>c[1]===a),'full '+(areas===a?'chosen':''))).join('')+'</div>','<h3>'+(quick?'Частые':'Города')+'</h3><div class="scroll cities">'+(right.map(i=>action((i===city?'✓ ':'')+cities[i][0]+' · '+[...original.keys()].filter((n,j)=>i===0||j%(i+1)===0).length+' ст.<br><span style="font-size:19px">'+cities[i][1]+'</span>','city '+i,'full '+(city===i?'chosen':''),'data-city="'+i+'"')).join('')||'Совпадений нет')+'</div>')
+ if(!searching&&!areas&&!quick){
+  const selected=$('columns').querySelector('[data-city].chosen')
+  if(selected)selected.parentElement.scrollTop=selected.offsetTop-selected.parentElement.offsetTop
+ }
 }
 function editor(){
  const list=sets[edit],chosen=esc(edit)
@@ -597,7 +624,7 @@ document.addEventListener('click',e=>{
  case 'back':go(backPage);break
  case 'area':areas=areas===cities[i][1]?'':cities[i][1];cityList();break
  case 'quick':areas='';quick=!quick;$('query').value='';cityList();break
- case 'clear':areas='';quick=false;$('query').value='';cityList();break
+ case 'clear':$('query').value='';$('query').blur();updateSearch();break
  case 'city':
   if(mode==='saveFailed'){notice='Город не сохранён. Нажмите ещё раз для повтора.';mode=$('condition').value='ok'}
   else{notice='';selectCity(i)}
