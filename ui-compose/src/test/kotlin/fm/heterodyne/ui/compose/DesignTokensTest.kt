@@ -52,6 +52,10 @@ class DesignTokensTest {
             check(colors["text"].copy(alpha = DesignTokens.number("size.loupe.neighbourAlpha"))
                 .compositeOver(surface), surface)
             check(colors["accentText"], colors["accentSoft"])
+            val illuminated = colors["accent"].copy(alpha = .14f).compositeOver(surface)
+            check(colors["muted"], illuminated)
+            check(colors["mark"], illuminated, 3f)
+            check(colors["edge"], illuminated, 3f)
             check(colors["text"], overlay.compositeOver(colors["surface2"]))
             check(colors["text"], overlay.compositeOver(colors["accentSoft"]))
             check(colors["accentText"], overlay.compositeOver(colors["accentSoft"]), 3f)
@@ -86,6 +90,6 @@ class DesignTokensTest {
                 } }
             }
         }
-        assertEquals(232, checked)
+        assertEquals(240, checked)
     }
 }

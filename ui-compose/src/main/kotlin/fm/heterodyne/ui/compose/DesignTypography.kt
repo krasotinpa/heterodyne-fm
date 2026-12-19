@@ -1,5 +1,9 @@
 package fm.heterodyne.ui.compose
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
@@ -31,3 +35,9 @@ internal object DesignTypography {
         })
     }
 }
+
+internal val LocalLargeSettingsTypography = staticCompositionLocalOf { false }
+
+@Composable
+internal fun designSettingsTextStyle(name: String, color: Color): TextStyle =
+    designTextStyle(if (LocalLargeSettingsTypography.current) name + "Large" else name, color)

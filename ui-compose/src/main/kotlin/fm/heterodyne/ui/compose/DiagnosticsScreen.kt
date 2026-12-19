@@ -95,7 +95,7 @@ internal fun SettingsSwitch(label: String, checked: Boolean, enabled: Boolean, m
         .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         BasicText("$label: ${if (checked) "Вкл" else "Выкл"}", Modifier.weight(1f),
-            style = designTextStyle("settingsBody", colors["text"]))
+            style = designSettingsTextStyle("settingsBody", colors["text"]))
         Canvas(Modifier.size(tokenDp("size.touch.min"))) {
             val inset = tokenDp("space.section").toPx()
             val radius = tokenDp("space.plateGap").toPx()

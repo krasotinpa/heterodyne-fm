@@ -428,10 +428,10 @@ class ParkingScreenTest {
             }
         }
         compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Отметка на шкале").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("scale-marker-options").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Булавка").assertIsSelected()
         ScaleMarker.entries.forEach { shape ->
-            compose.onNodeWithText(shape.title).performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithText(shape.title).performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
             assertEquals(shape, marker.value)
         }
     }

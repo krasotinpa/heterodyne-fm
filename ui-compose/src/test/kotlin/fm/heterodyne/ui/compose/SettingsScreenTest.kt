@@ -137,7 +137,7 @@ class SettingsScreenTest {
         compose.setContent { ParkingScreen(parking(data)) {} }
         compose.onNodeWithText("Настройки").performClick()
         compose.onNodeWithText("Нет обновлений").performScrollTo()
-        assertEquals(20f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
+        assertEquals(24f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
     }
 
     @Test fun manualBindingNeedsConfirmationForTheSavedReceiverOnEachConnection() {
@@ -414,8 +414,9 @@ class SettingsScreenTest {
             }
         }
         row(ThemeChoice.entries.map { it.title })
-        row(listOf("Выключено", "Тон", "Звук клавиши", "Тишина"), 220)
-        row(Palette.entries.map { it.title }, 220)
+        row(listOf("Выключено", "Тон"), 452)
+        row(listOf("Звук клавиши", "Тишина"), 452)
+        Palette.entries.chunked(2).forEach { row(it.map(Palette::title), 452) }
         row(ScaleMarker.entries.map { it.title }, 174)
         row((10..35 step 5).map { "$it с" }, 143)
         row((40..60 step 5).map { "$it с" }, 143)
@@ -446,7 +447,7 @@ class SettingsScreenTest {
         compose.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, scale.value)) {
-                Box(Modifier.requiredSize(1100.dp, 580.dp)) {
+                Box(Modifier.requiredSize(935.dp, 493.dp)) {
                     ParkingScreen(parking(profiles = listOf(moduleOption.copy(displayName = "Приёмник 1"),
                         testOption.copy(displayName = "Приёмник 2")))) {}
                 }
@@ -463,9 +464,10 @@ class SettingsScreenTest {
             labels.forEach { text ->
                 compose.onNode(hasText(text) and !hasTestTag("seek-limit")).performScrollTo()
                 val layout = textLayout(text)
-                assertEquals(text, 24f, layout.layoutInput.style.fontSize.value, 0f)
-                assertEquals(text, 30f, layout.layoutInput.style.lineHeight.value, 0f)
-                assertTrue(text, layout.lineCount <= 2)
+                assertEquals(text, 28f, layout.layoutInput.style.fontSize.value, 0f)
+                assertEquals(text, 36f, layout.layoutInput.style.lineHeight.value, 0f)
+                val maxLines = if (ScaleMarker.entries.any { it.title == text }) 1 else 2
+                assertTrue(text, layout.lineCount <= maxLines)
                 layout.assertFits("$text scale=$value")
             }
         }

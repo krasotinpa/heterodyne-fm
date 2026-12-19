@@ -1,6 +1,9 @@
 package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -15,6 +18,8 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +42,18 @@ internal fun BandScale(
     val confirmed = transition.confirmed
     val cursor = scaleCursor(confirmed, transition.saved, transition.phase)
         ?.takeUnless { transition.confirmed == null && transition.targetKhz != null }
+    val cursorFraction = cursor?.let {
+        val fraction = bandFraction(it.frequencyKhz)
+        if (confirmed == null) rememberUpdatedState(fraction)
+        else animateFloatAsState(
+            fraction,
+            animationSpec = tween(
+                DesignTokens.number("motion.scaleCursorMs").toInt(),
+                easing = CubicBezierEasing(.27f, .75f, .32f, 1f),
+            ),
+            label = "Confirmed FM cursor",
+        )
+    }
     val showScale = cursor != null || transition.targetKhz != null
     val colors = LocalAppearanceColors.current
     val density = LocalDensity.current
@@ -47,8 +64,12 @@ internal fun BandScale(
     var preview by remember(enabled, stations, transition) { mutableStateOf<CatalogStationView?>(null) }
     var cancelled by remember(enabled, stations, transition) { mutableStateOf(false) }
     val inset = with(density) { tokenDp("size.scale.inset").toPx() }
+    val frameWidth = tokenDp("line.edge")
+    val frame = RoundedCornerShape(tokenDp("radius.l"))
     Box(modifier.zIndex(1f).fillMaxWidth().height(tokenDp("size.scale.height")).testTag("band-scale")
-        .background(colors["surface"], RoundedCornerShape(tokenDp("radius.l")))
+        .background(colors["surface"], frame)
+        .background(Brush.verticalGradient(listOf(Color.Transparent, colors["accent"].copy(alpha = .14f))), frame)
+        .border(frameWidth, colors["edge"], frame)
         .pointerInput(enabled, stations, transition, inset) {
             if (enabled) awaitEachGesture {
                 val down = awaitFirstDown()
@@ -91,12 +112,12 @@ internal fun BandScale(
                 listOfNotNull(cursor?.frequencyKhz, visiblePreview?.frequencyKhz, transition.targetKhz)).distinct()
             fun markWidth(frequency: Int, preferred: Float, highlighted: Boolean): Float =
                 scaleMarkWidth(frequency, frequencies, width, preferred, highlighted)
-            fun markerPosition(frequencyKhz: Int) = Modifier.offset {
+            fun markerPosition(fraction: Float) = Modifier.offset {
                 val markerWidth = with(density) { tokenDp("size.scale.marker.width").toPx() }
                 val top = with(density) {
                     (tokenDp("size.scale.height") - tokenDp("size.scale.marker.baselineInset") - tokenDp("size.scale.marker.height")).toPx()
                 }
-                IntOffset((bandFraction(frequencyKhz) * width - markerWidth / 2).roundToInt(), top.roundToInt())
+                IntOffset((fraction * width - markerWidth / 2).roundToInt(), top.roundToInt())
             }
             Canvas(Modifier.fillMaxSize()) {
                 val baseline = if (marker == ScaleMarker.Stripe) size.height / 2 else size.height - tokenDp("size.scale.marker.baselineInset").toPx()
@@ -119,29 +140,38 @@ internal fun BandScale(
                     }
                 }
             }
-            if (cursor != null) {
+            if (cursor != null && cursorFraction != null) {
                 val cursorTarget = cursor.frequencyKhz
                 val labels = scaleFrequencyLabels(cursorTarget)
-                val fraction = bandFraction(cursorTarget)
+                val fraction = cursorFraction.value
                 val faded = cursor.faded
                 val stripeWidth = markWidth(cursorTarget,
                     with(density) { tokenDp("size.scale.confirmed.0").toPx() }, true)
                 if (marker == ScaleMarker.Stripe) {
-                    Box(Modifier.align(Alignment.CenterStart)
+                    val scaleHeight = tokenDp("size.scale.height")
+                    val targetHeight = tokenDp("size.scale.preview.1")
+                    val targetWidth = with(density) { tokenDp("size.scale.preview.0").toPx() }
+                    val crossingMark = fraction != bandFraction(cursorTarget) && frequencies.any {
+                        it != cursorTarget && kotlin.math.abs(bandFraction(it) - fraction) * width < (stripeWidth + targetWidth) / 2
+                    }
+                    // Route the moving stripe below the center marks while their horizontal bounds intersect.
+                    val visibleHeight = if (crossingMark) (scaleHeight - targetHeight) / 2 else tokenDp("size.scale.confirmed.1")
+                    Box(Modifier.align(if (crossingMark) Alignment.BottomStart else Alignment.CenterStart)
                         .offset { IntOffset((fraction * width - stripeWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { stripeWidth.toDp() }).height(tokenDp("size.scale.confirmed.1"))
+                        .width(with(density) { stripeWidth.toDp() }).height(visibleHeight)
                         .background(colors[if (faded) "disabledText" else "accent"])
                         .testTag("band-scale-confirmed-stripe")
                         .semantics { contentDescription = "${if (transition.confirmed == null) "Сохранённая" else "Подтверждённая"} Станция ${frequencyText(cursorTarget)}" })
                     // Draw the slider last so its full-height stem remains visible.
                     val sliderWidth = minOf(with(density) { tokenDp("size.scale.slider").toPx() }, stripeWidth / 2)
-                    Box(Modifier.zIndex(1f).offset { IntOffset((fraction * width - sliderWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { sliderWidth.toDp() }).fillMaxHeight()
+                    Box(Modifier.zIndex(1f).align(Alignment.BottomStart)
+                        .offset { IntOffset((fraction * width - sliderWidth / 2).roundToInt(), 0) }
+                        .width(with(density) { sliderWidth.toDp() }).height(if (crossingMark) visibleHeight else scaleHeight)
                         .background(colors[if (faded) "disabledText" else "accent"]).testTag("band-scale-marker")
                         .semantics { contentDescription = "${if (transition.confirmed == null) "Сохранённая" else "Подтверждённая"} частота ${frequencyText(cursorTarget)}" })
                 } else {
                     ScaleMarkerShape(marker, cursorTarget, false, faded,
-                        markerPosition(cursorTarget).testTag("band-scale-marker"), saved = confirmed == null)
+                        markerPosition(fraction).testTag("band-scale-marker"), saved = confirmed == null)
                 }
                 if (transition.confirmed != null) {
                     BasicText(labels.first(), Modifier.align(Alignment.BottomStart), designTextStyle("label", colors["muted"]))
@@ -173,8 +203,8 @@ internal fun BandScale(
                         .semantics { contentDescription = "${if (visiblePreview != null) "Цель Лупы" else "Цель"} ${frequencyText(target)}" })
                 } else {
                     // Separate nearby flag labels without changing either frequency or touch geometry.
-                    val shift = if (marker == ScaleMarker.Flag && cursor != null) {
-                        val currentX = bandFraction(cursor.frequencyKhz) * width
+                    val shift = if (marker == ScaleMarker.Flag && cursorFraction != null) {
+                        val currentX = cursorFraction.value * width
                         val targetX = bandFraction(target) * width
                         val distance = with(density) { (tokenDp("size.scale.marker.flagWidth") + 4.dp).toPx() }
                         val right = currentX + distance
@@ -186,7 +216,7 @@ internal fun BandScale(
                         }
                     } else 0
                     ScaleMarkerShape(marker, target, true, false,
-                        markerPosition(target).testTag("band-scale-preview-target"), flagShiftPx = shift)
+                        markerPosition(bandFraction(target)).testTag("band-scale-preview-target"), flagShiftPx = shift)
                 }
             }
         }
