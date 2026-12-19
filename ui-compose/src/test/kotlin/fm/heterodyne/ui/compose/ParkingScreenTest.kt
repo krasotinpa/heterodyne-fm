@@ -134,24 +134,31 @@ class ParkingScreenTest {
         assertEquals(listOf(SelectionEdit.Remove(SelectionRef("yaroslavl", "Основной"), station.frequencyKhz)), removals)
     }
 
-    @Test fun recreatingParkingDropsUnconfirmedStationRemoval() {
-        val removalActions = mutableListOf<SelectionEdit.Remove>()
-        val data = stationsView(entries = listOf(station(97700, "Первая")))
+    @Test fun recreatingParkingDropsBothUnconfirmedRemovals() {
+        val removalActions = mutableListOf<SelectionEdit>()
+        val data = stationsView(entries = listOf(station(97700, "Первая"))).let {
+            it.copy(selections = it.selections + SelectionView("Дорога", emptyList()))
+        }
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             ParkingScreen(parking(data)) { action ->
-                ((action as? RadioAction.Edit)?.change as? SelectionEdit.Remove)?.let(removalActions::add)
+                val change = (action as? RadioAction.Edit)?.change
+                if (change is SelectionEdit.Remove || change is SelectionEdit.Delete) removalActions.add(change)
             }
         }
         compose.onNodeWithText("Подборки").performClick()
-        compose.onNodeWithContentDescription("Удалить Станцию Первая").performClick()
-        compose.onNodeWithText("Подтвердить удаление").assertIsDisplayed()
+        val buttons = listOf(hasContentDescription("Удалить Станцию Первая"), hasText("Удалить Подборку"))
+        for (button in buttons) {
+            compose.onNode(button).performClick()
+            compose.onNodeWithText("Подтвердить удаление").assertIsDisplayed()
 
-        restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Подборки").performClick()
-        compose.onNodeWithText("Подтвердить удаление").assertDoesNotExist()
-        compose.onNodeWithTag("station:97700").assertIsDisplayed()
-        assertTrue(removalActions.isEmpty())
+            restoration.emulateSavedInstanceStateRestore()
+            compose.onNodeWithText("Подборки").performClick()
+            compose.onNodeWithText("Подтвердить удаление").assertDoesNotExist()
+            compose.onNodeWithTag("station:97700").assertIsDisplayed()
+            compose.onNodeWithText("Дорога").assertIsDisplayed()
+            assertTrue(removalActions.isEmpty())
+        }
     }
 
     @Test fun cancelledAndRecreatedFormsDispatchNoSelectionEdits() {

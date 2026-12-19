@@ -309,6 +309,35 @@ class SettingsScreenTest {
         assertTrue(sent.isEmpty())
     }
 
+    @Test fun queuedCityChoiceSurvivesRecreationWithoutBeingSentTwice() {
+        val storage = java.util.ArrayDeque<() -> Unit>()
+        val regions = listOf(RegionView("moskva", "Москва", false), RegionView("yaroslavl", "Ярославль", false))
+        val screen = mutableStateOf(stationsView().copy(regionIndex = RegionIndex(regions)))
+        val sends = mutableListOf<String>()
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ParkingScreen(parking(screen.value)) { action ->
+                if (action is RadioAction.SelectRegion) {
+                    sends.add(action.id)
+                    storage.add { screen.value = screen.value.copy(activeRegionId = action.id) }
+                }
+            }
+        }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithTag("city:yaroslavl").performClick()
+        assertEquals(1, storage.size)
+        compose.onNodeWithTag("city:moskva").assertIsSelected()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { storage.removeFirst().invoke() }
+        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Регион: Ярославль ›").performScrollTo().performClick()
+        compose.onNodeWithTag("city:yaroslavl").assertIsSelected()
+        assertEquals(listOf("yaroslavl"), sends)
+        assertTrue(storage.isEmpty())
+    }
+
     @Test fun restoredActivityKeepsCityChoiceExplicit() {
         val restoration = StateRestorationTester(compose)
         val mode = mutableStateOf(ScreenMode.Parking)

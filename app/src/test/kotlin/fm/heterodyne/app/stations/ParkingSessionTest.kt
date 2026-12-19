@@ -398,6 +398,7 @@ class ParkingSessionTest {
             assertNull(operation.name, reopened.screen.dataIssue)
             val updated = requireNotNull(open().screen.state)
             assertEquals(operation.name, id, updated.selectedRegion)
+            assertEquals(operation.name, before.regionSelections("yaroslavl"), updated.regionSelections("yaroslavl"))
             assertEquals(operation.name, operation.active, updated.regionSelections(id).activeName)
             assertEquals(operation.name, operation.selections.toList(),
                 updated.regionSelections(id).selections.map { it.name to it.entries })
