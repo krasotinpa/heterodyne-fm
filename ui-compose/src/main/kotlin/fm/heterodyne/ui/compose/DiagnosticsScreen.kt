@@ -34,6 +34,7 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
         ParkingHeading("Диагностика")
+        ParkingHeading("Показания")
         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
             ParkingCard(Modifier.weight(1f).testTag("diagnostics-version")) {
                 ParkingNote("Версия приложения")
@@ -56,6 +57,7 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
             }
         }
         ParkingCard(Modifier.fillMaxWidth()) {
+            ParkingHeading("Журнал")
             ParkingNote("Журнал сохраняется в Download внутренней памяти.")
             ParkingNote("Скопируйте файл на SSD файловым менеджером.")
             val exportBusy = exportState == ExportState.InProgress

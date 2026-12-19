@@ -68,6 +68,84 @@ class ApplicationAdapterTest : AdapterFixture() {
         assertEquals(0, transport.sendCount)
     }
 
+    @Config(qualifiers = "w1024dp-h600dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun cityWriteFailureKeepsPreviousSelectionAndRetriesTheNamedCity() {
+        connect()
+        send(RadioAction.EnterParking)
+        val file = context.filesDir.resolve("stations.json")
+        val stored = file.readBytes()
+        assertTrue(file.delete())
+        assertTrue(file.mkdir())
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            onNodeWithText("Настройки").performClick()
+            onNodeWithTag("region-button").performScrollTo().performClick()
+            onNodeWithTag("city-query").performTextInput("Ярославль")
+            onNodeWithTag("city:yaroslavl").performClick()
+            runOnUiThread { drainStorage() }
+            assertEquals("moskva", radio.state.value.stations.activeRegionId)
+            onNodeWithText("Не удалось сохранить выбор города «Ярославль» · Ярославская область").assertIsDisplayed()
+            runOnUiThread {
+                assertTrue(file.delete())
+                file.writeBytes(stored)
+            }
+            onNodeWithText("Повторить").performClick()
+            runOnUiThread { drainStorage() }
+            onNodeWithTag("city:yaroslavl").assertIsSelected()
+            onNodeWithText("Повторить").assertDoesNotExist()
+        }
+        drainWorker()
+        assertEquals(0, transport.sendCount)
+    }
+
+    @Config(qualifiers = "w1024dp-h600dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun sharedZipNamesTheFailedStageAndCanBeSharedAgain() {
+        connect()
+        val previous = radio.state.value.stations.catalogRevision
+        fun share(read: () -> ByteArray) {
+            assertTrue(adapter.importCatalog { read() })
+            network.removeFirst().run()
+            drainStorage()
+        }
+        share { throw SecurityException() }
+        val pointerTemporary = context.filesDir.resolve("catalog/active.tmp")
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            onNodeWithText("Не удалось открыть ZIP. Выберите доступный файл и снова поделитесь им.").assertIsDisplayed()
+            val oversized = context.cacheDir.resolve("oversize.zip").apply {
+                writeBytes(ByteArray(fm.heterodyne.app.stations.ZIP_LIMIT + 1))
+            }
+            val uri = android.net.Uri.parse("content://zip-test.example/oversize.zip")
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runOnUiThread {
+                org.robolectric.Robolectric.setupContentProvider(SharedCatalogTest.LocalZip::class.java, uri.authority!!)
+                    .file = oversized
+                share { intent.readSharedCatalog(context.contentResolver, android.os.CancellationSignal()) }
+            }
+            onNodeWithText("Файл ZIP слишком большой. Скачайте ZIP меньшего размера и снова поделитесь им.").assertIsDisplayed()
+            runOnUiThread { share { sharedZip().copyOf(100) } }
+            onNodeWithText("ZIP не прошёл проверку. Скачайте совместимый ZIP и снова поделитесь им.").assertIsDisplayed()
+            runOnUiThread { share { sharedZip("2026-11-29") } }
+            onNodeWithText("Ревизия ZIP не новее текущей. Поделитесь более свежим ZIP.").assertIsDisplayed()
+            runOnUiThread { share { sharedZip() } }
+            onNodeWithText("Установить Справочник от 2026-11-30?").assertIsDisplayed()
+            onNodeWithText("Подборки сохранятся. Устанавливайте ZIP только из доверенного источника.").assertIsDisplayed()
+            assertTrue(pointerTemporary.mkdirs())
+            onNodeWithText("Установить").performClick()
+            runOnUiThread { drainStorage() }
+            onNodeWithText("Не удалось установить Справочник. Снова поделитесь ZIP и повторите установку.").assertIsDisplayed()
+            assertEquals(previous, androidCatalogStore(context).active().revision)
+            assertEquals(previous, radio.state.value.stations.catalogRevision)
+            runOnUiThread { share { sharedZip() } }
+            onNodeWithText("Установить").performClick()
+            runOnUiThread { drainStorage() }
+            onNodeWithText("Справочник обновлён: Ревизия 2026-11-30").assertIsDisplayed()
+        }
+    }
+
     @Test fun sharedZipCancelsQueuedAutostartBeforeFocusOrPlayback() {
         connect()
         receive(28)
@@ -241,9 +319,15 @@ class ApplicationAdapterTest : AdapterFixture() {
             drainStorage()
             return radio.state.value.stations.catalogUpdate
         }
-        val failed = CatalogUpdate.ZipResult(CatalogUpdate.Failed)
-        assertEquals(failed, checkZip { throw SecurityException() })
-        assertEquals(failed, checkZip { sharedZip().copyOf(100) })
+        assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.ZipFailure.Read), checkZip { throw SecurityException() })
+        assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.ZipFailure.Incompatible), checkZip { sharedZip().copyOf(100) })
+        val invalidRevision = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(invalidRevision).use {
+            it.putNextEntry(java.util.zip.ZipEntry("directory.json"))
+            it.write("""{"revision":"2026-02-30"}""".toByteArray())
+        }
+        assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.ZipFailure.Incompatible),
+            checkZip { invalidRevision.toByteArray() })
         for (date in listOf("2026-11-28", "2026-11-29")) {
             assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.NoUpdate), checkZip { sharedZip(date) })
         }

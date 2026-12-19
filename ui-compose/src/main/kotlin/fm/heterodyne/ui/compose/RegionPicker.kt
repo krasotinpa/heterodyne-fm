@@ -98,7 +98,21 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: S
             BasicText(active?.markedName ?: "Город не выбран", Modifier.weight(1f),
                 style = designTextStyle(if (searching) "settingsNote" else "settingsBody", colors["accentText"]).copy(textAlign = TextAlign.End))
         }
-        screen.dataIssue?.let { ParkingText(it.text()) }
+        val failed = screen.regionSaveFailedId?.takeIf { screen.dataIssue == DataIssue.SaveFailed }?.let(index.byId::get)
+        if (failed != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.weight(1f)) {
+                    val territory = failed.areaName?.let { " · $it" }.orEmpty()
+                    ParkingText("Не удалось сохранить выбор города «${failed.name}»$territory")
+                    if (compact) ParkingNote(active?.markedName ?: "Город не выбран")
+                }
+                Control("Повторить", Control.SelectRegion in enabled,
+                    { send(RadioAction.SelectRegion(failed.id)) }, Modifier.pickerFocus(colors["text"]), settings = true)
+            }
+        } else {
+            screen.dataIssue?.let { ParkingText(it.text()) }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             val button = Modifier.width(tokenDp("size.setSwitcher.widthLarge"))
             Control(backLabel, true, close, button.pickerFocus(colors["text"]), settings = true)

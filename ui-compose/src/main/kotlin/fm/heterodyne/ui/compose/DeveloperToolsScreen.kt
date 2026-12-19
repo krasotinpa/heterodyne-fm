@@ -31,29 +31,32 @@ internal fun DeveloperToolsScreen(view: DiagnosticsView, enabled: Set<Control>, 
     val monoStyle = designTextStyle("mono", colors["text"])
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
         item { ParkingHeading("Режим разработчика") }
-        items(detail.environmentLines) { BasicText(it, style = style) }
-        item { BasicText("Звук: байты ${counters.bytes ?: "—"}, ошибки ${counters.badPackets ?: "—"}, выравнивания ${counters.realignments ?: "—"}, underrun ${counters.underruns ?: "—"}", style = style) }
-        item { BasicText("Звук: максимальная пауза в Playing ${counters.maxReadGapMillis ?: "—"} мс, пауз > 100 мс: ${counters.longPauses ?: "—"}, минимальный запас ${counters.minBufferedFrames ?: "—"} кадров", style = style) }
-        item { BasicText("Журнал: потеряно ${counters.lostLogRecords ?: "—"}, сбоев записи ${counters.logWriteFailures ?: "—"}", style = style) }
-        item { BasicText("Байт +7 (0x24): ${detail.rawByte7 ?: "—"}", style = style) }
+        item { ParkingHeading("Команды") }
         items(DiagnosticAction.entries) { command ->
             Control(command.label(), Control.RunDiagnostic in enabled && command in detail.commands,
                 { send(RadioAction.RunDiagnostic(command)) }, Modifier.fillMaxWidth(), settings = true)
         }
         detail.commandResult?.let { item { BasicText("${it.action.label()}: ${it.outcome}", style = style) } }
+        item { ParkingHeading("Показания") }
+        items(detail.environmentLines) { BasicText(it, style = style) }
+        item { BasicText("Звук: байты ${counters.bytes ?: "—"}, ошибки ${counters.badPackets ?: "—"}, выравнивания ${counters.realignments ?: "—"}, underrun ${counters.underruns ?: "—"}", style = style) }
+        item { BasicText("Звук: максимальная пауза в Playing ${counters.maxReadGapMillis ?: "—"} мс, пауз > 100 мс: ${counters.longPauses ?: "—"}, минимальный запас ${counters.minBufferedFrames ?: "—"} кадров", style = style) }
+        item { BasicText("Байт +7 (0x24): ${detail.rawByte7 ?: "—"}", style = style) }
+        item { ParkingHeading("Журнал") }
+        item { BasicText("Журнал: потеряно ${counters.lostLogRecords ?: "—"}, сбоев записи ${counters.logWriteFailures ?: "—"}", style = style) }
         item { BasicText("Живой поток кадров (последние 100 записей USB)", style = style) }
         items(detail.frames) { BasicText(it, style = monoStyle) }
-        item { BasicText("Журнал (последние 32 КБ; экспорт содержит весь Журнал)", style = style) }
+        item { BasicText("Последние 32 КБ. Экспорт содержит весь Журнал.", style = style) }
         item { BasicText(detail.journalTail.orEmpty(), style = monoStyle) }
     }
 }
 
 private fun DiagnosticAction.label() = when (this) {
-    DiagnosticAction.CheckLink -> "requestAllInfo"
-    DiagnosticAction.StepFrequencyUp -> "TUNEDOWN"
-    DiagnosticAction.StepFrequencyDown -> "TUNEUP"
-    DiagnosticAction.ReturnToFm -> "BAND — возврат на FM"
-    DiagnosticAction.ReselectCurrent -> "playSelect — текущая частота"
-    DiagnosticAction.SeekFrequencyUp -> "SEEKDOWN"
-    DiagnosticAction.SeekFrequencyDown -> "SEEKUP"
+    DiagnosticAction.CheckLink -> "Проверить связь · requestAllInfo"
+    DiagnosticAction.StepFrequencyUp -> "Повысить частоту · TUNEDOWN"
+    DiagnosticAction.StepFrequencyDown -> "Понизить частоту · TUNEUP"
+    DiagnosticAction.ReturnToFm -> "Вернуться на FM · BAND"
+    DiagnosticAction.ReselectCurrent -> "Повторить выбор текущей частоты · playSelect"
+    DiagnosticAction.SeekFrequencyUp -> "Поиск вверх · SEEKDOWN"
+    DiagnosticAction.SeekFrequencyDown -> "Поиск вниз · SEEKUP"
 }

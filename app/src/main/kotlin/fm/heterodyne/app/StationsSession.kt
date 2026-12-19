@@ -13,6 +13,8 @@ import fm.heterodyne.app.stations.AssetsCatalogReader
 import fm.heterodyne.app.stations.AtomicStationsFile
 import fm.heterodyne.app.stations.Catalog
 import fm.heterodyne.app.stations.CatalogSet
+import fm.heterodyne.app.stations.CatalogSizeExceeded
+import fm.heterodyne.app.stations.IncompatibleCatalogZip
 import fm.heterodyne.app.stations.FullCatalogRelease
 import fm.heterodyne.app.stations.UnknownCatalogArea
 import fm.heterodyne.app.stations.Region
@@ -26,6 +28,8 @@ import fm.heterodyne.app.stations.initialSelections
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+
+private class ZipReadFailed(cause: Exception) : Exception(cause)
 
 data class StationsScreenState(
     val state: StationsState? = null,
@@ -41,6 +45,7 @@ data class StationsScreenState(
     val update: CatalogUpdate = CatalogUpdate.Idle,
     val catalogUpdateBusy: Boolean = false,
     val catalogUpdateResult: String? = null,
+    val regionSaveFailedId: String? = null,
 ) {
     val regions get() = regionIndex.cities
 }
@@ -183,7 +188,13 @@ class StationsSession(
         sharedFiles.execute {
             update.apply(runCatching {
                 update.checkAccess()
-                val bytes = read(signal)
+                val bytes = try {
+                    read(signal)
+                } catch (failure: CatalogSizeExceeded) {
+                    throw failure
+                } catch (failure: Exception) {
+                    throw ZipReadFailed(failure)
+                }
                 update.checkAccess()
                 catalogStore.preview(bytes)
             })
@@ -263,15 +274,20 @@ class StationsSession(
                     pendingCatalog = preview
                     current = current.copy(update = CatalogUpdate.ZipReady(generation, preview.pointer.revision))
                 } else {
+                    val failure = outcome.exceptionOrNull()
                     val result = when {
-                        outcome.exceptionOrNull() is UnknownCatalogArea -> CatalogUpdate.AppUpdateRequired
+                        failure is UnknownCatalogArea -> CatalogUpdate.AppUpdateRequired
+                        failure is ZipReadFailed -> CatalogUpdate.ZipFailure.Read
+                        failure != null && progress == CatalogUpdate.InstallingZip -> CatalogUpdate.ZipFailure.Install
+                        progress == CatalogUpdate.CheckingZip && failure is CatalogSizeExceeded -> CatalogUpdate.ZipFailure.TooLarge
+                        progress == CatalogUpdate.CheckingZip && failure is IncompatibleCatalogZip -> CatalogUpdate.ZipFailure.Incompatible
                         outcome.isFailure -> CatalogUpdate.Failed
                         installed == null -> CatalogUpdate.NoUpdate
                         else -> CatalogUpdate.Updated(installed.revision)
                     }
                     val message = when (result) {
                         CatalogUpdate.AppUpdateRequired -> "Для новой территории обновите приложение"
-                        CatalogUpdate.Failed -> "Не удалось обновить Справочник"
+                        CatalogUpdate.Failed, is CatalogUpdate.ZipFailure -> "Не удалось обновить Справочник"
                         CatalogUpdate.NoUpdate -> "Нет обновлений"
                         is CatalogUpdate.Updated -> "Справочник обновлён: Ревизия ${result.revision}"
                     }
@@ -398,7 +414,7 @@ class StationsSession(
         val state = loaded.state.withAvailableSelection(directory)
         current = current.copy(state = state, directory = directory, catalog = directory.catalog(state.selectedRegion),
             regionIndex = RegionIndex(sortedRegions(directory, state)), recovered = loaded.status == LoadStatus.RECOVERED,
-            dataIssue = null, error = null)
+            dataIssue = null, regionSaveFailedId = null, error = null)
         if (loaded.status == LoadStatus.MISSING) {
             val seeds = listOfNotNull(directory.catalog("moskva"), directory.catalog("yaroslavl"))
             save(initialSelections(loaded.copy(state = state), seeds), force = true)
@@ -406,7 +422,7 @@ class StationsSession(
     }
 
     private fun loadFailed() {
-        current = current.copy(dataIssue = DataIssue.LoadFailed, error = "Не удалось прочитать Справочники")
+        current = current.copy(dataIssue = DataIssue.LoadFailed, regionSaveFailedId = null, error = "Не удалось прочитать Справочники")
     }
 
     fun load(loaded: (TuneTarget?) -> Unit) {
@@ -459,7 +475,7 @@ class StationsSession(
             if (revision != null && revision != current.directory?.revision) return@edit
             val state = current.state ?: return@edit
             if (current.directory?.regions?.containsKey(id) != true && id !in state.regions) return@edit // устаревшее действие UI отбрасывается молча, как в changeRegion
-            save(state.selectCity(id), valid = valid)
+            save(state.selectCity(id), regionIdAttempted = id, valid = valid)
         }
     }
 
@@ -473,7 +489,8 @@ class StationsSession(
         }
     }
 
-    private fun save(state: StationsState, force: Boolean = false, valid: () -> Boolean = { true }): Boolean {
+    private fun save(state: StationsState, force: Boolean = false, regionIdAttempted: String? = null,
+                     valid: () -> Boolean = { true }): Boolean {
         val directory = current.directory ?: return false
         val known = state.regions.keys.mapNotNull(directory.regions::get)
         val named = state.copy(regionNames = state.regionNames + known.associate { it.id to it.name },
@@ -494,8 +511,8 @@ class StationsSession(
         if (!valid()) return false
         val saved = repository.save(next)
         if (saved) pendingLastPlayed = null
-        current = if (saved) current.copy(state = next, catalog = selected, regionIndex = index, dataIssue = null, editIssue = null, error = null, nameError = null, frequencyError = null)
-        else current.copy(dataIssue = DataIssue.SaveFailed, error = "Не удалось сохранить состояние")
+        current = if (saved) current.copy(state = next, catalog = selected, regionIndex = index, dataIssue = null, regionSaveFailedId = null, editIssue = null, error = null, nameError = null, frequencyError = null)
+        else current.copy(dataIssue = DataIssue.SaveFailed, regionSaveFailedId = regionIdAttempted, error = "Не удалось сохранить состояние")
         publish()
         return saved
     }

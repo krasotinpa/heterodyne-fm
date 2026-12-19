@@ -4,6 +4,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.format.DateTimeParseException
+import java.util.zip.ZipException
+import org.json.JSONException
+
+internal class IncompatibleCatalogZip(cause: Exception? = null) : IllegalArgumentException(cause)
 
 /** writer и move позволяют проверить сбои записи и смены указателя. */
 class CatalogStore(
@@ -55,12 +60,23 @@ class CatalogStore(
     }
 
     internal fun preview(archive: ByteArray): FullCatalogRelease = synchronized(ioLock) {
-        require(archive.size in 1..ZIP_LIMIT)
+        if (archive.size > ZIP_LIMIT) throw CatalogSizeExceeded(ZIP_LIMIT)
+        if (archive.isEmpty()) throw IncompatibleCatalogZip()
         check(dir.isDirectory || dir.mkdirs())
+        val labels = checkNotNull(areaLabel)
         val tmp = File(dir, "shared.tmp")
         try {
             writer(tmp, archive)
-            FullCatalogRelease.shared(tmp, archive, requireNotNull(areaLabel))
+            try {
+                FullCatalogRelease.shared(tmp, archive, labels)
+            } catch (failure: Exception) {
+                when (failure) {
+                    is UnknownCatalogArea -> throw failure
+                    is IllegalArgumentException, is DateTimeParseException, is JSONException, is ZipException ->
+                        throw IncompatibleCatalogZip(failure)
+                    else -> throw failure
+                }
+            }
         } finally { tmp.delete() }
     }
 

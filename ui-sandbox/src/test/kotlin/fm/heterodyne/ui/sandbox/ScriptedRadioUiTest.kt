@@ -17,7 +17,7 @@ class ScriptedRadioUiTest {
         assertEquals(listOf("svetlyy-north"), after.stations.frequentIds)
         radio.failNextCityWrite()
         radio.dispatch(RadioAction.SelectRegion("svetlyy-south"))
-        assertEquals(after.stations.copy(dataIssue = DataIssue.SaveFailed), radio.state.value.stations)
+        assertEquals(after.stations.copy(dataIssue = DataIssue.SaveFailed, regionSaveFailedId = "svetlyy-south"), radio.state.value.stations)
         radio.moving(true)
         assertTrue(radio.dispatch(RadioAction.SelectRegion("svetlyy-south")) is Admission.Rejected)
     }
