@@ -376,10 +376,11 @@ class Run4UiTest {
         selectCity("yaroslavl", yaroslavl)
         selectCity("moskva", moscow)
         click("Подборки")
-        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(selectionName)
         click("Создать")
+        compose.onNodeWithTag("selection-name").performTextReplacement(selectionName)
+        click("Создать подборку")
         waitFor { app.session.screen.state?.regionSelections("moskva")?.selections?.any { it.name == selectionName } == true }
-        click(selectionName)
+        compose.onNodeWithText(selectionName).assertIsSelected()
         compose.onNodeWithText("Сделать активной").performScrollTo().performClick()
         waitFor { app.session.screen.state?.regionSelections("moskva")?.activeName == selectionName }
         click("Добавить Станцию")

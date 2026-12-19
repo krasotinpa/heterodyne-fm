@@ -47,6 +47,38 @@ class SettingsScreenTest {
         }
     }
 
+    @Test @Config(qualifiers = "w1024dp-h600dp-land-mdpi")
+    fun selectionSafetyActionsFitBothThemesAndScales() {
+        val theme = mutableStateOf(ResolvedTheme.Dark)
+        val scale = mutableStateOf(1f)
+        val selections = listOf(SelectionView("Основной", emptyList()),
+            SelectionView("В дороге", listOf(station(90300, "Маяк"))))
+        val data = stationsView().copy(selections = selections)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, scale.value)) {
+                RadioSnapshot(parking(data, station(90300), sampleSettings.copy(resolvedTheme = theme.value)), {})
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("В дороге").performClick()
+        for (appearance in ResolvedTheme.entries) for (font in listOf(1f, 1.3f)) {
+            compose.runOnIdle { theme.value = appearance; scale.value = font }
+            compose.onNodeWithText("Создать").performClick()
+            compose.onNodeWithTag("selection-name").assertIsDisplayed()
+            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithText("Удалить Подборку").performScrollTo().performClick()
+            compose.onNodeWithText("Удалить подборку «В дороге»? Станций: 1").assertIsDisplayed()
+            compose.onNodeWithText("Подтвердить удаление").assertIsDisplayed()
+            compose.onNodeWithText("Отмена").performClick()
+            compose.onNodeWithContentDescription("Удалить Станцию Маяк").performClick()
+            compose.onNodeWithText("Отменить удаление").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Сохранить текущую частоту").performClick()
+            compose.onNodeWithText("Сохранить в «Основной»").assertIsDisplayed()
+            compose.onNodeWithText("Сохранить Станцию").assertIsDisplayed()
+            compose.onNodeWithText("Отмена").performClick()
+        }
+    }
+
     @Test fun longSelectionNameKeepsStationsVisible() {
         val name = "Длинное имя Подборки ".repeat(20)
         val data = stationsView().copy(activeSelectionName = name,

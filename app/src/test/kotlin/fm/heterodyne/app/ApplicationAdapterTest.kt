@@ -20,6 +20,54 @@ class ApplicationAdapterTest : AdapterFixture() {
     private fun sharedZip(revision: String = "2026-11-30") =
         fm.heterodyne.app.stations.catalogFixtureReader(revision).read("catalog-full-$revision.zip")
 
+    @Config(qualifiers = "w1280dp-h720dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun editorPreservesBothRecipientsAndCancelledRemovalAcrossStorageReload() {
+        connect(selectMoscow = false)
+        receive(28)
+        idleMain()
+        send(RadioAction.EnterParking)
+        send(RadioAction.SelectRegion("svetlyy-58"))
+        drainStorage()
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            onNodeWithText("Подборки").performClick()
+            onNodeWithText("Создать").performClick()
+            onNodeWithTag("selection-name").performTextReplacement("Дорога")
+            onNodeWithText("Создать подборку").performClick()
+            runOnIdle { drainStorage() }
+            onNodeWithText("Дорога").assertIsSelected()
+            onNodeWithText("Добавить Станцию").performClick()
+            onNodeWithTag("station-name").performTextReplacement("Ручная")
+            onNodeWithTag("station-frequency").performTextReplacement("101,2")
+            onNodeWithText("Сохранить Станцию").performClick()
+            runOnIdle { drainStorage() }
+            onNodeWithContentDescription("Удалить Станцию Ручная").performClick()
+            onNodeWithText("Отменить удаление").performClick()
+            onNodeWithText("Удалить Подборку").performClick()
+            onNodeWithText("Удалить подборку «Дорога»? Станций: 1").assertIsDisplayed()
+            onNodeWithText("Отмена").performClick()
+            onNodeWithText("Сохранить текущую частоту").performClick()
+            onNodeWithText("Сохранить в «Основной»").assertIsDisplayed()
+            onNodeWithTag("station-name").performTextReplacement("Текущая")
+            onNodeWithText("Сохранить Станцию").performClick()
+            runOnIdle { drainStorage() }
+            onNodeWithText("Основной").assertIsSelected()
+            onNodeWithText("← Эфир").performClick()
+            onNodeWithTag("efir-frequency").assertTextEquals("90,3")
+        }
+        drainStorage()
+        val reopened = StationsSession(context, main, storage = { it.run() })
+        reopened.load {}
+        idleMain()
+        val region = requireNotNull(reopened.screen.state).regionSelections("svetlyy-58")
+        assertEquals("Основной", region.activeName)
+        assertEquals(mapOf("Основной" to listOf(90300 to "Текущая"), "Дорога" to listOf(101200 to "Ручная")),
+            region.selections.associate { it.name to it.entries.map { entry -> entry.frequencyKhz to entry.name } })
+        drainWorker()
+        assertEquals(0, transport.sendCount)
+    }
+
     @Test fun sharedZipCancelsQueuedAutostartBeforeFocusOrPlayback() {
         connect()
         receive(28)
