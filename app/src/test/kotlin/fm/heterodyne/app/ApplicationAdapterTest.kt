@@ -85,7 +85,7 @@ class ApplicationAdapterTest : AdapterFixture() {
             onNodeWithTag("city:yaroslavl").performClick()
             runOnUiThread { drainStorage() }
             assertEquals("moskva", radio.state.value.stations.activeRegionId)
-            onNodeWithText("Не удалось сохранить выбор города «Ярославль»").assertIsDisplayed()
+            onNodeWithText("Не удалось сохранить выбор города «Ярославль» · Ярославская область").assertIsDisplayed()
             runOnUiThread {
                 assertTrue(file.delete())
                 file.writeBytes(stored)
@@ -114,6 +114,18 @@ class ApplicationAdapterTest : AdapterFixture() {
         runAndroidComposeUiTest<ComponentActivity> {
             setContent { RadioContent(radio) }
             onNodeWithText("Не удалось открыть ZIP. Выберите доступный файл и снова поделитесь им.").assertIsDisplayed()
+            val oversized = context.cacheDir.resolve("oversize.zip").apply {
+                writeBytes(ByteArray(fm.heterodyne.app.stations.ZIP_LIMIT + 1))
+            }
+            val uri = android.net.Uri.parse("content://zip-test.example/oversize.zip")
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runOnUiThread {
+                org.robolectric.Robolectric.setupContentProvider(SharedCatalogTest.LocalZip::class.java, uri.authority!!)
+                    .file = oversized
+                share { intent.readSharedCatalog(context.contentResolver, android.os.CancellationSignal()) }
+            }
+            onNodeWithText("Файл ZIP слишком большой. Скачайте ZIP меньшего размера и снова поделитесь им.").assertIsDisplayed()
             runOnUiThread { share { sharedZip().copyOf(100) } }
             onNodeWithText("ZIP не прошёл проверку. Скачайте совместимый ZIP и снова поделитесь им.").assertIsDisplayed()
             runOnUiThread { share { sharedZip("2026-11-29") } }
@@ -309,6 +321,13 @@ class ApplicationAdapterTest : AdapterFixture() {
         }
         assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.ZipFailure.Read), checkZip { throw SecurityException() })
         assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.ZipFailure.Incompatible), checkZip { sharedZip().copyOf(100) })
+        val invalidRevision = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(invalidRevision).use {
+            it.putNextEntry(java.util.zip.ZipEntry("directory.json"))
+            it.write("""{"revision":"2026-02-30"}""".toByteArray())
+        }
+        assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.ZipFailure.Incompatible),
+            checkZip { invalidRevision.toByteArray() })
         for (date in listOf("2026-11-28", "2026-11-29")) {
             assertEquals(CatalogUpdate.ZipResult(CatalogUpdate.NoUpdate), checkZip { sharedZip(date) })
         }

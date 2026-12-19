@@ -268,7 +268,7 @@ sealed interface CatalogUpdate {
     data object NoUpdate : Outcome
     data class Updated(val revision: String) : Outcome
     data object Failed : Outcome
-    enum class ZipFailure : Outcome { Read, Incompatible, Install }
+    enum class ZipFailure : Outcome { Read, TooLarge, Incompatible, Install }
 
     sealed interface Shared : CatalogUpdate
     data object CheckingZip : Shared
@@ -384,7 +384,7 @@ UI отправляет `GpsLock(true)` только после подтверж
 Выбор и Подборки следуют за ID города при смене территории. Порядок строк указателя не меняет выбор.
 
 За проверку ZIP, городских файлов, русских подписей и атомарную замену отвечает Core.
-Если в APK нет подписи нового `areaId`, UI сообщает о необходимости обновить приложение и продолжает показывать активный снимок. В `ZipResult` ошибки чтения, несовместимого формата и установки обозначаются через `ZipFailure`. `NoUpdate` указывает, что переданная ревизия не новее текущей.
+Если в APK нет подписи нового `areaId`, UI сообщает о необходимости обновить приложение и продолжает показывать активный снимок. В `ZipResult` ошибки чтения, превышения лимита размера, несовместимого формата и установки обозначаются через `ZipFailure`. `NoUpdate` указывает, что переданная ревизия не новее текущей.
 [Формат и матрица совместимости](../adr/0009-catalog-repository.md) · [Правила выдачи](https://github.com/krasotinpa/heterodyne-fm/issues/369#issuecomment-7260555818).
 
 ### Конфликт действий

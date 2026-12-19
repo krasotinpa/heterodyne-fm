@@ -139,7 +139,7 @@ sealed interface CatalogUpdate {
     data object NoUpdate : Outcome
     data class Updated(val revision: String) : Outcome
     data object Failed : Outcome
-    enum class ZipFailure : Outcome { Read, Incompatible, Install }
+    enum class ZipFailure : Outcome { Read, TooLarge, Incompatible, Install }
 
     sealed interface Shared : CatalogUpdate
     data object CheckingZip : Shared

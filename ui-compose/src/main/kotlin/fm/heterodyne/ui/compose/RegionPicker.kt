@@ -98,12 +98,13 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: S
             BasicText(active?.markedName ?: "Город не выбран", Modifier.weight(1f),
                 style = designTextStyle(if (searching) "settingsNote" else "settingsBody", colors["accentText"]).copy(textAlign = TextAlign.End))
         }
-        val failed = screen.regionSaveFailedId?.let(index.byId::get)
+        val failed = screen.regionSaveFailedId?.takeIf { screen.dataIssue == DataIssue.SaveFailed }?.let(index.byId::get)
         if (failed != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f)) {
-                    ParkingText("Не удалось сохранить выбор города «${failed.name}»")
+                    val territory = failed.areaName?.let { " · $it" }.orEmpty()
+                    ParkingText("Не удалось сохранить выбор города «${failed.name}»$territory")
                     if (compact) ParkingNote(active?.markedName ?: "Город не выбран")
                 }
                 Control("Повторить", Control.SelectRegion in enabled,

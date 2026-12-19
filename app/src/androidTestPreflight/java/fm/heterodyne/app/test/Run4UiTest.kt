@@ -218,7 +218,7 @@ class Run4UiTest {
                 try {
                     compose.onNodeWithTag("city:$id").performClick()
                     waitFor { app.radio.state.value.stations.dataIssue == fm.heterodyne.ui.contract.DataIssue.SaveFailed }
-                    compose.onNodeWithText("Не удалось сохранить выбор города «${label.substringAfterLast(" / ")}»").assertIsDisplayed()
+                    compose.onNodeWithText("Не удалось сохранить выбор города «${label.substringAfterLast(" / ")}» · ${label.substringBefore(" / ")}").assertIsDisplayed()
                     compose.onNodeWithText("Повторить").assertIsDisplayed()
                     assertEquals(before.activeRegionId, app.radio.state.value.stations.activeRegionId)
                     assertEquals(before.frequentIds, app.radio.state.value.stations.frequentIds)

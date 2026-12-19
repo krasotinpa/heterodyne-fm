@@ -174,7 +174,7 @@ class SandboxScenariosTest {
         north.assertTextEquals("Светлый", "Ханты-Мансийский автономный округ — Югра", "1 станция")
         next() // Simulate one failed write.
         north.performClick()
-        text("Не удалось сохранить выбор города «Светлый»").assertIsDisplayed()
+        text("Не удалось сохранить выбор города «Светлый» · Ханты-Мансийский автономный округ — Югра").assertIsDisplayed()
         field.assertIsFocused()
         north.assertIsNotSelected()
         text("Повторить").performClick()

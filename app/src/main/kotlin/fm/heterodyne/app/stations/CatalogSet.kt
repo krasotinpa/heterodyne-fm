@@ -31,6 +31,8 @@ internal fun safeName(name: String) {
     require(name.isNotEmpty() && '/' !in name && '\\' !in name && ".." !in name) { "Unsafe file name: $name" }
 }
 
+internal class CatalogSizeExceeded(limit: Int) : IllegalArgumentException("File exceeds $limit bytes")
+
 internal fun InputStream.boundedBytes(limit: Int): ByteArray {
     val output = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(4096)
@@ -38,7 +40,7 @@ internal fun InputStream.boundedBytes(limit: Int): ByteArray {
         val count = read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
         if (count < 0) break
         output.write(buffer, 0, count)
-        require(output.size() <= limit) { "File exceeds $limit bytes" }
+        if (output.size() > limit) throw CatalogSizeExceeded(limit)
     }
     return output.toByteArray()
 }

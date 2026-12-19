@@ -13,6 +13,8 @@ import fm.heterodyne.app.stations.AssetsCatalogReader
 import fm.heterodyne.app.stations.AtomicStationsFile
 import fm.heterodyne.app.stations.Catalog
 import fm.heterodyne.app.stations.CatalogSet
+import fm.heterodyne.app.stations.CatalogSizeExceeded
+import fm.heterodyne.app.stations.IncompatibleCatalogZip
 import fm.heterodyne.app.stations.FullCatalogRelease
 import fm.heterodyne.app.stations.UnknownCatalogArea
 import fm.heterodyne.app.stations.Region
@@ -188,6 +190,8 @@ class StationsSession(
                 update.checkAccess()
                 val bytes = try {
                     read(signal)
+                } catch (failure: CatalogSizeExceeded) {
+                    throw failure
                 } catch (failure: Exception) {
                     throw ZipReadFailed(failure)
                 }
@@ -275,8 +279,8 @@ class StationsSession(
                         failure is UnknownCatalogArea -> CatalogUpdate.AppUpdateRequired
                         failure is ZipReadFailed -> CatalogUpdate.ZipFailure.Read
                         failure != null && progress == CatalogUpdate.InstallingZip -> CatalogUpdate.ZipFailure.Install
-                        progress == CatalogUpdate.CheckingZip && (failure is java.util.zip.ZipException ||
-                            failure is IllegalArgumentException || failure is org.json.JSONException) -> CatalogUpdate.ZipFailure.Incompatible
+                        progress == CatalogUpdate.CheckingZip && failure is CatalogSizeExceeded -> CatalogUpdate.ZipFailure.TooLarge
+                        progress == CatalogUpdate.CheckingZip && failure is IncompatibleCatalogZip -> CatalogUpdate.ZipFailure.Incompatible
                         outcome.isFailure -> CatalogUpdate.Failed
                         installed == null -> CatalogUpdate.NoUpdate
                         else -> CatalogUpdate.Updated(installed.revision)

@@ -76,6 +76,7 @@ class ParkingRecoveryMatrixTest {
         ui.runOnIdle { assertEquals(RadioAction.ConfirmCatalog(7), sent.last()) }
         for ((outcome, text) in listOf(
             CatalogUpdate.ZipFailure.Read to "Не удалось открыть ZIP. Выберите доступный файл и снова поделитесь им.",
+            CatalogUpdate.ZipFailure.TooLarge to "Файл ZIP слишком большой. Скачайте ZIP меньшего размера и снова поделитесь им.",
             CatalogUpdate.ZipFailure.Incompatible to "ZIP не прошёл проверку. Скачайте совместимый ZIP и снова поделитесь им.",
             CatalogUpdate.NoUpdate to "Ревизия ZIP не новее текущей. Поделитесь более свежим ZIP.",
             CatalogUpdate.ZipFailure.Install to "Не удалось установить Справочник. Снова поделитесь ZIP и повторите установку.",
