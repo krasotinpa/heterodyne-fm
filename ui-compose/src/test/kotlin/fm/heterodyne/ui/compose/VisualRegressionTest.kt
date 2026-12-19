@@ -95,6 +95,12 @@ class VisualRegressionTest {
     fun compactDarkParking() = parkingMenu(ResolvedTheme.Dark, 1f)
 
     @Test @Config(qualifiers = COMPACT)
+    fun compactLightParkingWithoutCity() = parkingWithoutCity(ResolvedTheme.Light, 1f)
+
+    @Test @Config(qualifiers = COMPACT)
+    fun compactDarkLargeFontParkingWithoutCity() = parkingWithoutCity(ResolvedTheme.Dark, 1.3f)
+
+    @Test @Config(qualifiers = COMPACT)
     fun compactLightFrequencyErrorMatchesReference() = frequencyError(ResolvedTheme.Light, 1.3f)
 
     @Test @Config(qualifiers = COMPACT)
@@ -243,6 +249,19 @@ class VisualRegressionTest {
         render(parkedState(), theme, fontScale)
         checkReference("parking", theme) {
             compose.onNodeWithTag("parking-menu").assertExists()
+            compose.onNodeWithText("Выбрать город").assertIsDisplayed()
+            compose.onNodeWithText("Москва").assertIsDisplayed()
+        }
+    }
+
+    private fun parkingWithoutCity(theme: ResolvedTheme, fontScale: Float) {
+        val noCity = stations.copy(activeRegionId = null, activeSelectionName = null, selections = emptyList(), catalog = emptyList())
+        render(parking(noCity), theme, fontScale)
+        checkReference("parking-no-city", theme) {
+            compose.onNodeWithText("Город не выбран").assertIsDisplayed()
+            compose.onNodeWithText("Выбрать город").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Мои подборки").assertIsDisplayed()
+            compose.onNodeWithText("Справочник").assertIsDisplayed()
         }
     }
 

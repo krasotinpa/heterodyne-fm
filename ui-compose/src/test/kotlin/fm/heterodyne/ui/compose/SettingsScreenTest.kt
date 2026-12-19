@@ -148,7 +148,7 @@ class SettingsScreenTest {
         assertEquals(listOf(true, false).map { RadioAction.ChangeSetting(SettingChange.GpsLock(it)) }, sent)
     }
 
-    @Test fun firstCityChoiceWaitsForLoadAndReturnsOnEachParkingEntryUntilSelected() {
+    @Test fun parkingOffersCityOnlyOnRequestAndReturnsToMenu() {
         val region = RegionView("test", "Город", false, "Область")
         val stations = mutableStateOf(stationsView().copy(loaded = false, activeRegionId = null, regionIndex = RegionIndex(listOf(region))))
         val mode = mutableStateOf(ScreenMode.Parking)
@@ -159,47 +159,130 @@ class SettingsScreenTest {
                 if (action is RadioAction.SelectRegion) stations.value = stations.value.copy(activeRegionId = action.id)
             })
         }
-        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+        compose.onNodeWithTag("parking-menu").assertIsDisplayed()
         compose.runOnIdle { stations.value = stations.value.copy(loaded = true) }
-        compose.onNodeWithText("Пропустить").performClick()
-        compose.onNodeWithTag("settings-regions").assertDoesNotExist()
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Выбрать город ›").performScrollTo().performClick()
-        compose.onNodeWithText("Город").assertIsDisplayed()
+        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+        compose.onNodeWithText("Город не выбран").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать город").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("settings-regions").assertIsDisplayed()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Выбрать город").performClick()
         compose.runOnIdle { mode.value = ScreenMode.Efir }
         compose.onNodeWithTag("settings-regions").assertDoesNotExist()
         compose.runOnIdle { mode.value = ScreenMode.Parking }
-        compose.onNodeWithText("Пропустить").assertIsDisplayed()
+        compose.onNodeWithTag("settings-regions").assertDoesNotExist()
         assertTrue(sent.isEmpty())
+        compose.onNodeWithText("Выбрать город").performClick()
         compose.onNodeWithText("Частые").assertDoesNotExist()
         compose.onNodeWithText("Город").performClick()
         compose.onNodeWithText("Город ✓").assertIsSelected()
-        compose.onNodeWithText("← Настройки").performClick()
-        compose.onNodeWithText("Регион: Область / Город ›").performScrollTo().assertIsDisplayed()
-        compose.runOnIdle { mode.value = ScreenMode.Efir }
-        compose.runOnIdle { mode.value = ScreenMode.Parking }
-        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Область / Город").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать город").assertIsDisplayed()
         assertEquals(listOf(RadioAction.SelectRegion(region.id)), sent)
     }
 
-    @Test fun restoredActivityChecksTheCityAgainOnItsNextParkingEntry() {
+    @Test fun deletedCityLeavesAPathBackToTheSelectionEditor() {
+        val old = RegionView("old", "Старый", true, "Область")
+        val city = RegionView("new", "Новый", false, "Область")
+        val data = mutableStateOf(stationsView().copy(activeRegionId = old.id, regionIndex = RegionIndex(listOf(old, city))))
+        compose.setContent {
+            ParkingScreen(parking(data.value)) { action ->
+                when (action) {
+                    is RadioAction.DeleteObsoleteRegion -> data.value = data.value.copy(
+                        activeRegionId = null, activeSelectionName = null, selections = emptyList(),
+                        regionIndex = RegionIndex(listOf(city)))
+                    is RadioAction.SelectRegion -> data.value = stationsView().copy(
+                        activeRegionId = action.id, regionIndex = data.value.regionIndex)
+                    else -> fail("Unexpected action $action")
+                }
+            }
+        }
+        compose.onNodeWithText("Выбрать город").performClick()
+        compose.onNodeWithContentDescription("Удалить Регион Область / Старый").performClick()
+        compose.onNodeWithText("Удалить Регион и Подборки").performClick()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Город не выбран").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать город").performClick()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Подборки").assertIsSelected()
+        compose.onNodeWithText("Выбрать город").performClick()
+        compose.onNodeWithTag("city:new").performClick()
+        compose.onNodeWithText("Новый ✓").assertIsSelected()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Подборки").assertIsSelected()
+        compose.onNodeWithText("Добавить Станцию").assertIsDisplayed()
+    }
+
+    @Test fun parkingShortcutsExposeCitySelectionsReceiverAndCatalogWithoutScrolling() {
+        val state = parking(stationsView().copy(catalogRevision = "2026-11-29"), profiles = listOf(moduleOption, testOption))
+        val sent = mutableListOf<RadioAction>()
+        compose.setContent { ParkingScreen(state, send = sent::add) }
+        compose.onNodeWithText("Выбрать город").assertIsDisplayed()
+        compose.onNodeWithText("Приёмник").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Модуль").assertIsDisplayed()
+        compose.onNodeWithText("Стоянка").performClick()
+        compose.onNodeWithText("Справочник").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Обновить Справочник").assertIsDisplayed()
+        compose.onNodeWithText("Стоянка").performClick()
+        compose.onNodeWithText("Мои подборки").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Подборки").assertIsSelected()
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun restoredActivityKeepsCityChoiceExplicit() {
         val restoration = StateRestorationTester(compose)
         val mode = mutableStateOf(ScreenMode.Parking)
-        val stations = mutableStateOf(stationsView().copy(activeRegionId = null))
+        val stations = stationsView().copy(activeRegionId = null)
         restoration.setContent {
-            // The host leaves Parking on stop and starts the restored Activity in Efir.
             DisposableEffect(Unit) { onDispose { mode.value = ScreenMode.Efir } }
-            RadioSnapshot(parking(stations.value).copy(mode = mode.value), {})
+            RadioSnapshot(parking(stations).copy(mode = mode.value), {})
         }
-        compose.onNodeWithText("Пропустить").performClick()
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Выбрать город").performClick()
+        compose.onNodeWithTag("city-query").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("efir-topbar").assertIsDisplayed()
         compose.runOnIdle { mode.value = ScreenMode.Parking }
-        compose.onNodeWithText("Пропустить").assertIsDisplayed()
+        compose.onNodeWithTag("settings-regions").assertDoesNotExist()
+        compose.onNodeWithText("Мои подборки").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать город").assertIsDisplayed()
+    }
 
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { stations.value = stationsView(); mode.value = ScreenMode.Parking }
-        compose.onNodeWithText("Пропустить").assertDoesNotExist()
+    @Test fun singleProfileLinksToRadioSettings() {
+        compose.setContent { ParkingScreen(parking()) {} }
+        compose.onNodeWithText("Приёмник").assertDoesNotExist()
+        compose.onNodeWithText("Настройки радио").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Запуск").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w1024dp-h600dp-land-mdpi")
+    fun cityNavigationFitsBothThemesAndFontScales() {
+        val theme = mutableStateOf(ResolvedTheme.Dark)
+        val scale = mutableStateOf(1f)
+        val mode = mutableStateOf(ScreenMode.Efir)
+        val stations = stationsView().copy(activeRegionId = null, activeSelectionName = null, selections = emptyList(),
+            regionIndex = RegionIndex(listOf(RegionView("test", "Город", false, "Область"))))
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, scale.value)) {
+                RadioSnapshot(parking(stations, settings = sampleSettings.copy(resolvedTheme = theme.value))
+                    .copy(mode = mode.value), {})
+            }
+        }
+        for (appearance in ResolvedTheme.entries) for (font in listOf(1f, 1.3f)) {
+            compose.runOnIdle { theme.value = appearance; scale.value = font }
+            compose.onNodeWithText("Выберите город на Стоянке").assertIsDisplayed()
+            compose.runOnIdle { mode.value = ScreenMode.Parking }
+            compose.onNodeWithText("Выбрать город").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("city-query").assertIsDisplayed()
+            compose.onNodeWithText("Назад").performClick()
+            compose.onNodeWithText("Мои подборки").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Город не выбран").assertIsDisplayed()
+            compose.onNodeWithText("Выбрать город").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("city:test").assertIsDisplayed()
+            compose.runOnIdle { mode.value = ScreenMode.Efir }
+        }
     }
 
     @Test fun groupsFollowOrderAndHiddenGroupsLeaveNoSpace() {
@@ -369,7 +452,7 @@ class SettingsScreenTest {
         val sent = mutableListOf<RadioAction>()
         compose.setContent {
             RegionPicker(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = "0"),
-                setOf(Control.SelectRegion), false, sent::add, {})
+                setOf(Control.SelectRegion), "← Настройки", sent::add, {})
         }
         val field = compose.onNodeWithTag("city-query")
         val orenburg = compose.onNodeWithTag("area:Оренбургская область")
@@ -407,7 +490,7 @@ class SettingsScreenTest {
         }
         val state = mutableStateOf(stationsView().copy(regionIndex = RegionIndex(cities)))
         compose.setContent {
-            RegionPicker(state.value, setOf(Control.SelectRegion), false, {
+            RegionPicker(state.value, setOf(Control.SelectRegion), "← Настройки", {
                 state.value = state.value.copy(activeRegionId = (it as RadioAction.SelectRegion).id)
             }, {})
         }
@@ -513,7 +596,7 @@ class SettingsScreenTest {
         val sent = mutableListOf<RadioAction>()
         compose.setContent {
             RegionPicker(stationsView().copy(regionIndex = RegionIndex(listOf(city))),
-                setOf(Control.SelectRegion), false, sent::add, {})
+                setOf(Control.SelectRegion), "← Настройки", sent::add, {})
         }
         for (text in listOf(city.name, city.areaName!!)) {
             val row = compose.onNode(hasText(text) and hasClickAction())
@@ -538,7 +621,7 @@ class SettingsScreenTest {
                 // Remaining height measured above the API 30 landscape keyboard at 1280 × 720.
                 Box(Modifier.requiredSize(1100.dp, height.value)) {
                     RegionPicker(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = active.value),
-                        setOf(Control.SelectRegion), false, {}, {})
+                        setOf(Control.SelectRegion), "← Настройки", {}, {})
                 }
             }
         }
@@ -613,7 +696,7 @@ class SettingsScreenTest {
         assertEquals(listOf("r51"), selected)
         compose.onNodeWithText("Регион 51").assertIsDisplayed()
         compose.onNodeWithText("← Настройки").performClick()
-        compose.onNodeWithText("Регион: Регион 40 ›").assertExists()
+        compose.onNodeWithText("Регион: Регион 40 ›").assertIsDisplayed()
         compose.onNodeWithText("Регион: Регион 40 ›").performScrollTo().performClick()
         compose.onNodeWithText("← Настройки").performClick()
         compose.onNodeWithText("Диагностика").performClick()
