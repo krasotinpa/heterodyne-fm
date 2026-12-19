@@ -522,7 +522,7 @@ class ParkingScreenTest {
         }
         compose.onNodeWithTag("parking-menu").assertWidthIsEqualTo(236.dp)
         compose.onNodeWithText("← Эфир").assertHeightIsEqualTo(56.dp)
-        compose.onNodeWithText("Приёмник: не подключён").assertIsDisplayed()
+        compose.onNodeWithText("Приёмник: Нет связи").assertIsDisplayed()
         compose.onNodeWithText("Режим разработчика").assertDoesNotExist()
         listOf("Подборки", "Настройки", "Диагностика", "О приложении").forEach {
             compose.onNodeWithText(it).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
@@ -567,6 +567,23 @@ class ParkingScreenTest {
         }
     }
 
+    @Test fun parkingEntranceReportsProtectionAndMissingGpsWithoutClaimingAStop() {
+        val state = mutableStateOf(parking(settings = sampleSettings.copy(gpsLock = false)))
+        compose.setContent { ParkingScreen(state.value) {} }
+        compose.onNodeWithText("Настраивайте только на стоянке").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Блокировка по GPS выключена").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Доступ к настройкам открыт и в движении").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Нет данных GPS").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            state.value = state.value.copy(settings = sampleSettings.copy(gpsLock = true), gpsAvailable = true, moving = true)
+        }
+        compose.onNodeWithText("Блокировка по GPS включена").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("GPS указывает на движение").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.copy(gpsAvailable = false, moving = false) }
+        compose.onNodeWithText("Нет данных GPS").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("При отсутствии данных возможен доступ в движении").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun settingsSelectSearchLimitImmediately() {
         val seconds = mutableStateOf(20)
         compose.setContent {
@@ -576,10 +593,14 @@ class ParkingScreenTest {
             }
         }
         compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("20 с").performScrollTo().assertIsSelected()
-        compose.onNodeWithText("35 с").performScrollTo().performClick()
-        compose.onNodeWithText("35 с").assertIsSelected()
-        compose.runOnIdle { assertEquals(35, seconds.value) }
+        compose.onNode(hasText("60 с") and !hasTestTag("seek-limit")).assertDoesNotExist()
+        for ((previous, next) in listOf(20 to 10, 10 to 60, 60 to 20)) {
+            compose.onNodeWithTag("seek-limit").performScrollTo().assertTextContains("$previous с").performClick()
+            compose.onNodeWithText("$next с").performScrollTo().performClick()
+            compose.onNodeWithTag("seek-limit").assertTextContains("$next с")
+            compose.onNode(hasText("60 с") and !hasTestTag("seek-limit")).assertDoesNotExist()
+            compose.runOnIdle { assertEquals(next, seconds.value) }
+        }
     }
 
     @Test fun settingsAutostartIsSelectedByDefault() {
@@ -588,9 +609,9 @@ class ParkingScreenTest {
         }
         compose.onNodeWithText("Настройки").performClick()
         compose.onNodeWithText("Запуск").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Играть последнюю Станцию при запуске").performScrollTo()
-            .assertIsDisplayed().assertIsSelected().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
+        compose.onNodeWithTag("autostart-switch").performScrollTo()
+            .assertIsDisplayed().assertIsOn().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("возврате Модуля", substring = true)
             .performScrollTo().assertIsDisplayed()
     }
 
@@ -604,10 +625,12 @@ class ParkingScreenTest {
             }
         }
         compose.onNodeWithText("Настройки").performClick()
-        val toggle = compose.onNodeWithText("Играть последнюю Станцию при запуске")
-        toggle.performScrollTo().assertIsSelected().performClick()
-        toggle.assertIsNotSelected().performClick()
-        toggle.assertIsSelected()
+        val toggle = compose.onNodeWithTag("autostart-switch")
+        toggle.performScrollTo().assertIsOn().performClick()
+        toggle.assertIsOff()
+        compose.onNodeWithText("Запускайте радио вручную").assertIsDisplayed()
+        compose.onNodeWithText("возврате Модуля", substring = true).assertDoesNotExist()
+        toggle.performClick().assertIsOn()
         compose.runOnIdle { assertEquals(listOf(false, true), selected) }
     }
 
@@ -642,7 +665,7 @@ class ParkingScreenTest {
         }
         compose.onNodeWithText("Режим разработчика").assertDoesNotExist()
         compose.runOnIdle { developer.value = true; connected.value = true }
-        compose.onNodeWithText("Приёмник: подключён").assertIsDisplayed()
+        compose.onNodeWithText("Приёмник: Подключён").assertIsDisplayed()
         compose.onNodeWithText("Режим разработчика").performClick()
         compose.runOnIdle { assertEquals(0, closed) }
         compose.onNodeWithText("← Эфир").assertIsDisplayed()

@@ -51,14 +51,18 @@ class StationsModule(
         private set
     var driving = false
         private set
+    var gpsAvailable = false
+        private set
     var seekHintSeconds: Int? = null
         private set
     val seekHint get() = seekHintSeconds?.let { "Поиск доступен через $it с" }
     private val clearSeekHint = Runnable { seekHintSeconds = null; changed() }
 
-    fun updateDriving(value: Boolean) {
+    fun updateDriving(value: Boolean, gpsAvailable: Boolean = true) {
+        val stopped = driving && !value
         driving = value
-        if (!value) {
+        this.gpsAvailable = gpsAvailable
+        if (stopped) {
             main.removeCallbacks(clearSeekHint)
             seekHintSeconds = null
         }

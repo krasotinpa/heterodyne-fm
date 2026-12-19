@@ -67,19 +67,19 @@ class DrivingStateTest {
             override fun read() = speed
             override fun stop() { listening = false }
         }
-        val updates = mutableListOf<Boolean>()
+        val updates = mutableListOf<Pair<Boolean, Boolean>>()
         val events = mutableListOf<String>()
-        val monitor = DrivingMonitor(source, { now }, updates::add, events::add)
+        val monitor = DrivingMonitor(source, { now }, { driving, available -> updates.add(driving to available) }, events::add)
         monitor.start()
         assertTrue(listening)
         now = 3000
         monitor.poll()
         monitor.poll()
-        assertEquals(listOf(true), updates)
+        assertEquals(listOf(false to true, true to true), updates)
         assertTrue(events.single().contains("driving=true, speed=2.0 m/s, reason="))
         speed = null
         monitor.poll()
-        assertEquals(listOf(true, false), updates)
+        assertEquals(listOf(false to true, true to true, false to false), updates)
         assertTrue(events.last().contains("reason=no GNSS data"))
         speed = 2f
         monitor.poll()
@@ -87,9 +87,9 @@ class DrivingStateTest {
         monitor.poll()
         monitor.stop()
         assertFalse(listening)
-        assertEquals(listOf(true, false, true, false), updates)
+        assertEquals(listOf(false to true, true to true, false to false, false to true, true to true, false to false), updates)
         monitor.start()
-        assertEquals(4, updates.size)
+        assertEquals(false to true, updates.last())
         monitor.stop()
     }
 
@@ -102,8 +102,8 @@ class DrivingStateTest {
             override fun read(): Float? { reads++; return speed }
             override fun stop() = Unit
         }
-        val updates = mutableListOf<Boolean>()
-        val monitor = DrivingMonitor(source, { now }, updates::add, {})
+        val updates = mutableListOf<Pair<Boolean, Boolean>>()
+        val monitor = DrivingMonitor(source, { now }, { driving, available -> updates.add(driving to available) }, {})
         monitor.start()
         now = 3000
         monitor.poll()
@@ -112,10 +112,10 @@ class DrivingStateTest {
         monitor.poll()
         now = 8999
         monitor.poll()
-        assertEquals(listOf(true), updates)
+        assertEquals(listOf(false to true, true to true), updates)
         now = 9000
         monitor.poll()
-        assertEquals(listOf(true, false), updates)
+        assertEquals(listOf(false to true, true to true, false to true), updates)
         monitor.stop()
         val foregroundReads = reads
         monitor.poll()

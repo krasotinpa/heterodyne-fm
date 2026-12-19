@@ -157,7 +157,7 @@ class ApplicationAdapter internal constructor(
             DiagnosticsView(BuildConfig.VERSION_NAME, developer, if (parked) diagnostics.export else ExportState.Idle,
                 detail?.copy(commands = commands(), commandResult = diagnosticResult).takeIf { parked && developer },
                 rdsGroups = module.rdsGroups.takeIf { parked }),
-            java.util.Collections.unmodifiableSet(Control.entries.filterTo(mutableSetOf()) { refusal(it) == null }), reason, issue)
+            java.util.Collections.unmodifiableSet(Control.entries.filterTo(mutableSetOf()) { refusal(it) == null }), reason, issue, gpsAvailable = module.gpsAvailable)
     }
 
     private fun commands(): Set<DiagnosticAction> = buildSet {

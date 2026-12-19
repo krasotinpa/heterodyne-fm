@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -100,7 +102,6 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
     val settings = state.settings
     val diagnostics = state.diagnostics
     val receiver = state.receiver
-    val connected = receiver.connection == Connection.Observing
     val canEdit = Control.Edit in state.enabled
     val canSet = Control.ChangeSetting in state.enabled
     val regionId = screen.activeRegionId
@@ -147,7 +148,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     ParkingMenuItem(destination, page == destination) { navigate(destination) }
                 }
             }
-            ParkingNote(if (connected) "Приёмник: подключён" else "Приёмник: не подключён")
+            ParkingNote("Приёмник: ${receiver.connectionTitle}")
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(
             horizontal = if (compact) 12.dp else tokenDp("space.parkContent.1"),
@@ -176,27 +177,46 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         .verticalScroll(settingsScroll), verticalArrangement = Arrangement.spacedBy(gap)) {
                         if (receiver.availableProfiles.size > 1) ReceiverSetting(receiver, canSet, ::setting)
                         SettingsGroup("Запуск", first = receiver.availableProfiles.size <= 1)
-                        Control("Играть последнюю Станцию при запуске", canSet,
-                            { setting(SettingChange.Autostart(!settings.autostart)) }, Modifier.fillMaxWidth(),
-                            selected = settings.autostart, settings = true)
-                        if (receiver.availableProfiles.any { it.id == receiver.selected && it.binding != null }) {
-                            ParkingNote("Без привязки автозапуска нет. Смена настройки действует со следующего запуска.")
-                        } else {
-                            ParkingNote("Радио включится само после запуска приложения или возврата приёмника. Смена действует со следующего запуска.")
-                        }
+                        SettingsSwitch("Играть последнюю Станцию при запуске", settings.autostart, canSet,
+                            Modifier.testTag("autostart-switch")) { setting(SettingChange.Autostart(it)) }
+                        val selectedReceiver = receiver.availableProfiles.firstOrNull { it.id == receiver.selected }
+                        ParkingNote(when {
+                            !settings.autostart -> "Запускайте радио вручную"
+                            selectedReceiver == null -> "Выберите Приёмник для автозапуска."
+                            selectedReceiver.binding != null ->
+                                "Последняя Станция возобновится после прошлого прослушивания при доступном аудиофокусе. " +
+                                    "Для SDR6 снова откройте приложение при действующей привязке и разрешении USB. " +
+                                    "Подтверждение привязки само по себе звук не включает."
+                            else -> "Последняя Станция возобновится после прошлого прослушивания при открытии приложения " +
+                                "или возврате Модуля при доступном аудиофокусе."
+                        })
                         if (settings.transitionSignal != null || settings.seekLimitSeconds != null) {
                             SettingsGroup("Поиск и Переход")
                             if (settings.transitionSignal != null) {
                                 ParkingText("Сигнал Перехода")
                                 SettingsOptions(SignalChoice.entries, { it.title }, { it == settings.transitionSignal },
                                     { setting(SettingChange.TransitionSignal(it)) }, enabled = canSet)
+                                ParkingNote("Выключено — без эффекта")
+                                ParkingNote("Тишина — временно убрать звук")
                             }
                             if (settings.seekLimitSeconds != null) {
                                 ParkingText("Предел Поиска")
-                                val columns = DesignTokens.number("size.settings.seekLimitColumns").toInt()
-                                (10..60 step 5).chunked(columns).forEach { row ->
-                                    SettingsOptions(row, { "$it с" }, { it == settings.seekLimitSeconds },
-                                        { setting(SettingChange.SeekLimit(it)) }, enabled = canSet, columns = columns)
+                                val seconds = settings.seekLimitSeconds
+                                var expanded by remember(canSet) { mutableStateOf(false) }
+                                Control("$seconds с", canSet, { expanded = !expanded },
+                                    Modifier.fillMaxWidth().testTag("seek-limit").semantics {
+                                        stateDescription = if (expanded) "Список открыт" else "Список закрыт"
+                                    }, settings = true) { color ->
+                                    BasicText("$seconds с", style = designTextStyle("settingsGroup", color))
+                                }
+                                if (expanded) {
+                                    val columns = DesignTokens.number("size.settings.seekLimitColumns").toInt()
+                                    (10..60 step 5).chunked(columns).forEach { row ->
+                                        SettingsOptions(row, { "$it с" }, { it == seconds }, {
+                                            expanded = false
+                                            setting(SettingChange.SeekLimit(it))
+                                        }, enabled = canSet, columns = columns)
+                                    }
                                 }
                             }
                         }
@@ -550,8 +570,13 @@ private fun ParkingHome(state: RadioUiState, openCity: () -> Unit, navigate: (St
     val receiver = state.receiver.availableProfiles.firstOrNull { it.id == state.receiver.selected }
     val gap = tokenDp("size.settings.gap")
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+        ParkingHeading("Настраивайте только на стоянке")
+        ParkingNote(if (state.settings.gpsLock) "Блокировка по GPS включена" else "Блокировка по GPS выключена")
+        if (!state.gpsAvailable) ParkingNote("Нет данных GPS")
+        else if (state.moving) ParkingNote("GPS указывает на движение")
+        if (!state.settings.gpsLock) ParkingNote("Доступ к настройкам открыт и в движении")
+        else if (!state.gpsAvailable) ParkingNote("При отсутствии данных возможен доступ в движении")
         ParkingHeading("Город и станции")
-        ParkingNote("Настраивайте только на стоянке")
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(IntrinsicSize.Min)) {
             Shortcut("Выбрать город", when {
                 !stations.loaded -> "Загрузка Справочника…"
@@ -663,7 +688,7 @@ private fun ReceiverSetting(receiver: ReceiverView, canSet: Boolean, change: (Se
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
         receiver.availableProfiles.forEach { option ->
             val binding = option.binding
-            val enabled = canSet && binding != ManualBinding.Unavailable
+            val enabled = canSet && binding != ManualBinding.Unavailable && binding != ManualBinding.Bound
             var confirming by remember(option, receiver.selected, enabled) { mutableStateOf(false) }
             Control(option.displayName, enabled, {
                 if (enabled) {

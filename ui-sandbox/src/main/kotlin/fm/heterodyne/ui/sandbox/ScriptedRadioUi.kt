@@ -128,9 +128,9 @@ internal class ScriptedRadioUi(
         if (current.playback.status == PlaybackStatus.Playing) publish(current.copy(playback = current.playback.copy(focus = effect)))
     }
 
-    fun moving(value: Boolean) {
+    fun moving(value: Boolean, gpsAvailable: Boolean = true) {
         if (!value) taps.reset()
-        val next = current.copy(moving = value)
+        val next = current.copy(moving = value, gpsAvailable = gpsAvailable)
         if (value && current.settings.gpsLock && !singleVisit) leaveParking(next) else publish(next)
     }
 
