@@ -16,4 +16,4 @@
 | Светлая | 1,0 | | | | | |
 | Светлая | 1,3 | | | | | |
 
-Запишите выбранный вариант и замечания в [#448](https://github.com/krasotinpa/heterodyne-fm/issues/448). Допуск каждого реального поля проходит отдельную [приёмку R18](../../test-plan.md#приёмка-полей-rds).
+Владелец выбрал A для [#448](https://github.com/krasotinpa/heterodyne-fm/issues/448). Запишите наблюдения на ГУ в [#449](https://github.com/krasotinpa/heterodyne-fm/issues/449). Допуск каждого реального поля проходит отдельную [приёмку R18](../../test-plan.md#приёмка-полей-rds).
