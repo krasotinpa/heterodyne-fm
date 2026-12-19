@@ -1,0 +1,47 @@
+{
+  "image": "system-images;android-30;default;x86_64",
+  "imageRevision": "10",
+  "densityDpi": 160,
+  "orientation": "landscape",
+  "hardwareKeyboard": true,
+  "locale": "en-US",
+  "profiles": {
+    "sandbox-reference": {
+      "display": [1280, 720],
+      "fontScale": 1.0,
+      "showImeWithHardwareKeyboard": true,
+      "radioArea": [1280, 488],
+      "systemInsets": [0, 136, 0, 48],
+      "availableArea": [1280, 536],
+      "device": "pixel_5"
+    },
+    "hu-compact": {
+      "display": [1024, 600],
+      "fontScale": 1.3,
+      "showImeWithHardwareKeyboard": false,
+      "systemInsets": [0, 24, 0, 48],
+      "availableArea": [1024, 528]
+    },
+    "hu-standard": {
+      "display": [1280, 720],
+      "fontScale": 1.0,
+      "showImeWithHardwareKeyboard": false,
+      "systemInsets": [0, 24, 0, 48],
+      "availableArea": [1280, 648]
+    },
+    "hu-wide": {
+      "display": [1920, 1080],
+      "fontScale": 1.0,
+      "showImeWithHardwareKeyboard": false,
+      "systemInsets": [0, 24, 0, 48],
+      "availableArea": [1920, 1008]
+    },
+    "hu-keyboard": {
+      "display": [935, 620],
+      "fontScale": 1.3,
+      "showImeWithHardwareKeyboard": true,
+      "systemInsets": [0, 24, 0, 48],
+      "availableArea": [935, 548]
+    }
+  }
+}
