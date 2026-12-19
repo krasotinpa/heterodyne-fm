@@ -26,8 +26,21 @@ internal enum class Scenario(val title: String, vararg val cues: Cue) {
         Cue("Остановиться") { moving(false) }, Cue("Потерять GPS") { moving(false, gpsAvailable = false) }),
     Cities("Выбор города", Cue("Отказ записи") { failNextCityWrite() }, Cue("Начать движение") { moving(true) }, Cue("Остановиться") { moving(false) }),
     Rds("Эфирное имя и RadioText", Cue("30 с без RDS", 30_000) { expireRds() }),
+    RdsComparison("Сравнение длинных полей RDS",
+        Cue("Остановиться") { moving(false) },
+        Cue("30 с без RDS", 30_000) { expireRds() },
+        Cue("Данные вернулись") { showComparisonRds(comparisonRds) },
+        Cue("Выбрать другую Станцию") { act(RadioAction.TuneFrequency(second.frequencyKhz)) },
+        Cue("Ответ", 30_000 + REPLY_MILLIS),
+        Cue("Текст новой Станции") { showComparisonRds(nextStationRds) }),
     Themes("Светлая и тёмная Темы", Cue("Тёмная тема") { theme(ThemeChoice.Dark) }),
 }
+
+private val comparisonRds = RdsTextView("MAYAK FM",
+    "Синтетическое сообщение: следующая нота прозвучит после паузы.")
+
+private val nextStationRds = RdsTextView("ORBIT FM",
+    "Синтетическое сообщение: следующая передача начнётся через час.")
 
 internal val otherProfile = ReceiverOption(ReceiverId("fixture"), "Без Поиска")
 internal val module = ReceiverOption(ReceiverId("module"), "Модуль")
@@ -59,16 +72,22 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
     val cities = if (scenario == Scenario.Cities) stations.copy(regionIndex = RegionIndex(cityStations.keys.toList()))
         .selectSandboxCity(cityStations.keys.first()) else stations
     val inParking = scenario in listOf(Scenario.Profiles, Scenario.Motion, Scenario.Cities)
-    val selected = if (scenario == Scenario.Rds) ReceiverOption(ReceiverId("rds-stand"), "Стенд RDS") else module
+    val rdsScenario = scenario == Scenario.Rds || scenario == Scenario.RdsComparison
+    val selected = if (rdsScenario) ReceiverOption(ReceiverId("rds-stand"), "Стенд RDS") else module
     val profiles = if (scenario == Scenario.Profiles) listOf(module, otherProfile) else listOf(selected)
     val light = scenario == Scenario.Themes
     return RadioUiState(
-        if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = false, ReceiverView(selected.id, profiles, Connection.Observing,
-            if (scenario == Scenario.Rds) setOf(Feature.Rds) else setOf(Feature.Seek)),
-        TuningView(first, null, first, TuningPhase.Idle, null, null, RdsTextView("MAYAK FM", "Концерт").takeIf { scenario == Scenario.Rds }),
+        if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = scenario == Scenario.RdsComparison, ReceiverView(selected.id, profiles, Connection.Observing,
+            if (rdsScenario) setOf(Feature.Rds) else setOf(Feature.Seek)),
+        TuningView(first, null, first, TuningPhase.Idle, null, null, when (scenario) {
+            Scenario.Rds -> RdsTextView("MAYAK FM", "Концерт")
+            Scenario.RdsComparison -> comparisonRds
+            else -> null
+        }),
         PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), cities,
         SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off,
-            gpsLock = scenario == Scenario.Motion || scenario == Scenario.Cities),
+            gpsLock = scenario == Scenario.Motion || scenario == Scenario.Cities,
+            psDisplay = if (scenario == Scenario.RdsComparison) PsDisplay.Always else PsDisplay.Hidden),
         DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null,
     )
 }
