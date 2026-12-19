@@ -84,14 +84,13 @@ internal fun StationsView.station(khz: Int): StationView {
     return StationView(khz, name)
 }
 
-internal fun disabledReason(connection: ConnectionState, phase: TransitionState, band: Band?, emptySelection: Boolean): DisabledReason? = when {
+internal fun disabledReason(connection: ConnectionState, phase: TransitionState, band: Band?): DisabledReason? = when {
     phase == TransitionState.Unresponsive -> DisabledReason.Unresponsive
     connection == ConnectionState.Disconnected -> DisabledReason.Disconnected
     connection == ConnectionState.PermissionPending -> DisabledReason.PermissionPending
     connection != ConnectionState.Observing -> DisabledReason.Connecting
     phase == TransitionState.Unconfirmed -> DisabledReason.Unconfirmed
     band == null -> DisabledReason.Connecting
-    emptySelection && phase !in listOf(TransitionState.Seeking, TransitionState.SeekIncomplete) -> DisabledReason.EmptySelection
     else -> null
 }
 

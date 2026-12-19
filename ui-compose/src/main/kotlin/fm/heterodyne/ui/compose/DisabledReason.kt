@@ -2,19 +2,20 @@ package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
 
-internal fun DisabledReason.text() = when (this) {
+@Suppress("DEPRECATION")
+internal fun DisabledReason.text(): String? = when (this) {
     DisabledReason.Unresponsive -> "Модуль не отвечает, переподключите USB"
     DisabledReason.Disconnected -> "Приёмник отключён"
     DisabledReason.PermissionPending -> "Нужно разрешение USB"
     DisabledReason.Connecting -> "Подключение идёт"
     DisabledReason.Unconfirmed -> "Нет ответа от приёмника"
-    DisabledReason.EmptySelection -> "Подборка пуста"
+    DisabledReason.EmptySelection -> null
 }
 
 internal fun DataIssue.text() = when (this) {
     DataIssue.LoadFailed -> "Не удалось прочитать Справочники"
     DataIssue.SaveFailed -> "Не удалось сохранить состояние"
-    DataIssue.Recovered -> "Данные восстановлены: использованы значения по умолчанию"
+    DataIssue.Recovered -> "Восстановлены исходные данные"
 }
 
 internal fun RejectReason.text() = when (this) {
