@@ -18,6 +18,7 @@ class ValidationSelectionTest(unittest.TestCase):
         self.root = Path(directory.name)
         # Do not inherit a developer's Git directory, index, signing settings or hooks.
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.pop("PREFLIGHT_MANIFEST", None)
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         self.git("init", "-q")
         self.git("config", "user.name", "Fixture")
@@ -67,6 +68,47 @@ class ValidationSelectionTest(unittest.TestCase):
     def test_docs_plan_does_not_run_the_gate(self):
         self.write("docs/acceptance/report.md", "updated")
         self.assertPlan(set())
+
+    def test_ui_plan_explains_full_diff_and_defers_dirty_tree(self):
+        for path in ("ui-compose/src/main/ParkingScreen.kt",
+                     "app/src/main/kotlin/fm/heterodyne/app/MainActivity.kt",
+                     "app/src/main/kotlin/fm/heterodyne/app/StationsSession.kt",
+                     "app/src/androidTestPreflight/Run4UiTest.kt",
+                     "build-support/validate.sh.extra"):
+            file = self.write(path)
+            self.assertIn("DEFER android-ui", self.plan().stdout)
+            self.assertIn(path, self.plan().stdout)
+            file.unlink()
+        self.write("docs/acceptance/report.md", "updated")
+        self.assertIn("SKIP android-ui", self.plan().stdout)
+
+    def test_synthetic_receiver_inputs_require_android_ui(self):
+        self.write("app/src/synthetic/kotlin/FakeModuleTransport.kt")
+        self.assertIn("DEFER android-ui", self.plan().stdout)
+
+    def test_changed_ui_requires_clean_commit_and_reports_missing_fixture(self):
+        self.trace_tools()
+        self.write("ui-compose/src/main/ParkingScreen.kt")
+        result = self.gate()
+        self.assertEqual(3, result.returncode, result.stderr)
+        self.assertIn("DEFER android-ui", result.stderr)
+        self.commit()
+        self.assertIn("RUN android-ui", self.plan().stdout)
+        result = self.gate()
+        self.assertNotEqual(0, result.returncode, result.stderr)
+        self.assertIn("PREFLIGHT_MANIFEST", result.stderr)
+
+    def test_changed_ui_calls_runner_and_propagates_its_failure(self):
+        self.trace_tools()
+        self.write("build-support/preflight.py",
+                   "import sys\nfrom pathlib import Path\n"
+                   "Path('.git/runner').write_text(repr(sys.argv[1:]))\nraise SystemExit(2)\n")
+        self.write("app/src/androidTestPreflight/Run4UiTest.kt")
+        head = self.commit()
+        result = self.gate(PREFLIGHT_MANIFEST="fixture directory/fixture.json")
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertEqual(repr(["local-ui", "--manifest", "fixture directory/fixture.json", "--source-commit", head]),
+                         (self.root / ".git/runner").read_text())
 
     def test_isolated_benches_product_and_special_inputs(self):
         cases = {
@@ -372,7 +414,7 @@ fi
         self.trace_tools()
         self.write("ui-contract/src/main/Radio.kt")
         result = self.gate()
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(3, result.returncode, result.stderr)
         consumer, standalone, root = (self.root / ".git/gradle").read_text().splitlines()
         self.assertEqual("-p build-support/ui-contract-consumer check", consumer)
         self.assertEqual("-p build-support/ui-compose-standalone :ui-compose:assembleDebug "
@@ -416,13 +458,13 @@ fi
                      "ui-contract/src/testFixtures/Test.kt", "docs/new/unknown.md", ".github/workflows/ci.yml"):
             with self.subTest(path=path):
                 file = self.write(path)
-                self.assertEqual(0, self.gate().returncode)
+                self.assertEqual(3, self.gate().returncode)
                 trace = self.root / ".git/gradle"
                 self.assertEqual("test lint assembleDebug assemblePreflight", trace.read_text().splitlines()[-1])
                 trace.unlink()
                 file.unlink()
         shutil.rmtree(self.root / "research-tools/sdr-hu")
-        self.assertEqual(0, self.gate().returncode)
+        self.assertEqual(3, self.gate().returncode)
         self.assertNotIn(":sdr-hu:", trace.read_text())
 
     def test_unknown_ci_dispatch_does_not_run_gradle(self):

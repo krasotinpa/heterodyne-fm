@@ -182,7 +182,10 @@ def fixture(args):
 
 
 def check(args):
-    expected = json.loads(args.passport.read_text())
+    return check_passport(args, json.loads(args.passport.read_text()))
+
+
+def check_passport(args, expected):
     require(expected["schema"] == 1, "unsupported passport schema")
     require(isinstance(expected["source_commit"], str) and re.fullmatch(r"[0-9a-f]{40}", expected["source_commit"])
             and type(expected["dirty"]) is bool, "invalid passport source identity")
@@ -858,7 +861,11 @@ def run_locked_emulator(args, passport_data, root, data, ports):
             current = launch('ordinary-after')
             require(previous != current, 'persistence must use a new process')
             report['ordinary_restart'] = dict(before=previous, after=current)
-            phase('verifyPersistence')
+            verified = phase('verifyPersistence')
+            persistence = re.search(r'PERSISTENCE_PID=(\d+)', verified)
+            require(persistence and persistence[1] != previous,
+                    'persistence instrumentation did not verify a new process')
+            report['ordinary_restart']['verified_in'] = persistence[1]
             if args.https:
                 report['https'] = 'failed; see realHttps.log'
                 phase('realHttps')
@@ -919,6 +926,8 @@ def run_locked_emulator(args, passport_data, root, data, ports):
         print(json.dumps(dict(report=str(run_dir / 'report.json'), status=report['status'])))
     if failure:
         raise ValueError(str(failure))
+    if args.mode == 'android-ui':
+        require(report['status'] == 'passed', 'android-ui did not produce a successful report')
     return 0
 
 
@@ -1036,10 +1045,32 @@ def run_safe_suite(args, passport_data):
     return 2 if report["status"] == "failed" else 0
 
 
+def local_ui(args):
+    checkout = output("git", "rev-parse", "HEAD")
+    require(args.source_commit in (None, checkout), "checkout changed after selecting android-ui")
+    args.source_commit = checkout
+    require(not output("git", "status", "--porcelain", "--untracked-files=all"),
+            "required android-ui needs a clean source tree")
+    fixture(args)
+    subprocess.run(["./gradlew", "-Pheterodyne.testBuildType=preflight",
+                    ":app:assemblePreflight", ":app:assemblePreflightAndroidTest"], cwd=ROOT, check=True)
+    require(args.source_commit == output("git", "rev-parse", "HEAD")
+            and not output("git", "status", "--porcelain", "--untracked-files=all"),
+            "source changed during android-ui build")
+    apk_root = ROOT / "app/build/outputs/apk"
+    args.apk = apk_root / "preflight/app-preflight.apk"
+    args.test_apk = apk_root / "androidTest/preflight/app-preflight-androidTest.apk"
+    args.test_sha256 = sha256(args.test_apk)
+    args.purpose = "preflight"
+    args.mode = "android-ui"
+    args.https = False
+    return run_emulator(args, check_passport(args, passport(args)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("passport", "check", "run", "fixture", "prepare"):
+    for name in ("passport", "check", "run", "fixture", "prepare", "local-ui"):
         command = commands.add_parser(name)
         if name == "run":
             command.add_argument("mode", choices=MODES)
@@ -1062,8 +1093,11 @@ def main():
             command.add_argument("--emulator-port", type=int, default=5580)
         if name == "prepare":
             continue
-        if name == "fixture":
+        if name in ("fixture", "local-ui"):
             command.add_argument("--manifest", type=Path, required=True)
+            if name == "local-ui":
+                command.add_argument("--source-commit")
+                command.add_argument("--build-tools", default="36.0.0")
             continue
         command.add_argument("--apk", type=Path, required=True)
         command.add_argument("--build-tools", default="36.0.0")
@@ -1074,6 +1108,8 @@ def main():
             command.add_argument("--passport", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.command == "local-ui":
+            return local_ui(args)
         if args.command == "prepare":
             print(json.dumps(prepare(args), indent=2))
             return 0
