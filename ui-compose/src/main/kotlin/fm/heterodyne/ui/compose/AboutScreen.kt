@@ -23,9 +23,9 @@ internal fun AboutScreen(version: String, source: CatalogSourceView?) {
         ParkingCard(Modifier.fillMaxWidth()) {
             ParkingText("Справочник Станций")
             val link = source ?: CatalogSourceView("vcfm.ru", "https://vcfm.ru/")
-            Control("Источник: ${link.name}", true, {
+            Control("Источник: ${link.name} ↗", true, {
                 try { uri.openUri(link.url) } catch (_: Exception) { error = true }
-            }, settings = true)
+            }, description = "Открыть источник ${link.name} в браузере", settings = true)
             if (error) ParkingText("Нет приложения для открытия ссылки")
         }
     }

@@ -75,7 +75,7 @@ internal fun StationsScreenState.view(): StationsView {
         id, selections?.selections.orEmpty().map { SelectionView(it.name, it.entries.map(StationEntry::view).readOnly()) }.readOnly(),
         selections?.activeName, catalog?.stations.orEmpty().map { CatalogStationView(it.id, it.frequencyKhz, it.name) }.readOnly(),
         catalog?.source?.let { CatalogSourceView(it.text, it.url) }, typedDataIssue,
-        editIssue, update, state?.frequentIds.orEmpty(), directory?.revision)
+        editIssue, update, state?.frequentIds.orEmpty(), directory?.revision, regionSaveFailedId)
 }
 
 internal fun StationsView.station(khz: Int): StationView {

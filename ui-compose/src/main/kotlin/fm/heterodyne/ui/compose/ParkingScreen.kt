@@ -71,9 +71,12 @@ private fun SharedCatalog(update: CatalogUpdate.Shared, enabled: Set<Control>, s
             }
             CatalogUpdate.InstallingZip -> ParkingText("Устанавливаем Справочник…")
             is CatalogUpdate.ZipResult -> when (val result = update.outcome) {
-                CatalogUpdate.NoUpdate -> ParkingText("ZIP проверен. Нет обновлений")
-                CatalogUpdate.AppUpdateRequired -> ParkingText("Для новой территории обновите приложение")
-                CatalogUpdate.Failed -> ParkingText("Не удалось прочитать или установить Справочник из ZIP")
+                CatalogUpdate.NoUpdate -> ParkingText("Ревизия ZIP не новее текущей. Поделитесь более свежим ZIP.")
+                CatalogUpdate.AppUpdateRequired -> ParkingText("ZIP содержит новую территорию. Обновите приложение и снова поделитесь ZIP.")
+                CatalogUpdate.Failed -> ParkingText("Не удалось проверить ZIP. Снова поделитесь файлом.")
+                CatalogUpdate.ZipFailure.Read -> ParkingText("Не удалось открыть ZIP. Выберите доступный файл и снова поделитесь им.")
+                CatalogUpdate.ZipFailure.Incompatible -> ParkingText("ZIP не прошёл проверку. Скачайте совместимый ZIP и снова поделитесь им.")
+                CatalogUpdate.ZipFailure.Install -> ParkingText("Не удалось установить Справочник. Снова поделитесь ZIP и повторите установку.")
                 is CatalogUpdate.Updated -> ParkingText("Справочник обновлён: Ревизия ${result.revision}")
             }
         }

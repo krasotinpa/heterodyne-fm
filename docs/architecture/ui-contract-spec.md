@@ -99,6 +99,7 @@ data class StationsView(
     val catalogUpdate: CatalogUpdate,
     val frequentIds: List<String> = emptyList(),
     val catalogRevision: String? = null,
+    val regionSaveFailedId: String? = null,
 ) {
     val regions get() = regionIndex.cities
 }
@@ -267,6 +268,7 @@ sealed interface CatalogUpdate {
     data object NoUpdate : Outcome
     data class Updated(val revision: String) : Outcome
     data object Failed : Outcome
+    enum class ZipFailure : Outcome { Read, Incompatible, Install }
 
     sealed interface Shared : CatalogUpdate
     data object CheckingZip : Shared
@@ -377,12 +379,12 @@ UI отправляет `GpsLock(true)` только после подтверж
 Она группирует результат `matchingRegions` в памяти. Слева видны все территории с совпадениями в порядке `areas`. Фильтр ограничивает только правый список.
 Группа с ключом `null` доступна отдельно от выдачи без фильтра. Изменение фильтра не отправляет действий.
 Действие `SelectRegion(id)` оставляет форму открытой. После подтверждения выбора в снимке форма скрывает клавиатуру и сохраняет запрос, фильтр и прокрутку.
-Перед исполнением очередь проверяет допуск Стоянки и Ревизию. При отказе записи `SaveFailed` сопровождает прежние выбор и историю. Частота сохраняется.
+Перед исполнением очередь проверяет допуск Стоянки и Ревизию. При отказе записи `SaveFailed` сопровождает прежние выбор и историю. Поле `regionSaveFailedId` содержит ID города, чей выбор не удалось записать. Кнопка «Повторить» отправляет для него `SelectRegion(id)` при наличии допуска. Частота сохраняется.
 В Саратовской области «Пугачев · 1 станция» выбирает `pugachev-65`, «Пугачёв · 6 станций» — `pugachyov-65`.
 Выбор и Подборки следуют за ID города при смене территории. Порядок строк указателя не меняет выбор.
 
 За проверку ZIP, городских файлов, русских подписей и атомарную замену отвечает Core.
-Если в APK нет подписи нового `areaId`, UI сообщает о необходимости обновить приложение и продолжает показывать активный снимок.
+Если в APK нет подписи нового `areaId`, UI сообщает о необходимости обновить приложение и продолжает показывать активный снимок. В `ZipResult` ошибки чтения, несовместимого формата и установки обозначаются через `ZipFailure`. `NoUpdate` указывает, что переданная ревизия не новее текущей.
 [Формат и матрица совместимости](../adr/0009-catalog-repository.md) · [Правила выдачи](https://github.com/krasotinpa/heterodyne-fm/issues/369#issuecomment-7260555818).
 
 ### Конфликт действий

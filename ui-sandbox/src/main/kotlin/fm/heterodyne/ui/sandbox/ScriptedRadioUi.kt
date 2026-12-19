@@ -214,11 +214,11 @@ internal class ScriptedRadioUi(
                     ?: return Admission.Rejected(RejectReason.StaleContext)
                 if (failCityWrite) {
                     failCityWrite = false
-                    publish(current.copy(stations = current.stations.copy(dataIssue = DataIssue.SaveFailed)))
+                    publish(current.copy(stations = current.stations.copy(dataIssue = DataIssue.SaveFailed, regionSaveFailedId = city.id)))
                 } else {
                     if (city.id != current.stations.activeRegionId) cityVisits[city.id] = (cityVisits.remove(city.id) ?: 0) + 1
                     publish(current.copy(stations = current.stations.selectSandboxCity(city)
-                        .copy(frequentIds = frequentIds(), dataIssue = null)))
+                        .copy(frequentIds = frequentIds(), dataIssue = null, regionSaveFailedId = null)))
                 }
             }
             is RadioAction.DeleteObsoleteRegion -> {

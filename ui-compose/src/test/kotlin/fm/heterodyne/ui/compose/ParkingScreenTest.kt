@@ -157,9 +157,10 @@ class ParkingScreenTest {
             profiles = listOf(testOption), selected = testOption.id)
         compose.setContent { ParkingScreen(snapshot) {} }
         compose.onNodeWithText("Режим разработчика").performClick()
+        compose.onNodeWithText("Показания").assertExists()
         compose.onNodeWithText("Звук: байты —", substring = true).assertExists()
         compose.onAllNodesWithText("null", substring = true).assertCountEquals(0)
-        compose.onNodeWithText("TUNEDOWN").assertIsNotEnabled()
+        compose.onNodeWithText("Повысить частоту · TUNEDOWN").assertIsNotEnabled()
     }
 
     @Test fun catalogUpdateIsManualAndShowsBusyAndResult() {
@@ -535,7 +536,7 @@ class ParkingScreenTest {
         compose.onNodeWithText("← Настройки").performClick()
         compose.onNodeWithText("О приложении").performClick()
         compose.onNodeWithText("Версия test-version").assertIsDisplayed()
-        compose.onNodeWithText("Источник: vcfm.ru").performClick()
+        compose.onNodeWithText("Источник: vcfm.ru ↗").performClick()
         compose.onNodeWithText("Нет приложения для открытия ссылки").assertIsDisplayed()
     }
 
@@ -703,7 +704,7 @@ class ParkingScreenTest {
                 override fun openUri(uri: String) { urls.add(uri) }
             }) { AboutScreen("test", null) }
         }
-        compose.onNodeWithText("Источник: vcfm.ru").performClick()
+        compose.onNodeWithText("Источник: vcfm.ru ↗").performClick()
         assertEquals(listOf("https://vcfm.ru/"), urls)
     }
 
