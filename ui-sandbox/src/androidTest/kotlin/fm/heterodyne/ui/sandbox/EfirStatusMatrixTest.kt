@@ -41,6 +41,14 @@ class EfirStatusMatrixTest {
                 }
             }
         }
+        fun capture(scenario: String) {
+            if (args.getString("capture") != "true") return
+            ui.waitForIdle()
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("screencap -p /data/local/tmp/446-$scenario.png").use {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(it.dup()).readBytes()
+                }
+        }
         val empty = initial.stations.copy(selections = listOf(SelectionView("Пустая", emptyList())),
             activeSelectionName = "Пустая")
         ui.runOnIdle { state.value = initial.copy(stations = empty, moving = true,
@@ -50,9 +58,30 @@ class EfirStatusMatrixTest {
         assertFits(status)
         ui.onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки").assertIsDisplayed()
 
+        ui.runOnIdle {
+            state.value = state.value.copy(tuning = state.value.tuning.copy(wheelSeekHintSeconds = 3))
+        }
+        status.assertTextEquals("ожидание · Поиск доступен через 3 с")
+        assertFits(status)
         ui.runOnIdle { state.value = state.value.copy(tuning = initial.tuning.copy(wheelSeekHintSeconds = 3)) }
         status.assertTextEquals("Поиск доступен через 3 с")
         assertFits(status)
+        capture("wheel-hint")
+
+        val step = ui.onNodeWithText("Шаг ▶")
+        ui.runOnIdle {
+            state.value = initial.copy(tuning = initial.tuning.copy(phase = TuningPhase.Seeking),
+                enabled = initial.enabled - Control.Step)
+        }
+        status.assertTextEquals("идёт поиск…")
+        assertFits(status)
+        step.assertIsNotEnabled()
+        capture("seeking")
+        ui.runOnIdle { state.value = initial.copy(tuning = initial.tuning.copy(phase = TuningPhase.SeekIncomplete)) }
+        status.assertTextEquals("Поиск не завершён")
+        assertFits(status)
+        step.assertIsEnabled()
+        capture("seek-incomplete")
 
         ui.runOnIdle { state.value = initial.copy(stations = empty.copy(dataIssue = DataIssue.Recovered),
             tuning = initial.tuning.copy(confirmed = null, saved = null, phase = TuningPhase.Unconfirmed),
@@ -65,12 +94,7 @@ class EfirStatusMatrixTest {
         status.assertTextEquals("Нет ответа от приёмника")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Перестройка не подтверждена"))
         assertFits(status)
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        if (args.getString("capture") == "true") {
-            instrumentation.uiAutomation.executeShellCommand("screencap -p /data/local/tmp/446-status.png").use {
-                android.os.ParcelFileDescriptor.AutoCloseInputStream(it.dup()).readBytes()
-            }
-        }
+        capture("status")
 
         val confirmed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Подтверждена")
         val pending = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ожидаем ответ")

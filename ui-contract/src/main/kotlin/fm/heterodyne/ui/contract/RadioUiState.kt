@@ -99,7 +99,11 @@ data class DeveloperDetail(
 enum class ScreenMode { Efir, Parking }
 enum class Direction { Up, Down }
 enum class PauseKind { Step, Seek }
-enum class DisabledReason { Unresponsive, Disconnected, PermissionPending, Connecting, Unconfirmed }
+enum class DisabledReason {
+    Unresponsive, Disconnected, PermissionPending, Connecting, Unconfirmed,
+    @Deprecated("Read the active selection from StationsView")
+    EmptySelection,
+}
 enum class Control {
     TuneFrequency, SelectStation, MoveInSelection, Step, Seek, Start, Stop, CheckConnection,
     RetryPermission, EnterParking, ExitParking, ActivateSelection, SelectRegion,

@@ -144,7 +144,7 @@ data class DeveloperDetail(
 | Пауза команды | `deadline` — отметка времени из монотонных часов текущего процесса. Остаток равен `(-deadline.elapsedNow()).inWholeMilliseconds.coerceIn(0L, totalMillis)`. Adapter переводит срок из часов Приёмника на момент публикации. Sandbox использует управляемые часы. UI рисует остаток локально и ждёт нового допуска от host. Пересоздание экрана не сбрасывает отсчёт. |
 | Доступность | `enabled` — подсказка к видимости и активности. Worker заново проверяет допуск. UI применяет R21 для расположения, размера, контраста и Причины выключения. Отключённые и скрытые элементы не принимают taps. |
 
-Правила `DisabledReason` следуют R21: `Unresponsive`, `Disconnected`, `PermissionPending`, `Connecting`, `Unconfirmed`, в указанном порядке. Состояние `AutostartDenied` на живой связи имеет отдельное сообщение R25. Пустая Подборка блокирует только переход по Подборке. Пустоту Подборки интерфейс определяет по `StationsView` и объясняет в ленте. В строке состояния причины недоступности связи имеют приоритет над операцией из `TuningView`. Во время Поиска у Модуля `Control.Step` выключен. Пауза команды не становится общей Причиной выключения.
+Правила `DisabledReason` следуют R21: `Unresponsive`, `Disconnected`, `PermissionPending`, `Connecting`, `Unconfirmed`, в указанном порядке. Состояние `AutostartDenied` на живой связи имеет отдельное сообщение R25. Пустая Подборка блокирует только переход по Подборке. Пустоту Подборки интерфейс определяет по `StationsView` и объясняет в ленте. Устаревший `EmptySelection` остаётся в API для прежних клиентов. Адаптер его больше не публикует. В строке состояния причины недоступности связи имеют приоритет над операцией из `TuningView`. Во время Поиска у Модуля `Control.Step` выключен. Пауза команды не становится общей Причиной выключения.
 
 | Текущий или будущий Приёмник | Seek | Отмена | Уровень сигнала / SNR / RDS |
 | --- | --- | --- | --- |
@@ -196,7 +196,11 @@ sealed interface RadioAction {
 enum class ScreenMode { Efir, Parking }
 enum class Direction { Up, Down }
 enum class PauseKind { Step, Seek }
-enum class DisabledReason { Unresponsive, Disconnected, PermissionPending, Connecting, Unconfirmed }
+enum class DisabledReason {
+    Unresponsive, Disconnected, PermissionPending, Connecting, Unconfirmed,
+    @Deprecated("Read the active selection from StationsView")
+    EmptySelection,
+}
 enum class Control {
     TuneFrequency, SelectStation, MoveInSelection, Step, Seek, Start, Stop, CheckConnection,
     RetryPermission, EnterParking, ExitParking, ActivateSelection, SelectRegion,

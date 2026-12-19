@@ -145,6 +145,8 @@ class EfirScreenTest {
         }
         compose.onNodeWithTag("efir-status").assertTextEquals("ожидание")
         compose.onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки").assertIsDisplayed()
+        compose.runOnIdle { seekHint.value = 4 }
+        compose.onNodeWithTag("efir-status").assertTextEquals("ожидание · Поиск доступен через 4 с")
         compose.runOnIdle {
             transition.value = tuning(TuningPhase.CommandPause, confirmed = station(90300))
             seekHint.value = 4
@@ -878,6 +880,14 @@ class EfirScreenTest {
         compose.onNodeWithText("Справочная", substring = true).assertIsNotEnabled()
         compose.onNodeWithText("Подборка: Основной").assertIsEnabled()
         compose.onNodeWithText("Стоянка").assertIsEnabled()
+    }
+
+    @Test fun onlyOneCatalogPlateIsSelectedWhenAConfirmedFrequencyHasTwoEntries() {
+        val data = stationsView(catalog = listOf(
+            CatalogStationView("a", 90300, "Первая запись"), CatalogStationView("b", 90300, "Вторая запись")))
+        compose.setContent { EfirScreen(sampleRadio(data, tuning(confirmed = station(90300))), {}) }
+        val selected = SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)
+        compose.onAllNodes(selected and hasAnyAncestor(hasTestTag("catalog-grid"))).assertCountEquals(1)
     }
 
     @Test fun stationSemanticsDistinguishConfirmedAndPendingAcrossBothLists() {

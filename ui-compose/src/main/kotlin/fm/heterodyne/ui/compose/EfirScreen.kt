@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
@@ -110,11 +110,12 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val showActions = transition.phase == TuningPhase.Unconfirmed || !connected ||
             actionError != null || screen.dataIssue != null || !screen.loaded
         val large = LocalDensity.current.fontScale > 1f
+        val seekHint = transition.wheelSeekHintSeconds?.let { "Поиск доступен через $it с" }
         val operation = when (transition.phase) {
-            TuningPhase.Waiting -> "ожидание"
+            TuningPhase.Waiting -> listOfNotNull("ожидание", seekHint).joinToString(" · ")
             TuningPhase.Seeking -> "идёт поиск…"
             TuningPhase.SeekIncomplete -> "Поиск не завершён"
-            else -> transition.wheelSeekHintSeconds?.let { "Поиск доступен через $it с" }
+            else -> seekHint
         }
         val separateStatus = (reason != null || operation != null) &&
             maxWidth < (if (large) 1500.dp else 1200.dp)
@@ -273,22 +274,23 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         val grid = rememberLazyGridState()
                         val presetFrequencies = remember(entries) { entries.map { it.frequencyKhz }.toSet() }
                         val active = transition.confirmed?.frequencyKhz
-                        LaunchedEffect(active, visible, columns, plateHeight) {
-                            val index = visible.indexOfFirst { it.frequencyKhz == active }
-                            if (index >= 0) snapshotFlow { grid.layoutInfo.viewportSize }.collectLatest { viewport ->
+                        val activeIndex = visible.indexOfFirst { it.frequencyKhz == active }
+                        LaunchedEffect(activeIndex, visible, columns, plateHeight) {
+                            if (activeIndex >= 0) snapshotFlow { grid.layoutInfo.viewportSize }.collectLatest { viewport ->
                                 if (viewport.height > 0 && grid.layoutInfo.visibleItemsInfo.none {
-                                    it.index == index && it.offset.y >= 0 && it.offset.y + it.size.height <= viewport.height
-                                }) grid.scrollToItem(index)
+                                    it.index == activeIndex && it.offset.y >= 0 && it.offset.y + it.size.height <= viewport.height
+                                }) grid.scrollToItem(activeIndex)
                             }
                         }
                         LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
                             modifier = Modifier.weight(1f).testTag("catalog-grid"),
                             horizontalArrangement = Arrangement.spacedBy(plateGap),
                             verticalArrangement = Arrangement.spacedBy(plateGap)) {
-                            items(visible, key = { it.id }) { entry ->
+                            itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
                                 StationPlate(entry.name, entry.frequencyKhz, null, transition, canSelect,
                                     { selectCatalog(entry) }, Modifier.height(plateHeight),
-                                    duplicate = entry.frequencyKhz in presetFrequencies)
+                                    duplicate = entry.frequencyKhz in presetFrequencies ||
+                                        (entry.frequencyKhz == active && index != activeIndex))
                             }
                         }
                     }
