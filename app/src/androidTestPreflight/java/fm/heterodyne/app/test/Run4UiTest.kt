@@ -293,7 +293,7 @@ class Run4UiTest {
     private fun verifyEntry() {
         compose.onNodeWithText("Подборка: $selectionName").assertIsDisplayed()
         compose.onNodeWithTag("station:90500").assertIsDisplayed()
-            .assertTextContains("Тест FM 2").assertTextContains("90500 кГц")
+            .assertTextContains("Тест FM 2").assertTextContains("90,5 МГц")
         assertEquals(1, app.session.activeEntries.size)
     }
 
@@ -350,6 +350,8 @@ class Run4UiTest {
         activate("Сохранить Станцию")
         compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1").assertExists()
         snap("station-error")
+        click("Отмена")
+        waitForKeyboard(false)
         click("Настройки")
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "failure").commit())
         updateCatalog()
@@ -381,7 +383,7 @@ class Run4UiTest {
         click("Создать подборку")
         waitFor { app.session.screen.state?.regionSelections("moskva")?.selections?.any { it.name == selectionName } == true }
         compose.onNodeWithText(selectionName).assertIsSelected()
-        compose.onNodeWithText("Сделать активной").performScrollTo().performClick()
+        compose.onNodeWithText("Сделать активной").assertIsDisplayed().performClick()
         waitFor { app.session.screen.state?.regionSelections("moskva")?.activeName == selectionName }
         click("Добавить Станцию")
         compose.onNodeWithTag("station-name").performTextInput("Тест FM")
@@ -403,6 +405,8 @@ class Run4UiTest {
         click("Сохранить Станцию")
         compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1").assertIsDisplayed()
         click("Отмена")
+        waitForKeyboard(false)
+        waitFor { savedRow.isDisplayed() }
         verifyEntry()
         // Explicit Stop persists lastPlayed=false before the host starts a fresh process.
         click("← Эфир")

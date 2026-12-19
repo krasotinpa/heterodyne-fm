@@ -33,7 +33,10 @@ import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 private val StationInputTop = HorizontalAlignmentLine(::minOf)
@@ -73,6 +76,15 @@ private fun SharedCatalog(update: CatalogUpdate.Shared, enabled: Set<Control>, s
         }
         Control(if (update is CatalogUpdate.ZipResult || update == CatalogUpdate.InstallingZip) "Закрыть" else "Отмена",
             Control.ExitParking in enabled, ::close, Modifier.fillMaxWidth(), settings = true)
+    }
+}
+
+@Composable
+private fun ParkingRow(formOpen: Boolean, content: @Composable RowScope.(Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(LocalAppearanceColors.current["bg"])) {
+        // adjustResize leaves as little as 192 dp above the landscape keyboard.
+        val compact = formOpen && maxHeight < 300.dp
+        Row(Modifier.fillMaxSize()) { content(compact) }
     }
 }
 
@@ -118,8 +130,11 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
     val goBack = { if (page == "Меню стоянки") back() else navigate("Меню стоянки") }
     BackHandler { goBack() }
     val colors = LocalAppearanceColors.current
-    Row(Modifier.fillMaxSize().background(colors["bg"])) {
-        Column(Modifier.width(DesignTokens.number("size.parkMenu.width").dp).fillMaxHeight()
+    var editing by remember(page, regionId) { mutableStateOf(active?.name) }
+    val selection = screen.selections.firstOrNull { it.name == editing } ?: active
+    var formOpen by remember(page, regionId, selection?.name) { mutableStateOf(false) }
+    ParkingRow(formOpen) { compact ->
+        if (!compact) Column(Modifier.width(DesignTokens.number("size.parkMenu.width").dp).fillMaxHeight()
             .testTag("parking-menu").background(colors["surface"])
             .padding(DesignTokens.number("space.window").dp)) {
             Control("← Эфир", Control.ExitParking in state.enabled, ::back, Modifier.fillMaxWidth()
@@ -135,10 +150,10 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
             ParkingNote(if (connected) "Приёмник: подключён" else "Приёмник: не подключён")
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(
-            horizontal = DesignTokens.number("space.parkContent.1").dp,
-            vertical = DesignTokens.number("space.parkContent.0").dp),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
-            screen.dataIssue?.let { ParkingText(it.text()) }
+            horizontal = if (compact) 12.dp else tokenDp("space.parkContent.1"),
+            vertical = if (compact) 2.dp else tokenDp("space.parkContent.0")),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else tokenDp("space.section"))) {
+            if (!compact) screen.dataIssue?.let { ParkingText(it.text()) }
             when (screen.editIssue) {
                 EditIssue.LastSelection -> ParkingText("Нельзя удалить последнюю Подборку")
                 EditIssue.NotFound -> ParkingText("Данные изменились. Проверьте Подборку и Станцию")
@@ -219,9 +234,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             Modifier.fillMaxWidth().testTag("region-button"), settings = true)
                     }
                 }
-                "Подборки" -> if (regionId != null && active != null) {
-                    var editing by remember(regionId) { mutableStateOf(active.name) }
-                    val selection = screen.selections.firstOrNull { it.name == editing } ?: active
+                "Подборки" -> if (regionId != null && active != null && selection != null) {
                     val ref = SelectionRef(regionId, selection.name)
                     var naming by remember(regionId, canEdit) { mutableStateOf<NameAction?>(null) }
                     naming?.let { action ->
@@ -242,7 +255,6 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         }
                         return@Column
                     }
-                    var formOpen by rememberSaveable(regionId, selection.name) { mutableStateOf(false) }
                     var stationFrequency by rememberSaveable(regionId, selection.name) { mutableStateOf<Int?>(null) }
                     var sourceId by rememberSaveable(regionId, selection.name) { mutableStateOf<String?>(null) }
                     var stationName by rememberSaveable(regionId, selection.name) { mutableStateOf("") }
@@ -270,23 +282,27 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     if (!formOpen) {
                         val tabs = rememberLazyListState()
                         LaunchedEffect(ref) { tabs.scrollToItem(screen.selections.indexOf(selection)) }
-                        LazyRow(state = tabs, horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
-                            items(screen.selections, key = { it.name }) { option ->
-                                Control(option.name, true, {
-                                    if (selection.name != option.name) {
-                                        clearIssue()
-                                        entryList.requestScrollToItem(0)
-                                        editing = option.name
-                                    }
-                                }, selected = selection.name == option.name, settings = true)
+                        val gap = Arrangement.spacedBy(tokenDp("space.plateGap"))
+                        Row(horizontalArrangement = gap) {
+                            LazyRow(Modifier.weight(1f, fill = false), state = tabs, horizontalArrangement = gap) {
+                                items(screen.selections, key = { it.name }) { option ->
+                                    Control(option.name, true, {
+                                        if (selection.name != option.name) {
+                                            clearIssue()
+                                            entryList.requestScrollToItem(0)
+                                            editing = option.name
+                                        }
+                                    }, selected = selection.name == option.name, settings = true)
+                                }
                             }
-                        }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
-                            Control("Создать", canEdit, { clearIssue(); naming = NameAction.Create(regionId) }, settings = true)
-                            Control("Переименовать", canEdit, { clearIssue(); naming = NameAction.Rename(ref) }, settings = true)
-                            Control("Удалить Подборку", canEdit && screen.selections.size > 1, { removal = Removal.Selection }, settings = true)
                             Control("Сделать активной", Control.ActivateSelection in state.enabled && selection.name != active.name,
                                 { send(RadioAction.ActivateSelection(regionId, selection.name)) }, settings = true)
+                        }
+                        Row(horizontalArrangement = gap) {
+                            Control("Создать", canEdit, { clearIssue(); naming = NameAction.Create(regionId) }, settings = true)
+                            Spacer(Modifier.weight(1f))
+                            Control("Переименовать", canEdit, { clearIssue(); naming = NameAction.Rename(ref) }, settings = true)
+                            Control("Удалить Подборку", canEdit && screen.selections.size > 1, { removal = Removal.Selection }, settings = true)
                         }
                     }
                     fun openForm(entry: StationView?, target: String, edit: Boolean, catalogId: String? = null) {
@@ -307,10 +323,14 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         }, settings = true)
                     }
                     if (formOpen) {
-                        val focus = LocalFocusManager.current
                         BackHandler { formOpen = false; clearIssue() }
-                        ParkingHeading("Сохранить в «$targetSelection»", Modifier.horizontalScroll(rememberScrollState()))
+                        Row(horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
+                            ParkingHeading("Сохранить в «$targetSelection»",
+                                Modifier.weight(1f).horizontalScroll(rememberScrollState()))
+                            if (compact) screen.dataIssue?.let { ParkingNote(it.text(), colors["danger"]) }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
+                            val inputPadding = if (compact) 8.dp else tokenDp("space.section")
                             val fieldColumn = Modifier.weight(1f).alignBy(StationInputTop)
                             val button = Modifier.alignBy { 0 }.widthIn(max = tokenDp("size.setSwitcher.widthLarge"))
                             Column(fieldColumn) {
@@ -318,23 +338,25 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 BasicTextField(stationName, {
                                     stationName = it; localNameError = null; clearIssue()
                                 }, stationInput.testTag("station-name").background(colors["surface2"])
-                                    .padding(DesignTokens.number("space.section").dp),
+                                    .padding(inputPadding),
+                                    cursorBrush = SolidColor(colors["text"]),
                                     textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
-                                (localNameError ?: screen.editIssue.nameMessage(formOpen))?.let { ParkingText(it, colors["danger"]) }
+                                (localNameError ?: screen.editIssue.nameMessage(formOpen))?.let { ParkingNote(it, colors["danger"]) }
                             }
                             Column(fieldColumn) {
                                 ParkingText("Частота, МГц")
                                 BasicTextField(frequencyText, {
                                     frequencyText = it; localFrequencyError = null; clearIssue()
                                 }, stationInput.testTag("station-frequency").background(colors["surface2"])
-                                    .padding(DesignTokens.number("space.section").dp), enabled = stationFrequency == null,
+                                    .padding(inputPadding), enabled = stationFrequency == null,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                    cursorBrush = SolidColor(colors["text"]),
                                     textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
-                                (localFrequencyError ?: screen.editIssue.frequencyMessage())?.let {
-                                    ParkingText(it, colors["danger"])
-                                }
+                                val error = localFrequencyError ?: screen.editIssue.frequencyMessage()
+                                if (error != null) ParkingNote(error, colors["danger"])
+                                else if (stationFrequency == null) ParkingNote("87,5–108,0 МГц · шаг 0,1 · точка или запятая")
                             }
                             Control("Сохранить Станцию", canEdit && targetEntries != null, {
-                                focus.clearFocus()
                                 val trimmed = stationName.trim()
                                 val frequency = stationFrequency ?: parseStationFrequency(frequencyText)
                                 localNameError = if (trimmed.isEmpty() || trimmed.length > 32)
@@ -609,7 +631,7 @@ private fun <T> SettingsOptions(options: List<T>, title: (T) -> String, selected
     }
 }
 
-private fun formatStationFrequency(frequencyKhz: Int): String {
+internal fun formatStationFrequency(frequencyKhz: Int): String {
     val fraction = if (frequencyKhz % 100 == 0) (frequencyKhz % 1000 / 100).toString()
         else (frequencyKhz % 1000).toString().padStart(3, '0')
     return "${frequencyKhz / 1000},$fraction"
