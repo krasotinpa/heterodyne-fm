@@ -92,7 +92,9 @@ def android_ui_inputs(groups, diff_known):
         }:
             reasons.append(f"Compose or UI contract {path!r}")
         elif path.startswith(("app/src/main/kotlin/", "app/src/main/java/", "app/src/main/res/",
-                              "app/src/main/assets/", "app/src/preflight/")) or path == "app/src/main/AndroidManifest.xml":
+                              "app/src/main/assets/", "app/src/preflight/", "app/src/synthetic/")) or (
+            path == "app/src/main/AndroidManifest.xml"
+        ):
             reasons.append(f"app navigation, editor, state or fixture {path!r}")
         elif path.startswith(("app/src/androidTest/", "app/src/androidTestPreflight/")):
             reasons.append(f"app instrumentation {path!r}")

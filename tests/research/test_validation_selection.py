@@ -82,6 +82,10 @@ class ValidationSelectionTest(unittest.TestCase):
         self.write("docs/acceptance/report.md", "updated")
         self.assertIn("SKIP android-ui", self.plan().stdout)
 
+    def test_synthetic_receiver_inputs_require_android_ui(self):
+        self.write("app/src/synthetic/kotlin/FakeModuleTransport.kt")
+        self.assertIn("DEFER android-ui", self.plan().stdout)
+
     def test_changed_ui_requires_clean_commit_and_reports_missing_fixture(self):
         self.trace_tools()
         self.write("ui-compose/src/main/ParkingScreen.kt")
