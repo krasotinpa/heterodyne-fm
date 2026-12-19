@@ -21,7 +21,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
-    sourceSets.getByName("androidTest").assets.srcDir(projectDir.resolve("../build-support/emulator-profiles"))
+    sourceSets.getByName("androidTest").apply {
+        assets.srcDir(projectDir.resolve("../build-support/emulator-profiles"))
+        kotlin.srcDir(projectDir.resolve("../build-support/android-test-evidence/kotlin"))
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(libs.versions.jdk.get())
         targetCompatibility = JavaVersion.toVersion(libs.versions.jdk.get())

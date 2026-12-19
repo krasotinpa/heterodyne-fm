@@ -14,14 +14,19 @@ import androidx.compose.ui.test.*
 import java.io.File
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.json.JSONObject
+import fm.heterodyne.testing.UiFailureEvidence
+import org.junit.rules.RuleChain
 import org.junit.Rule
 import kotlin.math.roundToInt
 import org.junit.Test
 
 class SandboxScenariosTest {
-    @get:Rule val ui = createAndroidComposeRule<SandboxActivity>()
+    private val ui = createAndroidComposeRule<SandboxActivity>()
+    private val failureEvidence = UiFailureEvidence(ui)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
 
     private fun scenario(title: String) {
+        failureEvidence.mark("Открыть сценарий", title)
         ui.onNodeWithText("Сценарии").performClick()
         ui.onNodeWithText(title).performClick()
     }

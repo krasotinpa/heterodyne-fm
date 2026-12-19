@@ -604,6 +604,39 @@ def require_free_ports(ports):
             probe.bind(('::', port))
 
 
+def collect_ui_failure(run_dir, phase, source_commit, read):
+    result = dict(phase=phase, source_commit=source_commit, instrumentation_log=f"{phase}.log",
+                  artifacts={}, errors={})
+    prefix = f"{phase}-failure"
+
+    def save(name, data):
+        filename = f"{prefix}-{name}"
+        (run_dir / filename).write_bytes(data)
+        result["artifacts"][name] = filename
+
+    try:
+        data = read("metadata.json")
+        metadata = json.loads(data)
+        require(isinstance(metadata, dict) and metadata.get("source_commit") == source_commit,
+                "UI failure metadata has an invalid source SHA")
+        save("metadata.json", data)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        result["errors"]["metadata.json"] = str(error)
+        return result
+
+    for name, key in (("compose.txt", "tree"), ("window.png", "image")):
+        try:
+            require(metadata.get(key) == "captured", metadata.get(key) or f"{key} status missing")
+            data = read(name)
+            if name == "window.png":
+                require(data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB`\x82"),
+                        "invalid window PNG")
+            save(name, data)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            result["errors"][name] = str(error)
+    return result
+
+
 def run_emulator(args, passport_data):
     import fcntl
 
@@ -805,14 +838,36 @@ def run_locked_emulator(args, passport_data, root, data, ports):
         launch('ordinary-before')
         def phase(name, label=None, *parameters, test_class="Run4UiTest", timeout=360):
             extras = [arg for i in range(0, len(parameters), 2) for arg in ('-e', *parameters[i:i+2])]
-            result = device(label or name, 'shell', 'am', 'instrument', '-w', '-r', *extras, '-e', 'class',
-                f'fm.heterodyne.app.test.{test_class}#{name}',
-                package + '.test/fm.heterodyne.app.test.EmulatorOnlyRunner', timeout=timeout)
-            passed = 'OK (1 test)' in result and 'FAILURES!!!' not in result and 'INSTRUMENTATION_FAILED' not in result
-            report['steps'][-1].update(status='passed' if passed else 'failed', expected='OK (1 test)',
-                source='real HTTPS' if name == 'realHttps' else 'Emulator and fixtures')
-            require(passed, f'{name} instrumentation failed')
-            return result
+            invocation = uuid.uuid4().hex if test_class == "Run4UiTest" else None
+            if invocation:
+                extras.extend(("-e", "uiFailureId", invocation, "-e", "uiFailureCommit", report["source_commit"]))
+
+            def read_artifact(filename):
+                fixture(args)
+                result = subprocess.run(
+                    [*adb_prefix, "shell", "-T", "run-as", package, "cat",
+                     f"files/ui-failures/{invocation}/{filename}"],
+                    env=env, capture_output=True, timeout=15,
+                )
+                require(result.returncode == 0,
+                        f"could not read {filename} from test process (ADB exit {result.returncode})")
+                return result.stdout
+
+            try:
+                result = device(label or name, 'shell', 'am', 'instrument', '-w', '-r', *extras, '-e', 'class',
+                    f'fm.heterodyne.app.test.{test_class}#{name}',
+                    package + '.test/fm.heterodyne.app.test.EmulatorOnlyRunner', timeout=timeout)
+                passed = 'OK (1 test)' in result and 'FAILURES!!!' not in result and 'INSTRUMENTATION_FAILED' not in result
+                report['steps'][-1].update(status='passed' if passed else 'failed', expected='OK (1 test)',
+                    source='real HTTPS' if name == 'realHttps' else 'Emulator and fixtures')
+                require(passed, f'{name} instrumentation failed')
+                return result
+            except (OSError, ValueError, subprocess.SubprocessError):
+                if invocation:
+                    report["ui_failure"] = collect_ui_failure(
+                        run_dir, label or name, report["source_commit"], read_artifact,
+                    )
+                raise
         if args.mode == 'visual':
             visual_matrix(device, phase, run_dir, report)
             report['status'] = 'captured'
@@ -884,16 +939,7 @@ def run_locked_emulator(args, passport_data, root, data, ports):
         failure = error
         report['status'] = 'failed'
         report['error'] = str(error)
-        if data['state'] == 'running':
-            try:
-                fixture(args)
-                captured = subprocess.run([*adb_prefix, 'exec-out', 'screencap', '-p'], env=env,
-                                          capture_output=True, timeout=20)
-                if captured.returncode == 0 and captured.stdout.startswith(b'\x89PNG'):
-                    (run_dir / 'failure.png').write_bytes(captured.stdout)
-                    report['failure_screenshot'] = 'failure.png'
-            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-                pass
+        report.setdefault("ui_failure", {"reason": "failure outside instrumented Run4UiTest phase"})
     finally:
         # Graceful commands only. A missing/reused/foreign PID must never be killed.
         try:

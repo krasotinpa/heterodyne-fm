@@ -15,13 +15,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fm.heterodyne.ui.compose.RadioSnapshot
 import fm.heterodyne.ui.contract.*
 import org.junit.Assert.*
+import fm.heterodyne.testing.UiFailureEvidence
+import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
 
 class EfirStatusMatrixTest {
-    @get:Rule val ui = createAndroidComposeRule<SandboxActivity>()
+    private val ui = createAndroidComposeRule<SandboxActivity>()
+    private val failureEvidence = UiFailureEvidence(ui)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
 
     @Test fun efirStatusesFitAndExposeOneSelectedStation() {
+        failureEvidence.mark("Подготовить матрицу статусов", "Эфир")
         val args = InstrumentationRegistry.getArguments()
         val light = args.getString("theme") == "light"
         val width = args.getString("width", "935").toInt()
@@ -42,6 +47,7 @@ class EfirStatusMatrixTest {
             }
         }
         fun capture(scenario: String) {
+            failureEvidence.mark("Снять кадр сценария", scenario)
             if (args.getString("capture") != "true") return
             ui.waitForIdle()
             InstrumentationRegistry.getInstrumentation().uiAutomation

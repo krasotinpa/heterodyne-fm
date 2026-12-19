@@ -15,13 +15,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fm.heterodyne.ui.compose.RadioSnapshot
 import fm.heterodyne.ui.contract.*
 import org.junit.Assert.*
+import fm.heterodyne.testing.UiFailureEvidence
+import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
 
 class ParkingRecoveryMatrixTest {
-    @get:Rule val ui = createAndroidComposeRule<SandboxActivity>()
+    private val ui = createAndroidComposeRule<SandboxActivity>()
+    private val failureEvidence = UiFailureEvidence(ui)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(ui).around(failureEvidence)
 
     @Test fun recoveryAndServiceScreensFitAndKeepTheirActions() {
+        failureEvidence.mark("Подготовить сценарии восстановления", "Стоянка")
         val args = InstrumentationRegistry.getArguments()
         val theme = if (args.getString("theme") == "light") ResolvedTheme.Light else ResolvedTheme.Dark
         val width = args.getString("width", "935").toInt()
@@ -118,6 +123,7 @@ class ParkingRecoveryMatrixTest {
         ui.runOnIdle { state.value = state.value.copy(stations = state.value.stations.copy(catalogUpdate = update)) }
 
     private fun capture(scene: String) {
+        failureEvidence.mark("Снять кадр сценария", scene)
         if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
         ui.waitForIdle()
         InstrumentationRegistry.getInstrumentation().uiAutomation

@@ -141,6 +141,52 @@ Runner проверяет подпись, package, targetPackage и EmulatorOnly
 Ревизия fixtures остаётся только в данных отдельного preflight package собственного AVD.
 Настоящий HTTPS выполняется раньше fixtures и имеет отдельный журнал `realHttps.log`.
 
+### Диагностика отказа UI
+
+При отказе `Run4UiTest` правило JUnit запускает сбор до закрытия Activity. В успешной фазе оно не делает снимков.
+`window.png` содержит кадр поверхности окна приложения. Системная клавиатура находится в другом окне. Её видимость, отступы с четырёх сторон и верхняя граница при нижнем размещении записываются отдельно в `metadata.json`.
+Там же сохраняются размеры и границы окна, этап сценария, последнее отмеченное действие, режим Эфир/Стоянка и доступные значения осей прокрутки.
+`compose.txt` содержит дерево Compose без объединения узлов. Отметки времени связывают действие, обнаружение отказа и захват кадра.
+
+Смотри `ui_failure` в локальном `report.json`. Запись связывает артефакты и причины пропусков с фазой, SHA и журналом instrumentation. Журнал и код завершения остаются в отчёте при отказе сборщика. Runner не снимает рабочий стол после закрытия тестового окна.
+При падении процесса до срабатывания правила живой кадр может быть недоступен. Тесты Robolectric используют собственные [артефакты сравнения](visual-tests.md).
+
+Для UI Sandbox собери APK из текущего чистого коммита и используй [отдельный проверенный AVD и функцию `sandbox_adb`](visual-tests.md#сравнение-эталонов-ui-sandbox). Запускай один метод на каждый идентификатор. Аргументы передают правилу SHA и связывают файлы с отдельным протоколом запуска.
+
+```bash
+sha=$(git rev-parse HEAD)
+id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+phase='fm.heterodyne.ui.sandbox.SandboxScenariosTest#bothThemesRenderTheSameConfirmedStation'
+out=".scratch/sandbox-failure-$id"
+mkdir -p "$out"
+printf 'source_commit=%s\nphase=%s\n' "$sha" "$phase" > "$out/result.txt"
+if sandbox_adb shell am instrument -w -r -e disableAnalytics true \
+    -e class "$phase" -e uiFailureId "$id" -e uiFailureCommit "$sha" \
+    fm.heterodyne.ui.sandbox.test/androidx.test.runner.AndroidJUnitRunner > "$out/instrumentation.log" 2>&1
+then
+    code=0
+else
+    code=$?
+fi
+printf 'adb_exit=%s\n' "$code" >> "$out/result.txt"
+if [ "$code" -eq 0 ] && grep -Fxq 'OK (1 test)' "$out/instrumentation.log"; then
+    printf 'status=passed\n' >> "$out/result.txt"
+else
+    printf 'status=failed\n' >> "$out/result.txt"
+    for artifact in metadata.json window.png compose.txt; do
+        if sandbox_adb shell -T run-as fm.heterodyne.ui.sandbox cat "files/ui-failures/$id/$artifact" > "$out/$artifact.tmp"; then
+            mv "$out/$artifact.tmp" "$out/$artifact"
+        else
+            printf '%s: файл диагностики недоступен\n' "$artifact" >> "$out/result.txt"
+        fi
+    done
+    false
+fi
+```
+
+Детали отказа захвата окна и дерева смотри в метаданных или в журнале instrumentation, если правило не успело записать метаданные.
+Храни сырые PNG, дерево и журналы в `.scratch/`. Перед публикацией проверь текст отчёта на секреты, координаты, имена пользователей и серийные номера. Публикуй только обезличенный результат.
+
 ## Проверка F
 
 Подготовь свежий AVD и оба APK по шагам сквозного runner. Замени режим на `run simulated-receiver`.
