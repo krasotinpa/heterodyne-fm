@@ -300,6 +300,10 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         screen.dataIssue?.let { add(it.text()) }
                         if (!screen.loaded) add("Загрузка…")
                     }
+                    if (actionError != null) {
+                        BasicText("⚠", Modifier.clearAndSetSemantics {},
+                            style = designTextStyle("cardTitle", LocalAppearanceColors.current["danger"]))
+                    }
                     if (messages.isNotEmpty()) BasicText(messages.joinToString(" · "), Modifier.weight(1f),
                         style = designTextStyle("cardTitle", Accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -524,7 +528,8 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             selectionOption -> Modifier.padding(vertical = tokenDp("space.plateGap"))
             else -> Modifier
         },
-            style = designTextStyle(if (settings) "settingsBody" else if (switcher || selectionOption) "efirSelection" else "button", foreground).let {
+            style = (if (settings) designSettingsTextStyle("settingsBody", foreground)
+                else designTextStyle(if (switcher || selectionOption) "efirSelection" else "button", foreground)).let {
                 if (settings) it.copy(textAlign = TextAlign.Center) else it
             },
             maxLines = when {

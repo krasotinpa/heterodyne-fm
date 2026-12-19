@@ -19,6 +19,41 @@ import org.robolectric.annotation.Config
 class BandScaleTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun cursorMovesOnlyForNewConfirmationAndRetargetsFromItsCurrentPosition() {
+        val snap = mutableStateOf(tuning(confirmed = station(90300)))
+        compose.setContent { BandScale(emptyList(), emptyList(), snap.value) }
+        fun position() = compose.onNodeWithTag("band-scale-marker").fetchSemanticsNode().boundsInRoot.center.x
+        val start = position()
+        compose.runOnIdle { snap.value = tuning(TuningPhase.Waiting, 105000, station(90300)) }
+        compose.onNodeWithTag("band-scale-preview-target").assertIsDisplayed()
+        assertEquals(start, position(), 1f)
+        compose.runOnIdle { snap.value = tuning(TuningPhase.Unconfirmed, null, station(90300)) }
+        compose.onNodeWithTag("band-scale-preview-target").assertDoesNotExist()
+        assertEquals(start, position(), 1f)
+        compose.runOnIdle { snap.value = tuning(TuningPhase.Waiting, 105000, station(90300)) }
+        compose.onNodeWithTag("band-scale-preview-target").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        fun publish(value: TuningView) {
+            compose.runOnIdle { snap.value = value }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(48)
+        }
+        publish(tuning(confirmed = station(105000)))
+        val afterConfirmation = position()
+        val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
+        val inset = with(compose.density) { tokenDp("size.scale.inset").toPx() }
+        val destination = scale.left + inset + bandFraction(105000) * (scale.width - 2 * inset)
+        assertTrue("cursor jumped to confirmation", afterConfirmation < destination - 1f)
+        compose.onNodeWithTag("band-scale-marker").assertContentDescriptionContains("105,0", substring = true)
+        compose.mainClock.advanceTimeBy(64)
+        val inFlight = position()
+        assertTrue(inFlight > start && inFlight < destination)
+        publish(tuning(confirmed = station(90300)))
+        assertTrue(position() > start + 1f)
+        compose.mainClock.advanceTimeBy(300)
+        assertEquals(start, position(), 1f)
+    }
+
     @Test fun savedCursorMovesToConfirmedFrequencyForEveryShape() {
         val shape = mutableStateOf(ScaleMarker.Pin)
         val snapshot = mutableStateOf(tuning(TuningPhase.Disconnected, null, null))

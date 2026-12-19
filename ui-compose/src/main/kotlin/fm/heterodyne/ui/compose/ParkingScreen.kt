@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
@@ -171,7 +172,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                     DisposableEffect(onToolsClosed) { onDispose(onToolsClosed) }
                     DeveloperToolsScreen(diagnostics, state.enabled, send)
                 }
-                "Настройки" -> {
+                "Настройки" -> CompositionLocalProvider(LocalLargeSettingsTypography provides true) {
                     val gap = tokenDp("size.settings.gap")
                     Column(Modifier.fillMaxWidth().weight(1f)
                         .verticalScroll(settingsScroll), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -195,7 +196,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             if (settings.transitionSignal != null) {
                                 ParkingText("Сигнал Перехода")
                                 SettingsOptions(SignalChoice.entries, { it.title }, { it == settings.transitionSignal },
-                                    { setting(SettingChange.TransitionSignal(it)) }, enabled = canSet)
+                                    { setting(SettingChange.TransitionSignal(it)) }, columns = 2, enabled = canSet)
                                 ParkingNote("Выключено — без эффекта")
                                 ParkingNote("Тишина — временно убрать звук")
                             }
@@ -207,7 +208,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                     Modifier.fillMaxWidth().testTag("seek-limit").semantics {
                                         stateDescription = if (expanded) "Список открыт" else "Список закрыт"
                                     }, settings = true) { color ->
-                                    BasicText("$seconds с", style = designTextStyle("settingsGroup", color))
+                                    BasicText("$seconds с", style = designSettingsTextStyle("settingsGroup", color))
                                 }
                                 if (expanded) {
                                     val columns = DesignTokens.number("size.settings.seekLimitColumns").toInt()
@@ -233,10 +234,16 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                             SettingsOptions(ThemeChoice.entries, { it.title }, { it == settings.theme }, { setting(SettingChange.Theme(it)) }, enabled = canSet)
                         }
                         SettingsRow("Палитра") {
-                            SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, enabled = canSet)
+                            SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, columns = 2, enabled = canSet)
                         }
                         SettingsRow("Отметка на шкале") {
-                            SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker }, { setting(SettingChange.Marker(it)) }, enabled = canSet)
+                            SettingsOptions(ScaleMarker.entries, { it.title }, { it == settings.scaleMarker },
+                                { setting(SettingChange.Marker(it)) }, columns = 3, enabled = canSet)
+                            ParkingNote("Образец · ${settings.palette.title} · ${settings.scaleMarker.title}")
+                            BandScale(emptyList(), emptyList(), TuningView(
+                                confirmed = StationView(97700, null), targetKhz = null, saved = null,
+                                phase = TuningPhase.Idle, pause = null, wheelSeekHintSeconds = null),
+                                modifier = Modifier.clearAndSetSemantics {}, marker = settings.scaleMarker)
                         }
                         SettingsRow("Кнопка «Стоянка»") {
                             ParkingText("Подпись")
@@ -646,13 +653,17 @@ private fun SettingsGroup(text: String, first: Boolean = false) {
 private fun <T> SettingsOptions(options: List<T>, title: (T) -> String, selected: (T) -> Boolean,
                                 select: (T) -> Unit, columns: Int = options.size,
                                 enabled: Boolean) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
-        options.forEach { option ->
-            Control(title(option), enabled, { select(option) },
-                Modifier.weight(1f),
-                selected = selected(option), settings = true)
+    val gap = tokenDp("size.settings.gap")
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        options.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                row.forEach { option ->
+                    Control(title(option), enabled, { select(option) }, Modifier.weight(1f),
+                        selected = selected(option), settings = true)
+                }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
-        repeat(columns - options.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
