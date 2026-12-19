@@ -375,7 +375,7 @@ class Run4UiTest {
         setting("Тёмная").performClick()
         setting("Тон").performClick()
         setting("20 с").performClick()
-        setting("Играть последнюю Станцию при запуске").assertIsSelected()
+        compose.onNodeWithTag("autostart-switch").performScrollTo().assertIsOn()
         selectCity("yaroslavl", yaroslavl)
         selectCity("moskva", moscow)
         click("Подборки")
@@ -429,11 +429,12 @@ class Run4UiTest {
         setting("Тёмная").assertIsSelected()
         setting("Тон").assertIsSelected()
         setting("20 с").assertIsSelected()
-        setting("Играть последнюю Станцию при запуске").assertIsSelected()
+        compose.onNodeWithTag("autostart-switch").performScrollTo().assertIsOn()
         setting("Регион: $moscow ›").assertIsDisplayed()
         click("Подборки")
         verifyEntry()
         assertEquals(AudioState.Stopped, app.module.audioState)
+        note("PERSISTENCE_PID=${android.os.Process.myPid()}")
         note("B6 passed in new process: settings, active selection, renamed 90500, stopped")
     }
 

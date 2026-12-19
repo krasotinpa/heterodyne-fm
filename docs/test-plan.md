@@ -149,6 +149,18 @@ getPreferredDevice не подтверждает фактический route.
 Команда `./build-support/validate.sh changed` выбирает действующую проверку. Режимы без аргументов, `all`, `python` и `android` сохраняют прежний состав.
 Команда `./build-support/validate.sh plan` выводит действующий режим и причины выбора. Проверки она не запускает.
 
+Локальный план добавляет `android-ui` для исходников Compose и UI Contract, кода и ресурсов приложения, конфигурации preflight и app instrumentation. Общие или неизвестные входы также включают этот сценарий. Изолированные тесты JVM, эталоны PNG и изменения только Sandbox проверяются своими наборами. План перечисляет пути, повлиявшие на выбор.
+
+Для выбранного `android-ui` команда `changed` на рабочем дереве с изменениями выводит `DEFER android-ui`, выполняет проверки без эмулятора и возвращает код 3 при их успехе. После коммита повтори команду с новым [стендом профиля hu-standard](agents/android-emulator.md#именованные-профили-ui) и свободными портами.
+
+```bash
+python3 build-support/preflight.py prepare --name local-ui-01 --profile hu-standard --adb-port 5038 --emulator-port 5580
+PREFLIGHT_MANIFEST=.scratch/preflight-fixtures/local-ui-01/fixture.json ./build-support/validate.sh changed
+```
+
+Команда собирает оба APK чистого коммита и запускает штатный [runner](agents/run4-preflight-apk.md). Успех требует кода 0 и нового `report.json` со статусом `passed`. Для проверки открой отчёт и журналы этапов в каталоге `runs` под manifest. Отсутствие стенда или успешного отчёта завершает команду ошибкой. Для повтора подготовь новый стенд. Обязательные задачи GitHub Actions используют действующие наборы без эмулятора.
+
+
 Облегчённый режим `docs` доступен для следующих обычных текстовых файлов Markdown.
 
 - `README.md`, `README.ru.md`, `docs/test-plan.md`, `docs/requirements.md` и `docs/design/v1/components.md`.

@@ -80,6 +80,25 @@ def affected(path):
     return None
 
 
+def android_ui_inputs(groups, diff_known):
+    if not diff_known:
+        return ["complete diff unavailable"]
+    reasons = []
+    for path, group in sorted(groups.items()):
+        if group is None:
+            reasons.append(f"shared or unclassified input {path!r}")
+        elif path.startswith(("ui-compose/src/main/", "ui-contract/src/main/")) or path in {
+            "docs/design/v1/tokens.md", "docs/design/v1/tokens.json",
+        }:
+            reasons.append(f"Compose or UI contract {path!r}")
+        elif path.startswith(("app/src/main/kotlin/", "app/src/main/java/", "app/src/main/res/",
+                              "app/src/main/assets/", "app/src/preflight/")) or path == "app/src/main/AndroidManifest.xml":
+            reasons.append(f"app navigation, editor, state or fixture {path!r}")
+        elif path.startswith(("app/src/androidTest/", "app/src/androidTestPreflight/")):
+            reasons.append(f"app instrumentation {path!r}")
+    return reasons
+
+
 def plain_markdown(path):
     source = Path(path)
     if source.is_symlink() or source.resolve() != source.absolute():
@@ -185,7 +204,10 @@ def main():
     parser.add_argument("refs", nargs="*")
     parser.add_argument("--results", action="store_true", help="compare with existing Gradle XML in this checkout")
     parser.add_argument("--gate", action="store_true", help="check affected documentation and select validation groups")
+    parser.add_argument("--local-gate", action="store_true", help="include the local emulator gate")
     args = parser.parse_args()
+    if args.local_gate and args.event != "local":
+        parser.error("--local-gate requires a local diff")
     if len(args.refs) != (0 if args.event == "local" else 2):
         parser.error("expected local or EVENT BASE_SHA HEAD_SHA")
     checkout = git("rev-parse", "HEAD").decode().strip()
@@ -212,7 +234,7 @@ def main():
             plain = False
         if not plain:
             selected.add(None)
-        elif args.gate:
+        elif args.gate or args.local_gate:
             check_docs(args.refs[0] if merged else base, documents)
     docs = selected == {"docs"}
     absent = {m for m in BENCHES if not Path(f"research-tools/{m}/build.gradle.kts").is_file()}
@@ -221,6 +243,21 @@ def main():
         mode = "docs"
     elif paths and selected <= {"docs", *ANDROID} and selected.isdisjoint(absent):
         mode = " ".join(m for m in ANDROID if m in selected)
+    if args.event == "local" and not args.gate:
+        reasons = android_ui_inputs(groups, diff_known)
+        if documents and not plain:
+            reasons.append("documentation inputs failed plain-text classification")
+        ui = "SKIP"
+        if reasons:
+            ui = "DEFER" if git("status", "--porcelain", "--untracked-files=all") else "RUN"
+        message = f"{ui} android-ui " + ("; ".join(reasons) if reasons else "no affected app UI inputs")
+        if ui == "DEFER":
+            message += "; required after committing on a clean SHA"
+        print(message, file=sys.stderr if args.local_gate else sys.stdout)
+        if args.local_gate:
+            print(mode)
+            print(ui, checkout)
+            return
     if args.gate:
         print(mode)
         return

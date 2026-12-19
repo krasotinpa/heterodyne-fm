@@ -56,7 +56,14 @@ case "${1:-all}" in
         if [[ $1 == ci ]]; then
             refs=("$GITHUB_EVENT_NAME" "$PLAN_BASE" "$PLAN_HEAD")
         fi
-        mode=$(python3 build-support/validation_selection.py --gate "${refs[@]}")
+        ui=SKIP
+        if [[ $1 == changed ]]; then
+            selection=$(python3 build-support/validation_selection.py --local-gate)
+            mode=${selection%%$'\n'*}
+            read -r ui checkout <<< "${selection#*$'\n'}"
+        else
+            mode=$(python3 build-support/validation_selection.py --gate "${refs[@]}")
+        fi
         validate_mode "$mode"
         if [[ $mode == docs ]]; then
             echo "Gate: docs. Skipping Python and Android suites."
@@ -68,6 +75,18 @@ case "${1:-all}" in
         elif [[ $mode != docs ]]; then
             python_checks
             android_checks "$mode"
+            case "$ui" in
+                DEFER) exit 3 ;;
+                RUN)
+                    if [[ -z ${PREFLIGHT_MANIFEST:-} ]]; then
+                        echo "Required android-ui: set PREFLIGHT_MANIFEST to a freshly prepared fixture." >&2
+                        exit 2
+                    fi
+                    python3 build-support/preflight.py local-ui --manifest "$PREFLIGHT_MANIFEST" --source-commit "$checkout"
+                    ;;
+                SKIP) ;;
+                *) echo "Invalid local android-ui selection." >&2; exit 2 ;;
+            esac
         fi
         ;;
     plan) shift; python3 build-support/validation_selection.py "$@" ;;
