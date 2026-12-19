@@ -151,7 +151,7 @@ getPreferredDevice не подтверждает фактический route.
 
 Локальный план добавляет `android-ui` для исходников Compose и UI Contract, кода и ресурсов приложения, конфигурации preflight и app instrumentation. Общие или неизвестные входы также включают этот сценарий. Изолированные тесты JVM, эталоны PNG и изменения только Sandbox проверяются своими наборами. План перечисляет пути, повлиявшие на выбор.
 
-Для выбранного `android-ui` команда `changed` на рабочем дереве с изменениями выводит `DEFER android-ui`, выполняет проверки без эмулятора и возвращает код 3 при их успехе. После коммита повтори команду с новым [стендом профиля hu-standard](agents/android-emulator.md#именованные-профили-ui) и свободными портами.
+Для выбранного `android-ui` команда `changed` на рабочем дереве с изменениями выводит `DEFER android-ui`, выполняет проверки без эмулятора и возвращает код 3 при их успехе. Следуй [порядку промежуточного коммита](agents/codex-implementation.md#отложенный-android-ui-перед-коммитом). На чистом SHA повтори команду с новым [стендом профиля hu-standard](agents/android-emulator.md#именованные-профили-ui) и свободными портами.
 
 ```bash
 python3 build-support/preflight.py prepare --name local-ui-01 --profile hu-standard --adb-port 5038 --emulator-port 5580
