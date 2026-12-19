@@ -144,6 +144,8 @@ internal class ScriptedRadioUi(
         publish(state.copy(mode = ScreenMode.Efir, diagnostics = state.diagnostics.copy(detail = null)))
     }
 
+    fun showComparisonRds(fields: RdsTextView) = publish(current.copy(tuning = current.tuning.copy(rds = fields)))
+
     fun expireRds() = publish(current.copy(tuning = current.tuning.copy(rds = null)))
 
     fun theme(choice: ThemeChoice) = publish(current.copy(settings = current.settings.copy(theme = choice,

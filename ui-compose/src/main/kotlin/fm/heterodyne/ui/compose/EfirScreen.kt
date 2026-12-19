@@ -63,6 +63,9 @@ private val Muted: Color @Composable get() = LocalAppearanceColors.current["mute
 
 internal fun frequencyText(khz: Int) = "${khz / 1000},${khz % 1000 / 100}"
 
+/** Opt-in presentation experiment for synthetic snapshots in UI Sandbox. */
+val LocalStaticRdsPreview = staticCompositionLocalOf { false }
+
 @Composable
 internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, rejected: RejectReason? = null) {
     val blocked = state.moving && state.settings.gpsLock
@@ -175,8 +178,12 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             PsDisplay.Always -> true
                         } }
                         val rt = fields?.radioText?.trim()?.replace('\n', ' ')?.replace('\r', ' ')?.takeIf { it.isNotEmpty() }
-                        val line = listOfNotNull(ps, rt).joinToString(" · ")
-                        if (line.isNotEmpty()) key(line) { RdsLine(line) }
+                        val staticPreview = LocalStaticRdsPreview.current
+                        val line = if (staticPreview) ps.orEmpty() else listOfNotNull(ps, rt).joinToString(" · ")
+                        if (staticPreview && line.isNotEmpty()) {
+                            BasicText(line, Modifier.height(efirDp("rds.height")).testTag("efir-rds"),
+                                style = designTextStyle("body", Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (line.isNotEmpty()) key(line) { RdsLine(line) }
                         else Spacer(Modifier.height(efirDp("rds.height")).testTag("rds-reserved"))
                     }
                     // Reserve the same width in every state. Hidden buttons must also reject taps.

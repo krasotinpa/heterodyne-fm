@@ -22,11 +22,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fm.heterodyne.ui.compose.LocalStaticRdsPreview
 import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.FocusEffect
 import fm.heterodyne.ui.contract.ResolvedTheme
+import fm.heterodyne.ui.contract.ScreenMode
+import fm.heterodyne.ui.contract.ThemeChoice
 
 class SandboxActivity : ComponentActivity() {
     private val session by viewModels<SandboxSession>()
@@ -87,6 +91,9 @@ private fun Sandbox(session: SandboxSession) {
         val state by radio.state.collectAsState()
         val scenario = radio.scenario
         val cue = session.nextCue
+        var staticRds by remember { mutableStateOf(false) }
+        val fullText = state.tuning.rds?.radioText?.takeIf { staticRds && state.mode == ScreenMode.Parking && !state.moving }
+        var showFull by remember(fullText) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(Color(0xff212121)).systemBarsPadding()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SandboxButton("Сценарии") { choosing = !choosing }
@@ -106,6 +113,23 @@ private fun Sandbox(session: SandboxSession) {
                     if (scenario == Scenario.Themes) SandboxLabel(if (state.settings.resolvedTheme == ResolvedTheme.Light) "Светлая" else "Тёмная")
                 }
             }
+            if (!choosing && scenario == Scenario.RdsComparison) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SandboxButton(if (staticRds) "Бегущая строка" else "Статично") { staticRds = !staticRds }
+                    SandboxButton("Сменить тему") {
+                        radio.theme(if (state.settings.resolvedTheme == ResolvedTheme.Light) ThemeChoice.Dark else ThemeChoice.Light)
+                    }
+                    if (fullText != null) SandboxButton("Полный текст") { showFull = true }
+                }
+                if (fullText != null && showFull) {
+                    Dialog(onDismissRequest = { showFull = false }) {
+                        Column(Modifier.background(Color(0xff424242)).padding(16.dp)) {
+                            SandboxLabel(fullText, Modifier.testTag("rds-full-text"))
+                            SandboxButton("Закрыть") { showFull = false }
+                        }
+                    }
+                }
+            }
             if (choosing) {
                 BackHandler { choosing = false }
                 LazyVerticalGrid(columns = GridCells.Adaptive(270.dp), contentPadding = PaddingValues(8.dp),
@@ -115,7 +139,9 @@ private fun Sandbox(session: SandboxSession) {
                         SandboxButton(choice.title) { session.start(choice); choosing = false }
                     }
                 }
-            } else RadioContent(radio, Modifier.testTag("sandbox-radio"))
+            } else CompositionLocalProvider(LocalStaticRdsPreview provides staticRds) {
+                RadioContent(radio, Modifier.testTag("sandbox-radio"))
+            }
         }
     }
 }
@@ -127,4 +153,4 @@ private fun SandboxButton(label: String, modifier: Modifier = Modifier, invoke: 
 }
 
 @Composable
-private fun SandboxLabel(text: String) = BasicText(text, style = TextStyle(color = Color.White, fontSize = 16.sp))
+private fun SandboxLabel(text: String, modifier: Modifier = Modifier) = BasicText(text, modifier, style = TextStyle(color = Color.White, fontSize = 16.sp))
