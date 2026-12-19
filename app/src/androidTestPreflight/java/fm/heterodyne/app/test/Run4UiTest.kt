@@ -388,7 +388,9 @@ class Run4UiTest {
         compose.onNodeWithTag("station-frequency").performTextInput("90,5")
         click("Сохранить Станцию")
         waitFor { app.session.activeEntries.singleOrNull()?.frequencyKhz == 90500 }
-        compose.onNodeWithTag("station:90500").performClick()
+        // A storage update can arrive while the keyboard still covers the editor list.
+        waitForKeyboard(false)
+        compose.onNodeWithTag("station:90500").assertIsDisplayed().performClick()
         compose.onNodeWithTag("station-frequency").assertIsNotEnabled()
         compose.onNodeWithTag("station-name").performTextReplacement("Тест FM 2")
         click("Сохранить Станцию")
