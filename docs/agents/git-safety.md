@@ -58,7 +58,7 @@ gh api repos/krasotinpa/heterodyne-fm/actions/workflows/386827376
 Сам ruleset не заменяет независимое review проекта.
 
 ```text
-Ветка-worktree → local gate → независимое review → PR → required checks → merge по полномочиям
+Ветка-worktree → local gate → локальный коммит → независимое review → PR → required checks → merge по полномочиям
 Прямой push / delete / force main → server-side ruleset
 ```
 
