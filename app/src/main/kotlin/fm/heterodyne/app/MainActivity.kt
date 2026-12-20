@@ -5,15 +5,18 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.core.content.IntentCompat
+import fm.heterodyne.app.stations.CatalogSizeExceeded
 import fm.heterodyne.app.stations.ZIP_LIMIT
 import fm.heterodyne.app.stations.boundedBytes
 import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.RadioUi
+import java.io.FileNotFoundException
 
 open class MainActivity : ComponentActivity() {
     private val stations get() = application as StationsApplication
@@ -40,7 +43,9 @@ open class MainActivity : ComponentActivity() {
         val share = sharedZip ?: return
         sharedZip = null
         val resolver = contentResolver
-        if (!stations.radio.importCatalog { share.readSharedCatalog(resolver, it) }) {
+        val diagnostics = stations.diagnostics
+        if (!stations.radio.importCatalog { share.readSharedCatalog(resolver, it, diagnostics::catalogShareEvent) }) {
+            diagnostics.catalogShareEvent("not-admitted")
             Toast.makeText(this, "Импорт ZIP сейчас недоступен. Повторите передачу позже на Стоянке.", Toast.LENGTH_LONG).show()
         }
     }
@@ -113,23 +118,52 @@ internal fun Intent.receiveLaunch(reused: Boolean, openApplication: (Boolean) ->
     return null
 }
 
-internal fun Intent.readSharedCatalog(resolver: ContentResolver, signal: CancellationSignal): ByteArray {
-    require(action == Intent.ACTION_SEND && flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
-    require(type in setOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-    val stream = IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
-    val clip = clipData?.let {
-        require(it.itemCount == 1)
-        requireNotNull(it.getItemAt(0).uri)
-    }
-    val uri = requireNotNull(stream ?: clip)
-    require(uri.scheme == ContentResolver.SCHEME_CONTENT && (clip == null || clip == uri))
-    return requireNotNull(resolver.openAssetFileDescriptor(uri, "r", signal)).use { descriptor ->
-        descriptor.createInputStream().use { input ->
-            signal.setOnCancelListener { runCatching { input.close() } }
-            try {
-                signal.throwIfCanceled()
-                input.boundedBytes(ZIP_LIMIT)
-            } finally { signal.setOnCancelListener(null) }
+internal fun Intent.readSharedCatalog(
+    resolver: ContentResolver,
+    signal: CancellationSignal,
+    report: (String) -> Unit = {},
+): ByteArray {
+    var failureStage = "source-rejected"
+    val bytes = try {
+        require(action == Intent.ACTION_SEND)
+        failureStage = "read-flag-missing"
+        require(flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        failureStage = "mime-rejected"
+        require(type in setOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        failureStage = "source-rejected"
+        val stream = IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
+        val clip = clipData?.let {
+            require(it.itemCount == 1)
+            requireNotNull(it.getItemAt(0).uri)
         }
+        val uri = requireNotNull(stream ?: clip)
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT && (clip == null || clip == uri))
+
+        failureStage = "open-error"
+        val opened = resolver.openAssetFileDescriptor(uri, "r", signal)
+        failureStage = "descriptor-missing"
+        val descriptor = requireNotNull(opened)
+        failureStage = "stream-error"
+        descriptor.use {
+            it.createInputStream().use { input ->
+                signal.setOnCancelListener { runCatching { input.close() } }
+                try {
+                    signal.throwIfCanceled()
+                    input.boundedBytes(ZIP_LIMIT)
+                } finally { signal.setOnCancelListener(null) }
+            }
+        }
+    } catch (failure: Exception) {
+        // Never journal the intent, URI, MIME value, exception message or archive bytes.
+        report(when {
+            signal.isCanceled || failure is OperationCanceledException -> "cancelled"
+            failure is CatalogSizeExceeded -> "too-large"
+            failure is SecurityException -> "access-denied"
+            failureStage == "open-error" && failure is FileNotFoundException -> "open-unavailable"
+            else -> failureStage
+        })
+        throw failure
     }
+    report("read-ok")
+    return bytes
 }

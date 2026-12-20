@@ -108,25 +108,40 @@ class ApplicationAdapterTest : AdapterFixture() {
             network.removeFirst().run()
             drainStorage()
         }
-        share { throw SecurityException() }
+        val selections = context.filesDir.resolve("stations.json")
+        val savedSelections = selections.readBytes()
+        val previousCatalog = androidCatalogStore(context).active().revision
+        val uri = android.net.Uri.parse("content://zip-test.example/fixture.zip")
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val provider = org.robolectric.Robolectric.setupContentProvider(SharedCatalogTest.LocalZip::class.java, uri.authority!!)
+        val diagnostic = mutableListOf<String>()
+        fun shareFromProvider() = share {
+            intent.readSharedCatalog(context.contentResolver, android.os.CancellationSignal(), diagnostic::add)
+        }
+
+        provider.file = context.cacheDir.resolve("fixture.zip")
+        shareFromProvider()
+        assertEquals(listOf("open-unavailable"), diagnostic)
         val pointerTemporary = context.filesDir.resolve("catalog/active.tmp")
         runAndroidComposeUiTest<ComponentActivity> {
             setContent { RadioContent(radio) }
             onNodeWithText("Не удалось открыть ZIP. Выберите доступный файл и снова поделитесь им.").assertIsDisplayed()
-            val oversized = context.cacheDir.resolve("oversize.zip").apply {
-                writeBytes(ByteArray(fm.heterodyne.app.stations.ZIP_LIMIT + 1))
-            }
-            val uri = android.net.Uri.parse("content://zip-test.example/oversize.zip")
-            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/zip")
-                .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runOnUiThread {
-                org.robolectric.Robolectric.setupContentProvider(SharedCatalogTest.LocalZip::class.java, uri.authority!!)
-                    .file = oversized
-                share { intent.readSharedCatalog(context.contentResolver, android.os.CancellationSignal()) }
+                provider.file.writeBytes(ByteArray(fm.heterodyne.app.stations.ZIP_LIMIT + 1))
+                shareFromProvider()
             }
             onNodeWithText("Файл ZIP слишком большой. Скачайте ZIP меньшего размера и снова поделитесь им.").assertIsDisplayed()
-            runOnUiThread { share { sharedZip().copyOf(100) } }
+            runOnUiThread {
+                provider.file.writeBytes(sharedZip().copyOf(100))
+                shareFromProvider()
+            }
             onNodeWithText("ZIP не прошёл проверку. Скачайте совместимый ZIP и снова поделитесь им.").assertIsDisplayed()
+            runOnUiThread {
+                assertEquals(listOf("open-unavailable", "too-large", "read-ok"), diagnostic)
+                assertEquals(previousCatalog, androidCatalogStore(context).active().revision)
+                assertArrayEquals(savedSelections, selections.readBytes())
+            }
             runOnUiThread { share { sharedZip("2026-11-29") } }
             onNodeWithText("Ревизия ZIP не новее текущей. Поделитесь более свежим ZIP.").assertIsDisplayed()
             runOnUiThread { share { sharedZip() } }
