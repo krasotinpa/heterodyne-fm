@@ -752,6 +752,15 @@ class EfirScreenTest {
         compose.onNodeWithText("Стоянка").assertIsEnabled()
     }
 
+    @Test fun touchingDisabledPlaybackInterruptsTheParkingTapSeriesWhileDriving() {
+        val actions = mutableListOf<RadioAction>()
+        compose.setContent {
+            EfirScreen(sampleRadio(connected = false, driving = true), actions::add)
+        }
+        compose.onNodeWithText("Старт").assertIsNotEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(RadioAction.CancelParkingTaps), actions) }
+    }
+
     @Test fun drivingHidesSeekWithoutMovingNeighborsAndParkingRestoresActions() {
         val driving = mutableStateOf(false)
         val transition = mutableStateOf(TuningPhase.Idle)

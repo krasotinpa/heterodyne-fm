@@ -99,6 +99,14 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
     fun selectCatalog(station: CatalogStationView) {
         if (region != null) send(RadioAction.SelectStation(region, StationRef.Catalog(station.id)))
     }
+    // Scrolling and opening the selection popup can stay entirely inside Compose.
+    val currentSend by rememberUpdatedState(send)
+    val interrupt = if (!blocked) Modifier else Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            currentSend(RadioAction.CancelParkingTaps)
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Background)) {
         val windowWidth = maxWidth.value
         val compact = maxHeight.value < DesignTokens.number("breakpoint.compactHeight")
@@ -215,7 +223,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         else Spacer(Modifier.height(efirDp("rds.height")).testTag("rds-reserved"))
                     }
                     Control(if (playing) "Стоп" else "Старт", canPlay, { send(playAction) },
-                        Modifier.size(panelDp(120).coerceAtLeast(86.dp), keyHeight),
+                        Modifier.size(panelDp(120).coerceAtLeast(86.dp), keyHeight).then(interrupt),
                         selected = playing, outlined = true, playback = playing, panelScale = keyScale)
                     // Reserve the same width in every state. Hidden buttons must also reject taps.
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -244,14 +252,6 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         faded = blocked, parkShowLabel = state.settings.parkShowLabel, parkLargeIcon = state.settings.parkLargeIcon, description = "Стоянка")
                 }
                 if (separateStatus) Status()
-            }
-            // Scrolling and opening the selection popup can stay entirely inside Compose.
-            val currentSend by rememberUpdatedState(send)
-            val interrupt = if (!blocked) Modifier else Modifier.pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    currentSend(RadioAction.CancelParkingTaps)
-                }
             }
             Row(Modifier.weight(1f).testTag("efir-body").then(interrupt), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 EdgeControls(Direction.Down, state.enabled, send, Modifier.fillMaxHeight().width(sideWidth), gap, keyScale)
