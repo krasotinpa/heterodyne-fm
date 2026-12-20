@@ -28,6 +28,15 @@ interface AudioSource {
     fun close()
 }
 
+data class AudioWriteTiming(
+    val trackSizeAtOpen: Int,
+    val requestedFrames: Int,
+    val acceptedFrames: Int,
+    val calls: Int,
+    val maxCallUs: Long,
+    val cpuUs: Long,
+)
+
 interface AudioSink {
     fun setVolume(volume: Float)
     fun mute() { setVolume(0f) }
@@ -35,6 +44,7 @@ interface AudioSink {
     fun write(bytes: ByteArray, offset: Int, length: Int)
     fun play()
     fun bufferedFrames(): Long = 0
+    fun lastWriteTiming(): AudioWriteTiming? = null
     fun underruns(): Int
     fun release()
 }
@@ -75,10 +85,15 @@ class AudioPlayback(
     private var timedOut = false
     private var lastRead = 0L
     private var lastReadStartedPlaying = false
+    private var trackAfter = 0L
+    private val fmSource = source as? FmPcmSource
+    private data class FmPause(
+        val pcm: FmPcmDiagnostics, val trackAfter: Long?, val write: AudioWriteTiming?,
+    )
     private data class PauseRecord(
         val gapMs: Long, val elapsedMs: Long, val context: String,
         val readNs: Long, val writeNs: Long, val otherNs: Long,
-        val framesBeforeWrite: Long, val underruns: Int,
+        val framesBeforeWrite: Long, val underruns: Int, val fm: FmPause?,
     )
     // A latest-wins slot is enough: diagnostics need the latest context, while
     // longPauses counts every violation. Replacing old records never blocks audio.
@@ -149,9 +164,13 @@ class AudioPlayback(
             snapshot = snapshot.copy(longPauses = snapshot.longPauses + 1)
             val context = try { pauseContext(now / 1_000_000) }
                 catch (_: Throwable) { "контекст недоступен" }
+            val fm = fmSource?.diagnostics()?.let { pcm ->
+                val wrote = loop.framesBeforeWrite >= 0
+                FmPause(pcm, trackAfter.takeIf { wrote }, if (wrote) sink.lastWriteTiming() else null)
+            }
             pendingPause.set(PauseRecord(gap, (now - (playingSince ?: now)) / 1_000_000,
                 context, loop.readNs, loop.writeNs, gapNs - loop.readNs - loop.writeNs,
-                loop.framesBeforeWrite, snapshot.underruns))
+                loop.framesBeforeWrite, snapshot.underruns, fm))
         }
         val count = loop.receive()
         val maxGap = maxOf(snapshot.maxReadGapMs, gap)
@@ -162,7 +181,10 @@ class AudioPlayback(
             return
         }
         if (stopRequested) return
-        if (loop.playing) minimum = minOf(minimum, loop.minBufferedFrames, sink.bufferedFrames())
+        if (loop.playing) {
+            trackAfter = sink.bufferedFrames()
+            minimum = minOf(minimum, loop.minBufferedFrames, trackAfter)
+        }
         snapshot = snapshot.copy(bytes = loop.bytes, badPackets = loop.badSeen,
             realignments = maxOf(loop.realigned, 0),
             underruns = if (count > 0 || loop.playing) sink.underruns() else snapshot.underruns,
@@ -196,9 +218,19 @@ class AudioPlayback(
         val pause = pendingPause.getAndSet(null) ?: return
         lastPauseLog = now
         val buffer = if (pause.framesBeforeWrite >= 0) "${pause.framesBeforeWrite} кадров" else "без записи"
+        val fm = pause.fm?.let {
+            val pcm = it.pcm
+            val write = it.write?.let { timing ->
+                " trackSizeAtOpen=${timing.trackSizeAtOpen} requested=${timing.requestedFrames} accepted=${timing.acceptedFrames}" +
+                    " calls=${timing.calls} maxCallUs=${timing.maxCallUs} writeCpuUs=${timing.cpuUs}"
+            }.orEmpty()
+            ", SDR6 trackAfter=${it.trackAfter ?: "-"}$write" +
+                " pcmAfterRead=${pcm.afterRead} pcmQueued=${pcm.queued} pcmDropped=${pcm.dropped}" +
+                " iqBlocks=${pcm.iqBlocks} iqBytes=${pcm.iqBytes}"
+        }.orEmpty()
         safeLog("audio pause: ${pause.gapMs} мс, с начала Playing ${pause.elapsedMs / 1000.0} с, ${pause.context}, " +
             "чтение=${pause.readNs / 1000} мкс, запись=${pause.writeNs / 1000} мкс, " +
-            "остаток=${pause.otherNs / 1000} мкс, перед записью=$buffer, underrun=${pause.underruns}")
+            "остаток=${pause.otherNs / 1000} мкс, перед записью=$buffer, underrun=${pause.underruns}$fm")
     }
 
     fun acknowledgeDetach() { moduleDetached = false }
