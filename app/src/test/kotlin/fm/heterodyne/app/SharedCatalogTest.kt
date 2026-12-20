@@ -27,7 +27,13 @@ class SharedCatalogTest {
         lateinit var file: File
         override fun onCreate() = true
         override fun getType(uri: Uri) = "application/zip"
-        override fun openFile(uri: Uri, mode: String) = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        var openTestFile: (() -> ParcelFileDescriptor?)? = null
+        var opens = 0
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+            opens++
+            val open = openTestFile
+            return if (open == null) ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) else open()
+        }
         override fun insert(uri: Uri, values: ContentValues?) = null
         override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
         override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
@@ -82,5 +88,29 @@ class SharedCatalogTest {
         assertThrows(IllegalArgumentException::class.java) { share().readSharedCatalog(resolver, signal) }
         provider.file = context.cacheDir.resolve("missing.zip")
         assertThrows(FileNotFoundException::class.java) { share().readSharedCatalog(resolver, signal) }
+    }
+
+    @Test fun shareDiagnosticsSeparateRejectedIntentFromProviderAndStreamFailures() {
+        val zip = context.cacheDir.resolve("fixture.zip").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val provider = provide(zip)
+        val results = mutableListOf<String>()
+        fun read(intent: Intent = share()) = intent.readSharedCatalog(resolver, signal, results::add)
+
+        assertThrows(IllegalArgumentException::class.java) { read(share().setFlags(0)) }
+        assertThrows(IllegalArgumentException::class.java) { read(share().setType("private/not-a-zip")) }
+        assertThrows(IllegalArgumentException::class.java) { read(share().putExtra(Intent.EXTRA_STREAM, Uri.fromFile(zip))) }
+        assertEquals(0, provider.opens)
+
+        provider.openTestFile = { throw SecurityException("content://private-name/Downloads/secret.zip") }
+        assertThrows(SecurityException::class.java) { read() }
+        provider.openTestFile = { throw FileNotFoundException("private file name") }
+        assertThrows(FileNotFoundException::class.java) { read() }
+        provider.openTestFile = { null }
+        assertThrows(IllegalArgumentException::class.java) { read() }
+        provider.openTestFile = null
+        assertArrayEquals(byteArrayOf(1, 2, 3), read())
+
+        assertEquals(listOf("read-flag-missing", "mime-rejected", "source-rejected", "access-denied",
+            "open-unavailable", "descriptor-missing", "read-ok"), results)
     }
 }

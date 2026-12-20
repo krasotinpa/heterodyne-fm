@@ -12,6 +12,7 @@ class StationsDiagnostics(
 ) {
     internal var changed: () -> Unit = {}
     fun drivingEvent(text: String) { usb.probeEvent(text) }
+    internal fun catalogShareEvent(code: String) { usb.probeEvent("catalog-share result=$code") }
 
     val audioCounters get() = usb.audioCounters
     val developerMode: DeveloperMode
