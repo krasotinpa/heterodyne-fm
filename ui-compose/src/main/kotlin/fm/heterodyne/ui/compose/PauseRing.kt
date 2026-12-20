@@ -28,7 +28,7 @@ internal fun showsPauseRing(snapshot: TuningView, direction: Direction) =
 
 @Composable
 internal fun SeekControl(direction: Direction, transition: TuningView, connected: Boolean,
-                         enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+                         enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, keyScale: Float = 1f) {
     val pause = transition.pause
     val seeking = transition.phase == TuningPhase.Seeking
     val ring = connected && showsPauseRing(transition, direction)
@@ -48,16 +48,16 @@ internal fun SeekControl(direction: Direction, transition: TuningView, connected
     val description = if (ring && !seeking && remaining > 0) timer!!.description()
         else "Поиск ${direction.arrow()}"
     Control(direction.arrow(), enabled,
-        onClick, modifier.then(if (ring) Modifier.testTag("pause-ring-$direction").pauseRing(fraction, if (seeking) (elapsed % 1000) / 1000f else 0f, color) else Modifier),
-        description = description)
+        onClick, modifier.then(if (ring) Modifier.testTag("pause-ring-$direction").pauseRing(fraction, if (seeking) (elapsed % 1000) / 1000f else 0f, color, keyScale) else Modifier),
+        description = description, panelScale = keyScale)
 }
 
 /** Stroke follows the rounded button perimeter; a wrapped segment keeps the seeking arc continuous. */
-private fun Modifier.pauseRing(fraction: Float, rotation: Float, color: Color) = drawWithContent {
+private fun Modifier.pauseRing(fraction: Float, rotation: Float, color: Color, keyScale: Float) = drawWithContent {
     drawContent()
     val stroke = tokenDp("line.focus").toPx()
     val inset = stroke / 2
-    val path = Path().apply { addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), CornerRadius((tokenDp("radius.m").toPx() - inset).coerceAtLeast(0f)))) }
+    val path = Path().apply { addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), CornerRadius(((tokenDp("radius.m") * keyScale).toPx() - inset).coerceAtLeast(0f)))) }
     val measure = PathMeasure().apply { setPath(path, false) }
     val start = rotation * measure.length
     val end = start + fraction.coerceIn(0f, 1f) * measure.length
