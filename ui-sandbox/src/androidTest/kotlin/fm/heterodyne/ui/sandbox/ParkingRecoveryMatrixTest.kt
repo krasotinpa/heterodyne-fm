@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asAndroidBitmap
 import android.graphics.Bitmap
+import android.provider.Settings
+import android.view.WindowInsets
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -108,7 +110,7 @@ class ParkingRecoveryMatrixTest {
         shown("Сервис").performClick()
         shown("Диагностика").performClick()
         shown("Версия приложения")
-        ui.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2048 байт")
+        ui.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2,0 КБ")
             .performScrollTo().assertIsDisplayed()
         capture("diagnostics")
         ui.onNodeWithText("Инструменты").performScrollTo().assertIsDisplayed().performClick()
@@ -154,6 +156,14 @@ class ParkingRecoveryMatrixTest {
             }
         }
 
+        fun awaitKeyboard(visible: Boolean) {
+            ui.waitUntil(timeoutMillis = 5_000) {
+                ui.runOnIdle {
+                    ui.activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime()) == visible
+                }
+            }
+        }
+
         fun navigate(title: String) {
             ui.onNode(hasText(title) and hasAnyAncestor(hasTestTag("parking-menu")))
                 .assertIsDisplayed().performClick().assertIsSelected()
@@ -174,10 +184,17 @@ class ParkingRecoveryMatrixTest {
         capturePanel("station-form")
         ui.onNodeWithTag("station-name").performTextReplacement("Новая Станция")
         ui.onNodeWithTag("station-frequency").performClick().assertIsFocused().performTextReplacement("200,0")
+        val expectsKeyboard = ui.runOnIdle {
+            Settings.Secure.getInt(ui.activity.contentResolver, "show_ime_with_hard_keyboard", 0) != 0
+        }
+        // The IME show request can still be queued when the compose actions complete.
+        if (expectsKeyboard) awaitKeyboard(visible = true)
         shown("Сохранить Станцию").performClick()
         shown("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
         capturePanel("station-error")
         shown("Отмена").performClick()
+        failureEvidence.mark("Дождаться закрытия клавиатуры")
+        awaitKeyboard(visible = false)
         navigate("Приём и звук")
         ui.onNodeWithTag("autostart-switch").assertIsDisplayed()
         capturePanel("receive")

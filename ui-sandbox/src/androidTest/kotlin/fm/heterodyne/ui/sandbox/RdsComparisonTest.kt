@@ -43,21 +43,15 @@ class RdsComparisonTest {
         text("Сценарии").performClick()
         text("Сравнение длинных полей RDS").performClick()
         if (args.getString("theme") == "light") text("Сменить тему").performClick()
+        assertPlaybackLabelFits("Старт")
         val firstControls = controls(playing = false)
         tag("efir-rds").assertIsDisplayed().assertTextContains("MAYAK FM", substring = true)
         tag("efir-rds").assertTextContains("Синтетическое сообщение", substring = true)
-        val line = tag("efir-rds")
-        val results = mutableListOf<TextLayoutResult>()
-        line.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        val layout = results.single()
-        assertTrue("RadioText must be at least 20 sp", layout.layoutInput.style.fontSize.value >= 20f)
-        assertTrue("The synthetic message must overflow the visible line",
-            layout.size.width > line.fetchSemanticsNode().boundsInRoot.width)
-        assertTrue("The line must show the full height of its glyphs",
-            layout.getLineBottom(0) <= line.fetchSemanticsNode().boundsInRoot.height + 0.5f)
+        assertRdsLineFits(tag("efir-rds"), overflowing = true)
         capture("marquee")
         text("Статично").performClick()
         tag("efir-rds").assertTextEquals("MAYAK FM")
+        assertRdsLineFits(tag("efir-rds"))
         assertEquals(firstControls, controls(playing = false))
         capture("static")
         text("Полный текст").assertDoesNotExist()
@@ -83,13 +77,16 @@ class RdsComparisonTest {
         next()
         tag("efir-frequency").assertTextEquals("101,2")
         tag("efir-rds").assertDoesNotExist()
+        assertPlaybackLabelFits("Стоп")
         val secondControls = controls(playing = true)
         capture("new-station")
         next()
         tag("efir-rds").assertIsDisplayed().assertTextEquals("ORBIT FM")
+        assertRdsLineFits(tag("efir-rds"))
         assertEquals(secondControls, controls(playing = true))
         text("Бегущая строка").performClick()
         tag("efir-rds").assertIsDisplayed().assertTextContains("ORBIT FM", substring = true)
+        assertRdsLineFits(tag("efir-rds"))
         assertEquals(secondControls, controls(playing = true))
     }
 
@@ -130,6 +127,33 @@ class RdsComparisonTest {
         } finally {
             ui.mainClock.autoAdvance = true
         }
+    }
+
+    private fun assertPlaybackLabelFits(label: String) {
+        val text = ui.onNode(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+            useUnmergedTree = true)
+        val results = mutableListOf<TextLayoutResult>()
+        text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        assertEquals("The whole playback label must fit on one line: $label", label.length,
+            layout.getLineEnd(0, visibleEnd = true))
+        val bounds = text.fetchSemanticsNode().boundsInRoot
+        assertTrue("The whole playback label must fit within its bounds: $label",
+            layout.getLineRight(0) <= bounds.width + 0.5f && layout.getLineBottom(0) <= bounds.height + 0.5f)
+    }
+
+    private fun assertRdsLineFits(line: SemanticsNodeInteraction, overflowing: Boolean = false) {
+        val results = mutableListOf<TextLayoutResult>()
+        line.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        val bounds = line.fetchSemanticsNode().boundsInRoot
+        assertEquals("RDS text size in sp", 22f, layout.layoutInput.style.fontSize.value, 0f)
+        if (overflowing) {
+            assertTrue("The synthetic message must overflow the visible line", layout.size.width > bounds.width)
+        }
+        val lineBottom = layout.getLineBottom(0)
+        assertTrue("The line must show the full height of its glyphs ($lineBottom px in ${bounds.height} px)",
+            lineBottom <= bounds.height + 0.5f)
     }
 
     private fun capture(scene: String) {
