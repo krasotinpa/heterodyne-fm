@@ -51,6 +51,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
@@ -148,7 +154,16 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val seekKeyWidth = (maxWidth / 1200 * tokenDp("size.seekButton.width").value)
             .coerceIn(56.dp, tokenDp("size.seekButton.width") * keyScale)
         val seekGap = tokenDp("space.plateGap") * keyScale
-        val topHeight = maxOf(panelDp(117), keyHeight + if (state.diagnostics.developerEnabled) 24.dp else 8.dp,
+        val titleScale = scale.coerceAtLeast(.82f)
+        val rdsStyle = designTextStyle("efirStatus", colors["text"])
+        val rdsStackHeight = if (Feature.Rds in state.receiver.features) {
+            with(LocalDensity.current) {
+                val title = designTextStyle("efirTitle", colors["text"]).lineHeight * titleScale
+                val status = if (separateStatus) 0.sp else designTextStyle("efirStatus", Muted).lineHeight
+                title.toDp() + status.toDp() + rdsStyle.lineHeight.toDp()
+            }
+        } else 0.dp
+        val topHeight = maxOf(rdsStackHeight, panelDp(117), keyHeight + if (state.diagnostics.developerEnabled) 24.dp else 8.dp,
             if (large && !separateStatus) 100.dp else 0.dp) +
             (if (separateStatus) if (large) 34.dp else 28.dp else 0.dp)
         val heading = maxOf(panelDp(32), with(LocalDensity.current) { (22 * cardScale).sp.toDp() })
@@ -166,15 +181,25 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         @Composable fun Status() {
             val status = reason ?: operation ?: regionName
                 ?: if (screen.loaded && region == null) "Город не выбран" else "—"
-            BasicText(status, Modifier.testTag("efir-status").semantics {
-                liveRegion = LiveRegionMode.Polite
-                if (state.disabledReason == DisabledReason.Unconfirmed) stateDescription = "Перестройка не подтверждена"
-            },
-                style = designTextStyle(if (reason != null) "efirReason" else "efirStatus", when {
-                    reason != null -> LocalAppearanceColors.current["danger"]
-                    transition.phase == TuningPhase.Waiting || transition.phase == TuningPhase.Seeking -> Accent
-                    else -> Muted
-                }), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val style = designTextStyle(if (reason != null) "efirReason" else "efirStatus", when {
+                reason != null -> colors["danger"]
+                transition.phase == TuningPhase.Waiting || transition.phase == TuningPhase.Seeking -> Accent
+                else -> Muted
+            })
+            BoxWithConstraints {
+                val text = if (reason == null && operation == null && regionName != null &&
+                    state.playback.status == PlaybackStatus.Playing
+                ) {
+                    val onAir = "$status · Эфир"
+                    val measurement = rememberTextMeasurer().measure(onAir, style, maxLines = 1,
+                        constraints = Constraints(maxWidth = constraints.maxWidth))
+                    if (measurement.hasVisualOverflow) status else onAir
+                } else status
+                BasicText(text, Modifier.testTag("efir-status").semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    if (state.disabledReason == DisabledReason.Unconfirmed) stateDescription = "Перестройка не подтверждена"
+                }, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         Column(Modifier.fillMaxSize().clip(frame)
             .background(colors["edge"])
@@ -186,18 +211,18 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             .padding(horizontal = inset - panelDp(9), vertical = verticalInset - panelDp(9)),
             verticalArrangement = Arrangement.spacedBy(spacing)) {
             Column(Modifier.fillMaxWidth().height(topHeight).testTag("efir-topbar")) {
-                Row(Modifier.fillMaxWidth().weight(1f),
+                Row(Modifier.fillMaxWidth().weight(1f).padding(start = panelDp(6)),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(panelDp(16).coerceAtLeast(16.dp))) {
                     val frequencySize = (77 * scale).coerceAtLeast(54f)
-                    val titleScale = scale.coerceAtLeast(.82f)
+                    val frequencyInk = if (faded) colors["disabledText"] else bandScaleInk(colors)
                     Row(Modifier.widthIn(min = panelDp(if (windowWidth < 1100f) 226 else 268)), horizontalArrangement = Arrangement.spacedBy(panelDp(9))) {
                         BasicText(displayed?.frequencyKhz?.let(::frequencyText) ?: "—",
                             Modifier.testTag("efir-frequency").alignByBaseline(), maxLines = 1,
-                            style = designTextStyle("freq", if (faded) colors["disabledText"] else Accent)
-                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp))
+                            style = designTextStyle("freq", frequencyInk)
+                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-3 * scale).sp))
                         if (displayed != null) {
                             BasicText("МГц", Modifier.alignByBaseline(), maxLines = 1,
-                                style = designTextStyle("efirStatus", if (faded) colors["disabledText"] else Accent)
+                                style = designTextStyle("efirStatus", frequencyInk)
                                     .scaled(keyScale))
                         }
                     }
@@ -206,7 +231,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             Modifier.testTag("efir-name"),
                             style = designTextStyle(if (displayed == null) "efirStatus" else "efirTitle",
                                 colors[if (saved) "disabledText" else "text"]).scaled(titleScale),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = if (displayed == null) 2 else 1, overflow = TextOverflow.Ellipsis)
                         if (!separateStatus) Status()
                         val fields = transition.rds?.takeIf { Feature.Rds in state.receiver.features && connected && confirmed != null &&
                             transition.targetKhz == null && (transition.phase == TuningPhase.Idle || transition.phase == TuningPhase.CommandPause) }
@@ -217,12 +242,18 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         } }
                         val rt = fields?.radioText?.trim()?.replace('\n', ' ')?.replace('\r', ' ')?.takeIf { it.isNotEmpty() }
                         val staticPreview = LocalStaticRdsPreview.current
-                        val line = if (staticPreview) ps.orEmpty() else listOfNotNull(ps, rt).joinToString(" · ")
-                        if (staticPreview && line.isNotEmpty()) {
-                            BasicText(line, Modifier.height(efirDp("rds.height")).testTag("efir-rds"),
-                                style = designTextStyle("body", Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else if (line.isNotEmpty()) key(line) { RdsLine(line) }
-                        else Spacer(Modifier.height(efirDp("rds.height")).testTag("rds-reserved"))
+                        if (staticPreview && ps != null) {
+                            BasicText(ps, Modifier.testTag("efir-rds"),
+                                style = rdsStyle.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (!staticPreview && (ps != null || rt != null)) {
+                            val line = buildAnnotatedString {
+                                if (ps != null) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(ps) }
+                                if (ps != null && rt != null) append(" · ")
+                                if (rt != null) append(rt)
+                            }
+                            key(line) { RdsLine(line, rdsStyle) }
+                        } else Spacer(Modifier.testTag("rds-reserved"))
                     }
                     Control(if (playing) "Стоп" else "Старт", canPlay, { send(playAction) },
                         Modifier.size(panelDp(120).coerceAtLeast(86.dp), keyHeight).then(interrupt),
@@ -359,23 +390,21 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
 }
 
 @Composable
-private fun RdsLine(line: String) {
+private fun RdsLine(line: AnnotatedString, style: TextStyle) {
     var widthPx by remember { mutableIntStateOf(0) }
     val width = with(LocalDensity.current) { widthPx.coerceAtLeast(1).toDp() }
-    BasicText(line, Modifier.height(efirDp("rds.height")).testTag("efir-rds").basicMarquee(
-        iterations = DesignTokens.number("motion.rdsMarqueeRepeat").toInt(), spacing = MarqueeSpacing(0.dp),
-        repeatDelayMillis = 0, initialDelayMillis = 0, velocity = width * (1000f / DesignTokens.number("motion.rdsMarqueeMs"))),
-        style = designTextStyle("body", Muted), softWrap = false, maxLines = 1, onTextLayout = { widthPx = it.size.width })
+    val gap = 24.dp
+    val velocity = (width + gap) * (1000f / DesignTokens.number("motion.rdsMarqueeMs"))
+    BasicText(line, Modifier.testTag("efir-rds").basicMarquee(
+        iterations = DesignTokens.number("motion.rdsMarqueeRepeat").toInt(), spacing = MarqueeSpacing(gap),
+        repeatDelayMillis = 0, initialDelayMillis = 0, velocity = velocity),
+        style = style, softWrap = false, maxLines = 1, onTextLayout = { widthPx = it.size.width })
 }
 
 private fun androidx.compose.ui.text.TextStyle.scaled(scale: Float) =
     copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
 
 internal fun tokenDp(path: String) = DesignTokens.number(path).dp
-
-@Composable
-private fun efirDp(path: String) =
-    tokenDp("size.$path" + if (LocalDensity.current.fontScale > 1f) "Large" else "")
 
 @Composable
 private fun EdgeControls(direction: Direction, enabled: Set<Control>, send: (RadioAction) -> Unit,

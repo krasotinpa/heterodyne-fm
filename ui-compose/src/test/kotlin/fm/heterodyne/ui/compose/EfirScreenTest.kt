@@ -481,7 +481,7 @@ class EfirScreenTest {
         assertTrue(!bounds.overlaps(compose.onNodeWithTag("catalog-grid").fetchSemanticsNode().boundsInRoot))
     }
 
-    @Test fun connectionAndRegionStatusesReserveRds() {
+    @Test fun connectionAndRegionStatusesShowWithoutRds() {
         val connection = mutableStateOf(Connection.Disconnected)
         compose.setContent {
             EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(TuningPhase.Idle, null, station(87500)), connection.value == Connection.Observing, connectionState = connection.value), {})
@@ -495,7 +495,7 @@ class EfirScreenTest {
             assertEquals(if (state == Connection.Observing) DesignTokens.number("font.style.efirStatus.size") else 24f,
                 results.single().layoutInput.style.fontSize.value)
             compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(92.dp)
-            compose.onNodeWithTag("rds-reserved").assertHeightIsEqualTo(tokenDp("size.rds.height"))
+            compose.onNodeWithTag("efir-rds").assertDoesNotExist()
         }
     }
 
@@ -511,7 +511,7 @@ class EfirScreenTest {
         compose.onNodeWithText("Станция ◀").assertIsNotEnabled()
         compose.onNodeWithText("Станция ▶").assertIsNotEnabled()
         compose.onNodeWithText("Справочная", substring = true).assertIsEnabled()
-        compose.onNodeWithTag("rds-reserved").assertHeightIsEqualTo(tokenDp("size.rds.height"))
+        compose.onNodeWithTag("efir-rds").assertDoesNotExist()
         compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
     }
 
@@ -683,7 +683,7 @@ class EfirScreenTest {
         }
         for (error in listOf(null, DataIssue.Recovered)) {
             compose.runOnIdle { issue.value = error }
-            compose.onNodeWithTag("efir-rds").assertTextEquals("Концерт").assertHeightIsEqualTo(28.dp)
+            compose.onNodeWithTag("efir-rds").assertTextEquals("Концерт").assertHeightIsAtLeast(28.dp)
             compose.onNodeWithText("Поиск").assertDoesNotExist()
             compose.onNodeWithText("РАЗРАБОТЧИК").assertIsDisplayed()
             compose.onNodeWithTag("efir-status").assertTextEquals("Москва")

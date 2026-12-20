@@ -1,11 +1,22 @@
 package fm.heterodyne.ui.sandbox
 
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performClick as clickNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import fm.heterodyne.testing.UiFailureEvidence
+import fm.heterodyne.ui.compose.RadioSnapshot
+import fm.heterodyne.ui.contract.Palette
+import fm.heterodyne.ui.contract.PsDisplay
+import fm.heterodyne.ui.contract.RdsTextView
+import fm.heterodyne.ui.contract.ResolvedTheme
 import org.junit.rules.RuleChain
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +46,15 @@ class RdsComparisonTest {
         val firstControls = controls(playing = false)
         tag("efir-rds").assertIsDisplayed().assertTextContains("MAYAK FM", substring = true)
         tag("efir-rds").assertTextContains("Синтетическое сообщение", substring = true)
+        val line = tag("efir-rds")
+        val results = mutableListOf<TextLayoutResult>()
+        line.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        assertTrue("RadioText must be at least 20 sp", layout.layoutInput.style.fontSize.value >= 20f)
+        assertTrue("The synthetic message must overflow the visible line",
+            layout.size.width > line.fetchSemanticsNode().boundsInRoot.width)
+        assertTrue("The line must show the full height of its glyphs",
+            layout.getLineBottom(0) <= line.fetchSemanticsNode().boundsInRoot.height + 0.5f)
         capture("marquee")
         text("Статично").performClick()
         tag("efir-rds").assertTextEquals("MAYAK FM")
@@ -71,6 +91,45 @@ class RdsComparisonTest {
         text("Бегущая строка").performClick()
         tag("efir-rds").assertIsDisplayed().assertTextContains("ORBIT FM", substring = true)
         assertEquals(secondControls, controls(playing = true))
+    }
+
+    @Test fun shortTextStaysStillWhileLongTextMoves() {
+        val args = InstrumentationRegistry.getArguments()
+        val initial = initialSnapshot(Scenario.RdsComparison)
+        val theme = if (args.getString("theme") == "light") ResolvedTheme.Light else ResolvedTheme.Dark
+        val short = "Концерт"
+        val long = "Синтетическое сообщение: следующая нота прозвучит после паузы. Вечерний концерт завершён."
+        val state = mutableStateOf(initial.copy(
+            settings = initial.settings.copy(resolvedTheme = theme, palette = Palette.Amber, psDisplay = PsDisplay.Always),
+            tuning = initial.tuning.copy(rds = RdsTextView("MAYAK FM", short)),
+        ))
+        ui.activityRule.scenario.onActivity { activity ->
+            args.getString("scale")?.let { assertEquals(it.toFloat(), activity.resources.configuration.fontScale, 0.01f) }
+            activity.setContent { RadioSnapshot(state.value, {}) }
+        }
+
+        val line = ui.onNodeWithTag("efir-rds")
+        fun frame() = line.captureToImage().asAndroidBitmap()
+        val firstShort = frame()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.mainClock.advanceTimeBy(6_000)
+            assertTrue("A line that fits must stay still", firstShort.sameAs(frame()))
+            capture("short-amber")
+            ui.runOnIdle { state.value = state.value.copy(tuning = state.value.tuning.copy(rds = RdsTextView("MAYAK FM", long))) }
+            ui.mainClock.advanceTimeBy(64)
+            val firstLong = frame()
+            capture("long-amber-start")
+            ui.mainClock.advanceTimeBy(6_000)
+            val middle = frame()
+            assertTrue("The overflowing line must move", !firstLong.sameAs(middle))
+            capture("long-amber-middle")
+            ui.mainClock.advanceTimeBy(8_500)
+            assertTrue("The text must continue to move through the first pass", !middle.sameAs(frame()))
+            capture("long-amber-end")
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
     }
 
     private fun capture(scene: String) {
