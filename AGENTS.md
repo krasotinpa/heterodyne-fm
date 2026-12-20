@@ -7,7 +7,7 @@
 3. Перед изменением поведения прочитай [требования](docs/requirements.md). Перед реализацией кода прочитай [план](docs/plans/implementation-plan.md) и [архитектуру](docs/architecture.md). Учитывай `CONTEXT.md` и относящиеся к задаче ADR.
 4. Для протокола прочитай [заметки](docs/research/hardware-protocol-notes.md) и [анализ захвата](evidence/capture-analysis.md).
 5. Перед доступом к оборудованию прочитай [руководство](docs/safe-capture-guide.md) и нужный [этап проверки](docs/plans/research-plan.md).
-6. Для отдельного тикета в [GitHub Issues](docs/agents/issue-tracker.md) выполни [начало задачи](docs/agents/codex-implementation.md#начало-задачи). Перед запуском очереди проверь все открытые Issues по [правилам меток](docs/agents/triage-labels.md#подготовка-очереди). Выполняй по одному доступному тикету в чистом контексте.
+6. Для отдельного тикета в [GitHub Issues](docs/agents/issue-tracker.md) выполни [начало задачи](docs/agents/codex-implementation.md#начало-задачи). При подготовке или запуске очереди проверь все открытые Issues по [правилам меток](docs/agents/triage-labels.md#подготовка-очереди). Выполняй по одному доступному тикету в чистом контексте.
 
 Для обзора состояния проекта используй [handoff.md](docs/agents/handoff.md).
 
