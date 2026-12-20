@@ -101,6 +101,36 @@ class SdrUsbPermissionTest {
         assertEquals(1, usb.requests.size)
     }
 
+    @Test fun aDeniedRequestIsNotRepeatedAfterAnAmbiguousInventoryBecomesUnique() = withUsb {
+        val first = device("first")
+        val second = device("second")
+        usb.addOrUpdateUsbDevice(first, false)
+        scan()
+        usb.addOrUpdateUsbDevice(second, false)
+        reply(granted = false)
+        assertEquals(ConnectionState.Disconnected, observed)
+        detach(second)
+        assertEquals(1, usb.requests.size)
+        adapter.retry()
+        settle()
+        assertEquals(2, usb.requests.size)
+    }
+
+    @Test fun switchingKindsDoesNotRetryForTheSameDeniedDevice() = withUsb(includeModule = true) {
+        val first = device("first")
+        usb.addOrUpdateUsbDevice(first, false)
+        scan()
+        reply(granted = false)
+        adapter.selectReceiver(fm.heterodyne.app.receiver.ReceiverKind.Module, { true }) { true }
+        settle()
+        adapter.selectReceiver(SdrProfile.kind, { true }) { true }
+        settle()
+        assertEquals(1, usb.requests.size)
+        adapter.retry()
+        settle()
+        assertEquals(2, usb.requests.size)
+    }
+
     @Test fun permissionAdmissionRechecksInventoryAfterDiscovery() = withUsb {
         val matching = device("first")
         val second = device("second")
@@ -122,11 +152,12 @@ class SdrUsbPermissionTest {
             assertTrue(usb.requests.isEmpty())
         }
 
-    private fun withUsb(initiallyPermitted: UsbDevice? = null, run: Harness.() -> Unit) = Harness(initiallyPermitted).run {
-        try { run() } finally { adapter.close(); settle() }
-    }
+    private fun withUsb(initiallyPermitted: UsbDevice? = null, includeModule: Boolean = false, run: Harness.() -> Unit) =
+        Harness(initiallyPermitted, includeModule).run {
+            try { run() } finally { adapter.close(); settle() }
+        }
 
-    private class Harness(initiallyPermitted: UsbDevice?) {
+    private class Harness(initiallyPermitted: UsbDevice?, includeModule: Boolean) {
         val context = RuntimeEnvironment.getApplication()
         val usb: Usb = Shadow.extract(context.getSystemService(UsbManager::class.java))
         var observed: ConnectionState? = null
@@ -139,7 +170,9 @@ class SdrUsbPermissionTest {
         }
         val adapter = AndroidUsbAdapter(context, stationChanged = { _, _, _ -> error("Discovery tuned the radio") },
             observed = { observed = it.connection }, audioChanged = {}, focusChanged = {},
-            autostartPlayback = { error("Discovery started playback") }, profiles = ReceiverProfiles(listOf(SdrProfile)), worker = worker)
+            autostartPlayback = { error("Discovery started playback") },
+            profiles = if (includeModule) ReceiverProfiles.Module.withProfile(SdrProfile) else ReceiverProfiles(listOf(SdrProfile)),
+            worker = worker)
         init {
             if (initiallyPermitted != null) usb.addOrUpdateUsbDevice(initiallyPermitted, true)
             adapter.start()

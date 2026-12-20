@@ -358,7 +358,11 @@ class ApplicationAdapter internal constructor(
         is RadioAction.SelectRegion -> RejectReason.StaleContext.takeIf { stations.regions.none { it.id == action.id } }
         is RadioAction.DeleteObsoleteRegion -> RejectReason.StaleContext.takeIf { stations.regions.none { it.id == action.id && it.obsolete } }
         is RadioAction.ChangeSetting -> when (val change = action.change) {
-            is SettingChange.Receiver -> RejectReason.Unsupported.takeUnless { profiles.any { it.id == change.id } }
+            is SettingChange.Receiver -> when {
+                profiles.none { it.id == change.id } -> RejectReason.Unsupported
+                change.bindingToken != null -> RejectReason.StaleContext
+                else -> null
+            }
             is SettingChange.SeekLimit -> if (!isModule) RejectReason.Unsupported else RejectReason.InvalidInput.takeUnless { change.seconds in 10..60 step 5 }
             is SettingChange.Ps -> RejectReason.Unsupported.takeUnless { module.capabilities.rds }
             is SettingChange.TransitionSignal -> RejectReason.Unsupported.takeUnless { isModule }

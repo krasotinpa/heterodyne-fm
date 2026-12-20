@@ -215,7 +215,14 @@ enum class RejectReason {
 data class ActionIssue(val control: Control, val reason: RejectReason)
 
 @JvmInline value class ReceiverId(val value: String)
-data class ReceiverOption(val id: ReceiverId, val displayName: String, val autostartOnReturn: Boolean = true)
+data class ReceiverOption(val id: ReceiverId, val displayName: String, val binding: ManualBinding? = null,
+    val autostartOnReturn: Boolean = true)
+
+sealed interface ManualBinding {
+    data object Unavailable : ManualBinding
+    data class Candidate(val token: Long) : ManualBinding
+    data object Bound : ManualBinding
+}
 
 sealed interface StationRef {
     data class Catalog(val stationId: String) : StationRef
@@ -249,7 +256,7 @@ sealed interface SettingChange {
     data class Autostart(val enabled: Boolean) : SettingChange
     data class SeekLimit(val seconds: Int) : SettingChange
     data class TransitionSignal(val value: SignalChoice) : SettingChange
-    data class Receiver(val id: ReceiverId) : SettingChange
+    data class Receiver(val id: ReceiverId, val bindingToken: Long? = null) : SettingChange
 }
 
 enum class DataIssue { LoadFailed, Recovered, SaveFailed }
@@ -291,6 +298,7 @@ data class AudioMetrics(
 
 `ReceiverId` — непрозрачный стабильный ID профиля. Профиль в списке означает зарегистрированный вид. UI показывает список выбора только при двух и более профилях.
 В Настройках Стоянки выбор вида отправляет `SettingChange.Receiver(id)`. Host повторно проверяет допуск Стоянки перед сменой. Сохранённый `selected` задаёт вид Приёмника. Фактическую готовность показывает `connection` по [R01 и R02](rtl-sdr-v4-spec.md#сопоставление-sdr6-v4).
+Прежние клиенты могут читать поле `binding`. Адаптер публикует `null` и отклоняет ненулевой `bindingToken` как `StaleContext`.
 `autostartOnReturn` определяет пояснение условия автозапуска в настройках. Для SDR6 действует повторное ручное открытие приложения с готовым Приёмником.
 
 `Control` задаёт ключи действий в таблице. UI использует их для представления, а Adapter проверяет аргументы и условия вызова. `ActionIssue` сообщает последний актуальный отказ после постановки в очередь. Он связан с семейством операции и текущим контекстом, включая активную цель, когда она существует. Новый запрос этого семейства, смена профиля или выход из контекста снимают прошлый отказ. UI локализует причины и сохраняет несохранённый ввод.

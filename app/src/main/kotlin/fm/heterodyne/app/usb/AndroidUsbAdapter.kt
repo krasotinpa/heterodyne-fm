@@ -359,8 +359,10 @@ class AndroidUsbAdapter(
                             val id = activeDeviceId ?: return@execute
                             if (selection.selectedKind == SdrProfile.kind) {
                                 if (receiver?.state != ConnectionState.PermissionPending) return@execute
-                                val current = currentSdr(id)
+                                val candidates = manager.deviceList.values.filter { it.isSdrCandidate() }
+                                val current = candidates.singleOrNull()?.takeIf { it.deviceName == id }
                                 if (current == null) {
+                                    if (candidates.any { it.deviceName == id }) blockedSdrId = id
                                     moduleGone(id)
                                     return@execute
                                 }
@@ -500,16 +502,19 @@ class AndroidUsbAdapter(
             launch.cancel()
             // stopAudio ждёт завершения звукового потока до закрытия USB (ADR 0004).
             if (receiver?.stopAudio() == false || !current() || !parked()) return@execute
+            val pendingSdrId = activeDeviceId.takeIf {
+                selection.selectedKind == SdrProfile.kind && receiver?.state == ConnectionState.PermissionPending
+            }
             receiver?.close()
             activeDeviceId = null
             permissionEpoch++
+            if (pendingSdrId != null) blockedSdrId = pendingSdrId
             // Закрытие USB синхронное: движение могло начаться за это время (R28). Тогда остаётся прежний выбор.
             if (!selection.select(kind, parked())) {
                 publishSelection()
                 discover()
                 return@execute
             }
-            blockedSdrId = null
             connectionGeneration++
             launchInstance = null
             publishSelection()
@@ -579,13 +584,17 @@ class AndroidUsbAdapter(
             if (inventoryEpoch != sdrInventoryEpoch.get()) return
             val active = activeDeviceId
             if (active != null) {
-                if (candidate?.deviceId != active) moduleGone(active)
-                else if (selected.state == ConnectionState.Disconnected ||
+                if (candidate?.deviceId != active) {
+                    if (selected.state == ConnectionState.PermissionPending && sdrCandidates.any { it.deviceId == active }) {
+                        blockedSdrId = active
+                    }
+                    moduleGone(active)
+                } else if (selected.state == ConnectionState.Disconnected ||
                     selected.state == ConnectionState.Observing && fixture == null &&
                     !manager.hasPermission(usbCandidates.single())) receiverError()
                 else return
             }
-            if (candidate == null || candidate.deviceId == blockedSdrId) return
+            if (candidate == null) return
             // A previous session may still be releasing its descriptor after a stop timeout.
             if (!selected.stopAudio()) return
             selected.close()
@@ -594,17 +603,18 @@ class AndroidUsbAdapter(
         } else devices.firstOrNull { it.kind == selection.selectedKind } ?: return
         if (selected === controller && controller.deviceId != null && controller.deviceId != profile.deviceId) return
         val isSdr = profile.kind == SdrProfile.kind
-        if (isSdr) connectionGeneration++
+        val sdrDevice = if (isSdr && fixture == null) currentSdr(profile.deviceId) ?: return else null
+        val sdrPermission = sdrDevice != null && manager.hasPermission(sdrDevice)
+        if (isSdr) {
+            if (inventoryEpoch != sdrInventoryEpoch.get() || profile.deviceId == blockedSdrId && !sdrPermission) return
+            connectionGeneration++
+        }
         activeDeviceId = profile.deviceId
         selected.found(profile)
         val token = selected.requestPermission() ?: return
-        val device = if (fixture != null) null else if (isSdr) currentSdr(profile.deviceId) else manager.deviceList[profile.deviceId]
-        if (isSdr && (inventoryEpoch != sdrInventoryEpoch.get() || fixture == null && device == null)) {
-            moduleGone(profile.deviceId)
-            return
-        }
+        val device = if (fixture != null) null else if (isSdr) sdrDevice else manager.deviceList[profile.deviceId]
         if (fixture == null && device == null) return
-        val granted = fixture != null || manager.hasPermission(checkNotNull(device))
+        val granted = fixture != null || if (isSdr) sdrPermission else manager.hasPermission(checkNotNull(device))
         if (isSdr && inventoryEpoch != sdrInventoryEpoch.get()) {
             moduleGone(profile.deviceId)
             return

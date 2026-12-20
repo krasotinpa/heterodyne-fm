@@ -87,6 +87,9 @@ class SdrConnectionTest {
                 connect()
                 assertTrue(send(choose()) is Admission.Rejected)
                 send(RadioAction.EnterParking)
+                assertNull(radio.state.value.receiver.availableProfiles.single { it.id == id }.binding)
+                assertEquals(Admission.Rejected(RejectReason.StaleContext),
+                    send(RadioAction.ChangeSetting(SettingChange.Receiver(id, bindingToken = 17))))
                 assertEquals(Admission.Accepted, send(choose()))
                 send(RadioAction.ExitParking)
                 drainWorker(); idleMain()
@@ -170,4 +173,28 @@ class SdrConnectionTest {
             } finally { close() }
         }
     }
+
+    @Test fun oldObservationCannotStartTheNewSdrSession() {
+        val fake = uninitializedReceiver()
+        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
+            try {
+                connect()
+                session.rememberStation(fm.heterodyne.app.module.Band.FM, 90300) {}
+                session.setLastPlayed(true)
+                drainStorage()
+                module.usb.setFixtureConnected(false)
+                drainWorker()
+                module.usb.setFixtureConnected(true)
+                drainWorker()
+                // The worker has reconnected, but the Activity has not yet received that observation.
+                assertEquals(ConnectionState.Observing, module.moduleState)
+                assertNotEquals(module.generation, module.usb.connectionGeneration)
+                module.openApplication()
+                repeat(5) { drainStorage(); drainWorker(); idleMain(); poll() }
+                assertEquals(ConnectionState.Observing, fake.state)
+                assertTrue(fake.selected.isEmpty())
+            } finally { close() }
+        }
+    }
+
 }

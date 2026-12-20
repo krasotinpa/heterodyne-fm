@@ -113,7 +113,15 @@ enum class Control {
 }
 
 @JvmInline value class ReceiverId(val value: String)
-data class ReceiverOption(val id: ReceiverId, val displayName: String, val autostartOnReturn: Boolean = true)
+data class ReceiverOption(val id: ReceiverId, val displayName: String, val binding: ManualBinding? = null,
+    val autostartOnReturn: Boolean = true)
+
+/** Retained for source compatibility with UI clients using the old attachment flow. */
+sealed interface ManualBinding {
+    data object Unavailable : ManualBinding
+    data class Candidate(val token: Long) : ManualBinding
+    data object Bound : ManualBinding
+}
 
 enum class ThemeChoice { Auto, Dark, Light }
 enum class ResolvedTheme { Dark, Light }
