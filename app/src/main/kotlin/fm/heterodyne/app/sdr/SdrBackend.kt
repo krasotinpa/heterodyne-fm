@@ -15,7 +15,7 @@ private val interfaces = listOf(
     UsbInterfaceDescription(1, 0xff, 0, emptyList(), 0xff, 0xff),
 )
 
-// This generic Realtek map only identifies a candidate. The owner binds it for this attachment.
+// This generic Realtek map identifies a candidate, and may match other hardware.
 internal val SdrProfile = ReceiverProfile(ReceiverKind("rtl-sdr"), "SDR6 V4", 0x0bda, 0x2838) {
     it.interfaces == interfaces
 }

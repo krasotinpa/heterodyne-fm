@@ -35,7 +35,6 @@ class StationsModule(
     private val noFeatures = ReceiverCapabilities(false, false, false, false, false)
     private var observation = ReceiverObservation(0, initialKind, moduleCapabilities.takeIf { initialKind == ReceiverKind.Module },
         ConnectionState.Disconnected, TransitionSnapshot(TransitionState.Disconnected, null, null), AudioState.Stopped)
-    internal val sdrBinding get() = observation.sdrBinding
     val selectedReceiver get() = observation.kind
     val capabilities get() = observation.capabilities ?: noFeatures
     val moduleState get() = observation.connection
@@ -79,17 +78,20 @@ class StationsModule(
     private var opening = 0L
     private var applicationOpened = false
     fun openApplication(restoredActivity: Boolean = false, manualMain: Boolean = true) {
-        if (selectedReceiver == SdrProfile.kind) {
-            // Capture eligibility at the launch event, before storage or a pending permission can complete.
-            if (!manualMain || moduleState != ConnectionState.Observing ||
-                sdrBinding != fm.heterodyne.ui.contract.ManualBinding.Bound) return
-        } else if (restoredActivity && applicationOpened) return
+        // Capture eligibility at the launch event, before storage or a pending permission can complete.
+        val sdrGeneration = if (selectedReceiver == SdrProfile.kind) {
+            if (!manualMain || moduleState != ConnectionState.Observing) return
+            generation
+        } else {
+            if (restoredActivity && applicationOpened) return
+            null
+        }
         applicationOpened = true
         val token = ++opening
         val cancellation = usb.openingGeneration()
         session.readLaunchStation { station -> main.post {
             if (opening == token)
-                usb.openApplication(station, cancellation)
+                usb.openApplication(station, cancellation, sdrGeneration)
         } }
     }
     internal fun cancelAutostart() { opening++; noFocus = false; usb.cancelAutostart() }

@@ -20,64 +20,39 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
-class SdrBindingTest {
+class SdrConnectionTest {
     private val id = ReceiverId(SdrProfile.kind.value)
     // A real SDR has no confirmed station until its first successful tune.
     private fun uninitializedReceiver() = FakeReceiver(SdrProfile.kind).apply {
         snapshot = TransitionSnapshot(TransitionState.Idle, null, null)
     }
 
-    private fun choose(token: Long?) = RadioAction.ChangeSetting(SettingChange.Receiver(id, token))
+    private fun choose() = RadioAction.ChangeSetting(SettingChange.Receiver(id))
 
-    @Test fun noConsentOnDiscoveryOrRetryAndAnOfferCannotSurviveReplug() {
+    @Test fun selectedSdrConnectsAndReconnectsWithoutStartingRadio() {
         val fake = uninitializedReceiver()
-        val profile = DeviceProfile("synthetic-sdr", SdrProfile.kind)
-        with(AdapterFixture(ReceiverProfiles.Module.withProfile(SdrProfile), otherDevice = profile, otherReceiver = fake)) {
-            fun binding() = radio.state.value.receiver.availableProfiles.single { it.id == id }.binding
-            fun sync() { drainWorker(); idleMain() }
+        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
             try {
                 connect()
-                val token = (binding() as ManualBinding.Candidate).token
-                assertTrue(send(choose(token)) is Admission.Rejected)
-                send(RadioAction.EnterParking)
-                assertTrue(send(choose(null)) is Admission.Rejected)
-                assertTrue(send(choose(token+1)) is Admission.Rejected)
-                sync()
-                assertEquals(ConnectionState.Disconnected, fake.state)
-                assertEquals(Admission.Accepted, send(choose(token)))
-                sync()
-                assertEquals(ManualBinding.Bound, binding())
                 assertEquals(ConnectionState.Observing, fake.state)
                 module.usb.setFixtureConnected(false)
-                sync()
+                drainWorker(); idleMain()
                 assertEquals(ConnectionState.Disconnected, fake.state)
                 module.usb.setFixtureConnected(true)
-                sync()
-                module.usb.retry()
-                sync()
-                val next = (binding() as ManualBinding.Candidate).token
-                assertNotEquals(token, next)
-                assertTrue(send(choose(token)) is Admission.Rejected)
-                assertEquals(ConnectionState.Disconnected, fake.state)
-                assertEquals(Admission.Accepted, send(choose(next)))
-                sync()
+                drainWorker(); idleMain()
                 assertEquals(ConnectionState.Observing, fake.state)
                 assertTrue(fake.selected.isEmpty())
+                assertEquals(0, starts)
             } finally { close() }
         }
     }
 
-    @Test fun alreadyBoundReceiverMayAutostartOnlyWithFocusOnceAndOnlyWhileAttached() {
+    @Test fun connectedReceiverMayAutostartOnlyWithFocusOnceAndOnlyWhileAttached() {
         for (focus in listOf(false, true)) {
             val fake = uninitializedReceiver()
             with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
                 try {
                     connect()
-                    val token = (radio.state.value.receiver.availableProfiles.single().binding as ManualBinding.Candidate).token
-                    send(RadioAction.EnterParking)
-                    assertEquals(Admission.Accepted, send(choose(token)))
-                    drainWorker(); idleMain()
-                    send(RadioAction.ExitParking)
                     assertTrue(fake.selected.isEmpty())
                     session.rememberStation(fm.heterodyne.app.module.Band.FM, 90300) {}
                     session.setLastPlayed(true)
@@ -98,48 +73,42 @@ class SdrBindingTest {
                     settle()
                     module.usb.setFixtureConnected(true)
                     settle()
-                    assertEquals(ConnectionState.Disconnected, fake.state)
+                    assertEquals(ConnectionState.Observing, fake.state)
                     assertEquals(expected, fake.selected.map { it.frequencyKhz })
                 } finally { close() }
             }
         }
     }
 
-    @Test fun queuedConfirmationExpiresWhenParkingCloses() {
+    @Test fun queuedSdrChoiceExpiresWhenParkingCloses() {
         val fake = uninitializedReceiver()
-        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
+        with(AdapterFixture(ReceiverProfiles.Module.withProfile(SdrProfile), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
             try {
                 connect()
-                val token = (radio.state.value.receiver.availableProfiles.single().binding as ManualBinding.Candidate).token
+                assertTrue(send(choose()) is Admission.Rejected)
                 send(RadioAction.EnterParking)
-                assertEquals(Admission.Accepted, send(choose(token)))
+                assertEquals(Admission.Accepted, send(choose()))
                 send(RadioAction.ExitParking)
                 drainWorker(); idleMain()
                 assertEquals(ConnectionState.Disconnected, fake.state)
+                send(RadioAction.EnterParking)
+                assertEquals(Admission.Accepted, send(choose()))
+                drainWorker(); idleMain()
+                assertEquals(ConnectionState.Observing, fake.state)
                 assertTrue(fake.selected.isEmpty())
             } finally { close() }
         }
     }
 
-    @Test fun launcherReentryRestartsBoundReceiverButRebindingDoesNotResetLimit() {
+    @Test fun launcherReentryStartsConnectedReceiverButReconnectDoesNotResetLimit() {
         val fake = uninitializedReceiver()
         with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
             fun settle() { repeat(6) { drainStorage(); drainWorker(); idleMain(); poll() } }
-            fun bind() {
-                val token = (radio.state.value.receiver.availableProfiles.single().binding as ManualBinding.Candidate).token
-                send(RadioAction.EnterParking)
-                assertEquals(Admission.Accepted, send(choose(token)))
-                settle()
-                send(RadioAction.ExitParking)
-            }
             try {
                 connect()
                 session.rememberStation(fm.heterodyne.app.module.Band.FM, 90300) {}
                 session.setLastPlayed(true)
                 drainStorage()
-                module.openApplication()
-                settle()
-                bind()
                 assertTrue(fake.selected.isEmpty())
                 for (intent in listOf(Intent(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED),
                     Intent(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))) {
@@ -155,7 +124,6 @@ class SdrBindingTest {
                 settle()
                 module.usb.setFixtureConnected(true)
                 settle()
-                bind()
                 module.openApplication()
                 settle()
                 assertEquals(1, fake.selected.size)
@@ -169,11 +137,6 @@ class SdrBindingTest {
             fun settle() { repeat(6) { drainStorage(); drainWorker(); idleMain(); poll() } }
             try {
                 connect()
-                val token = (radio.state.value.receiver.availableProfiles.single().binding as ManualBinding.Candidate).token
-                send(RadioAction.EnterParking)
-                send(choose(token))
-                settle()
-                send(RadioAction.ExitParking)
                 session.rememberStation(fm.heterodyne.app.module.Band.FM, 90300) {}
                 session.setLastPlayed(true)
                 drainStorage()
@@ -187,7 +150,7 @@ class SdrBindingTest {
         }
     }
 
-    @Test fun savedKindCannotAutostartOnUnconfirmedAttachment() {
+    @Test fun pendingOpeningCannotCrossAnSdrReconnect() {
         val fake = uninitializedReceiver()
         with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = fake)) {
             try {
@@ -196,8 +159,12 @@ class SdrBindingTest {
                 session.setLastPlayed(true)
                 drainStorage()
                 module.openApplication()
+                module.usb.setFixtureConnected(false)
+                drainWorker(); idleMain()
+                module.usb.setFixtureConnected(true)
+                drainWorker(); idleMain()
                 repeat(5) { drainStorage(); drainWorker(); idleMain(); poll() }
-                assertEquals(ConnectionState.Disconnected, fake.state)
+                assertEquals(ConnectionState.Observing, fake.state)
                 assertTrue(fake.selected.isEmpty())
                 assertEquals(0, starts)
             } finally { close() }

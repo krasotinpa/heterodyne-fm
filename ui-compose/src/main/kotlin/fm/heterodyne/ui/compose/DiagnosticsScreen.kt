@@ -105,12 +105,11 @@ private fun formatJournalSizeKb(sizeBytes: Long): String {
 internal val ReceiverView.connectionTitle: String
     get() {
         if (selected == null) return "Не выбран"
-        val binding = availableProfiles.firstOrNull { it.id == selected }?.binding
         return when (connection) {
-            Connection.Disconnected -> if (binding is ManualBinding.Candidate) "Нужна привязка" else "Нет связи"
+            Connection.Disconnected -> "Нет связи"
             Connection.DeviceFound, Connection.Open -> "Подключается"
             Connection.PermissionPending -> "Нужно разрешение"
-            Connection.Observing -> if (binding == ManualBinding.Bound) "Привязан, USB разрешён" else "Подключён"
+            Connection.Observing -> "Подключён"
         }
     }
 

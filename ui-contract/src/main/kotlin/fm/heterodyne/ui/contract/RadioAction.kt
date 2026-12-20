@@ -57,5 +57,5 @@ sealed interface SettingChange {
     data class Ps(val value: PsDisplay) : SettingChange
     data class TransitionSignal(val value: SignalChoice) : SettingChange
     /** Supply the current candidate token only after explicit confirmation in Parking. */
-    data class Receiver(val id: ReceiverId, val bindingToken: Long? = null) : SettingChange
+    data class Receiver(val id: ReceiverId) : SettingChange
 }

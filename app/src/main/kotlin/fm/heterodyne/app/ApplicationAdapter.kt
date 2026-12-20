@@ -51,7 +51,7 @@ class ApplicationAdapter internal constructor(
     private var deadline = module.transition.pauseView(timeSource)
     private val profiles get() = module.receiverKinds.map { kind ->
         ReceiverOption(ReceiverId(kind.value), module.receiverName(kind),
-            module.sdrBinding.takeIf { kind == SdrProfile.kind })
+            autostartOnReturn = kind != SdrProfile.kind)
     }.readOnly()
     private val snapshots = MutableStateFlow(snapshot())
     override val state = snapshots.asStateFlow()
@@ -310,8 +310,7 @@ class ApplicationAdapter internal constructor(
                 val previous = settings.gpsLock
                 settings.apply(action.change) { id ->
                     module.cancelAutostart()
-                    val token = (action.change as? SettingChange.Receiver)?.bindingToken
-                    module.usb.selectReceiver(ReceiverKind(id.value), valid, token) { epoch == access && parked }
+                    module.usb.selectReceiver(ReceiverKind(id.value), valid) { epoch == access && parked }
                 }
                 if (previous != settings.gpsLock) {
                     parking = Parking.Normal
@@ -359,15 +358,7 @@ class ApplicationAdapter internal constructor(
         is RadioAction.SelectRegion -> RejectReason.StaleContext.takeIf { stations.regions.none { it.id == action.id } }
         is RadioAction.DeleteObsoleteRegion -> RejectReason.StaleContext.takeIf { stations.regions.none { it.id == action.id && it.obsolete } }
         is RadioAction.ChangeSetting -> when (val change = action.change) {
-            is SettingChange.Receiver -> {
-                val option = profiles.singleOrNull { it.id == change.id }
-                when (val manual = option?.binding) {
-                    null -> RejectReason.Unsupported.takeIf { option == null || change.bindingToken != null }
-                    ManualBinding.Unavailable -> RejectReason.NotConnected
-                    ManualBinding.Bound -> RejectReason.IncompatibleState
-                    is ManualBinding.Candidate -> RejectReason.StaleContext.takeIf { manual.token != change.bindingToken }
-                }
-            }
+            is SettingChange.Receiver -> RejectReason.Unsupported.takeUnless { profiles.any { it.id == change.id } }
             is SettingChange.SeekLimit -> if (!isModule) RejectReason.Unsupported else RejectReason.InvalidInput.takeUnless { change.seconds in 10..60 step 5 }
             is SettingChange.Ps -> RejectReason.Unsupported.takeUnless { module.capabilities.rds }
             is SettingChange.TransitionSignal -> RejectReason.Unsupported.takeUnless { isModule }

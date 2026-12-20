@@ -215,13 +215,7 @@ enum class RejectReason {
 data class ActionIssue(val control: Control, val reason: RejectReason)
 
 @JvmInline value class ReceiverId(val value: String)
-data class ReceiverOption(val id: ReceiverId, val displayName: String, val binding: ManualBinding? = null)
-
-sealed interface ManualBinding {
-    data object Unavailable : ManualBinding
-    data class Candidate(val token: Long) : ManualBinding
-    data object Bound : ManualBinding
-}
+data class ReceiverOption(val id: ReceiverId, val displayName: String, val autostartOnReturn: Boolean = true)
 
 sealed interface StationRef {
     data class Catalog(val stationId: String) : StationRef
@@ -255,7 +249,7 @@ sealed interface SettingChange {
     data class Autostart(val enabled: Boolean) : SettingChange
     data class SeekLimit(val seconds: Int) : SettingChange
     data class TransitionSignal(val value: SignalChoice) : SettingChange
-    data class Receiver(val id: ReceiverId, val bindingToken: Long? = null) : SettingChange
+    data class Receiver(val id: ReceiverId) : SettingChange
 }
 
 enum class DataIssue { LoadFailed, Recovered, SaveFailed }
@@ -296,17 +290,8 @@ data class AudioMetrics(
 ```
 
 `ReceiverId` — непрозрачный стабильный ID профиля. Профиль в списке означает зарегистрированный вид. UI показывает список выбора только при двух и более профилях.
-Сохранённый `selected` не подтверждает [привязку SDR6](rtl-sdr-v4-spec.md#привязка-sdr6-v4).
-
-| `ReceiverOption.binding` | Действие в Настройках Стоянки |
-| --- | --- |
-| `null` | Ручная привязка не нужна. UI передаёт только ID профиля. |
-| `Unavailable` | Кнопка выключена. Привязка требует ровно одного кандидата. |
-| `Candidate(token)` | По нажатию UI запрашивает подтверждение даже для уже выбранного вида. Только после подтверждения UI отправляет `SettingChange.Receiver(id, token)`. |
-| `Bound` | Водитель подтвердил текущее подключение. Разрешение USB и готовность к работе определяет состояние связи. |
-
-При смене кандидата, выборе другого вида или потере допуска UI закрывает подтверждение.
-Host проверяет допуск Стоянки и актуальность `bindingToken` перед привязкой. Прежнее подтверждение не переносится на новое подключение.
+В Настройках Стоянки выбор вида отправляет `SettingChange.Receiver(id)`. Host повторно проверяет допуск Стоянки перед сменой. Сохранённый `selected` задаёт вид Приёмника. Фактическую готовность показывает `connection` по [R01 и R02](rtl-sdr-v4-spec.md#сопоставление-sdr6-v4).
+`autostartOnReturn` определяет пояснение условия автозапуска в настройках. Для SDR6 действует повторное ручное открытие приложения с готовым Приёмником.
 
 `Control` задаёт ключи действий в таблице. UI использует их для представления, а Adapter проверяет аргументы и условия вызова. `ActionIssue` сообщает последний актуальный отказ после постановки в очередь. Он связан с семейством операции и текущим контекстом, включая активную цель, когда она существует. Новый запрос этого семейства, смена профиля или выход из контекста снимают прошлый отказ. UI локализует причины и сохраняет несохранённый ввод.
 
@@ -316,7 +301,7 @@ Host проверяет допуск Стоянки и актуальность 
 | MoveInSelection | Эфир и непустая Активная Подборка. Курсор двигается сразу, первая команда после паузы уходит сразу. Руль следует R24 через отдельную точку входа host. |
 | Step / Seek | Эфир. Шаг и Поиск требуют известного FM в текущем сеансе. При AM или до первого наблюдения worker отклоняет их как IncompatibleState. Экранный Seek требует Возможности и отсутствия блокировки по GPS. Долгое нажатие руля разрешено на ходу по R24. UI не подставляет источник «руль». |
 | Start / Stop | Явные намерения. Повтор того же действия не создаёт новый сервис или новый цикл остановки. Start использует текущий путь ручного запуска и reclaim. Stop записывает `lastPlayed=false`. Подтверждение настройки не выводится из статуса аудио. |
-| CheckConnection / RetryPermission | Проверка связи при живом USB в состоянии Unconfirmed либо повтор запроса после отключения/отказа. После отказа SDR6 требует новой привязки. Повторный запрос не обходит R01. Диалог разрешения показывает Android. Автоматический запрос из подписки UI запрещён. |
+| CheckConnection / RetryPermission | Проверка связи при живом USB в состоянии Unconfirmed либо повтор запроса после отключения/отказа. После отказа для того же подключения SDR6 повторный запрос требует явного действия и проверки R01. Диалог разрешения показывает Android. Автоматический запрос из подписки UI запрещён. |
 | EnterParking / ExitParking | EnterParking передаёт одно нажатие из Эфира на переднем плане. CancelParkingTaps прерывает серию при локальном действии UI, например открытии списка Подборок. При блокировке первые шесть нажатий дают Accepted без смены экрана. Седьмое за 5 с открывает Стоянку на один вход. ExitParking завершает вход. |
 | ActivateSelection | Эфир или Стоянка. Проверить Регион и имя. Замена Активной Подборки не отправляет настройку. |
 | SelectRegion / DeleteObsoleteRegion / Edit | Стоянка. Удаление Устаревшего Региона подтверждает пользователь. `Edit` поддерживает Create/Rename/Delete Подборки с Region ID и именем, Add/EditName/Remove/Move Станции с Region ID и именем Подборки. Ключ Станции — частота, Move дополнительно получает индекс в том же порядке, с нуля. Add получает имя, частоту и исходный ID при копировании Станции из Справочника. EditName сохраняет частоту. ClearIssue очищает ошибки формы. |

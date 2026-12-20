@@ -347,12 +347,12 @@ Hardware blocked не превращается в passed.
 ## SDR6 V4 · приём FM-моно
 
 1. Запустите `sh app/src/test/jni/test.sh` с Linux-компилятором C и JDK 17. Тест использует подставной USB.
-2. Проверьте `SdrBindingTest`, `SdrReceiverTest`, `SdrAttachmentTest` и `SettingsScreenTest` в обычном gate.
-3. Проверьте отсутствие запуска при выдаче разрешения, отзыв привязки, устаревшие токены, отказ фокуса и отсутствие команд при подключении.
-4. На стоящем автомобиле используйте [инструкцию](acceptance/sdr6-fm/CHECK-HU.md) и [бланк отчёта](acceptance/sdr6-fm/REPORT.md).
+2. Проверьте `SdrConnectionTest`, `SdrUsbPermissionTest`, `SdrReceiverTest` и `SettingsScreenTest` в обычном gate.
+3. Проверьте отсутствие запуска при выдаче разрешения, потерю сопоставления, устаревшие ответы Android, отказ фокуса и отсутствие команд при подключении.
+4. Комплект приёмки текущей версии готовится в [#517](https://github.com/krasotinpa/heterodyne-fm/issues/517). [Предыдущие инструкции](acceptance/sdr6-fm/CHECK-HU.md) относятся к сборке с ручной привязкой.
 
 ```text
-Ручная привязка → разрешение Android → Станция → IQ → FM-моно → AudioTrack → Журнал
+Одно полное совпадение → разрешение Android → Станция → IQ → FM-моно → AudioTrack → Журнал
 ```
 
 Счётчик lostBlocks охватывает разрывы программной нумерации блоков. Потери до получения данных в приложении он не выявляет.
