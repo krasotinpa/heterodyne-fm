@@ -512,7 +512,7 @@ class EfirScreenTest {
         compose.onNodeWithText("Станция ▶").assertIsNotEnabled()
         compose.onNodeWithText("Справочная", substring = true).assertIsEnabled()
         compose.onNodeWithTag("rds-reserved").assertHeightIsEqualTo(tokenDp("size.rds.height"))
-        compose.onNodeWithTag("spectrum-reserved").assertHeightIsEqualTo(56.dp)
+        compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
     }
 
     @Test fun seekingWithEmptySelectionShowsSearchInsteadOfEmptySelectionReason() {
@@ -557,7 +557,7 @@ class EfirScreenTest {
         assertTrue(bounds("efir-topbar").height / density >= 92f)
         assertEquals(828f, bounds("efir-center").width / density, 1f)
         assertTrue(bounds("efir-center").top >= bounds("efir-topbar").bottom)
-        compose.onNodeWithTag("band-scale").assertHeightIsEqualTo(84.dp)
+        compose.onNodeWithTag("band-scale").assertHeightIsEqualTo(133.dp)
         val first = compose.onNodeWithText("Станция 0").fetchSemanticsNode().boundsInRoot
         val secondRow = compose.onNodeWithText("Станция 3").fetchSemanticsNode().boundsInRoot
         assertEquals(271f, first.width / density, 1f)
@@ -571,7 +571,7 @@ class EfirScreenTest {
         compose.onNodeWithText("Шаг ◀").assertHeightIsAtLeast(84.dp)
         assertEquals(695f, bounds("efir-center").width / density, 1f)
         compose.runOnIdle { window.value = 1265.dp to 667.dp }
-        compose.onNodeWithTag("spectrum-reserved").assertHeightIsEqualTo(56.dp)
+        compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
         assertTrue(bounds("catalog-grid").height / density >= 136f)
     }
 

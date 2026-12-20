@@ -4,11 +4,9 @@ package fm.heterodyne.ui.compose
 internal fun bandFraction(frequencyKhz: Int): Float =
     ((frequencyKhz - 87500) / 20500f).coerceIn(0f, 1f)
 
-/** R22: station names belong to plates and the loupe, never to the band scale. */
-internal fun scaleFrequencyLabels(confirmedKhz: Int): List<String> {
-    val bounds = 87500 to 108000
-    return listOf(bounds.first, confirmedKhz, bounds.second).map { frequencyText(it) }
-}
+/** Labels in the approved Variant A ruler, in frequency order. */
+internal fun scaleFrequencyLabels(): List<Pair<Int, String>> =
+    listOf(87500 to "87,5") + (90000..108000 step 2000).map { it to (it / 1000).toString() }
 
 /** Keep adjacent marks disjoint, including a confirmed frequency outside the catalog. */
 internal fun scaleMarkWidth(

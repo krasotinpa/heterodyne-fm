@@ -5,6 +5,7 @@ import fm.heterodyne.ui.contract.*
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import java.io.File
 import org.junit.Assert.*
@@ -18,6 +19,52 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class BandScaleTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test @Config(qualifiers = "w1200dp-h628dp-land-mdpi")
+    fun efirShowsEveryPrototypeLabelAndAlignsScaleWithSideControls() {
+        compose.setContent {
+            val catalog = (0 until 12).map { CatalogStationView("station-$it", 87500 + it * 100, "Станция $it") }
+            EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(confirmed = station(97700))), {})
+        }
+        val grid = compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(136.dp)
+            .fetchSemanticsNode().boundsInRoot
+        val tiles = (0 until 6).map { index ->
+            compose.onNodeWithText("Станция $index").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        assertTrue(tiles.all { it.top >= grid.top && it.bottom <= grid.bottom && it.height == 64f })
+        assertTrue(tiles.take(3).all { it.top == tiles.first().top })
+        assertTrue(tiles.drop(3).all { it.top == tiles[3].top })
+        assertTrue(tiles[3].top > tiles.first().bottom)
+        val scale = compose.onNodeWithTag("band-scale").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(145f, scale.height, 1f)
+        val labels = listOf("87,5", "90", "92", "94", "96", "98", "100", "102", "104", "106", "108")
+        val bounds = labels.map { label ->
+            compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("band-scale")), useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        assertTrue(bounds.zipWithNext().all { (left, right) -> left.right < right.left })
+        val side = compose.onNodeWithText("Станция ◀").fetchSemanticsNode().boundsInRoot
+        assertEquals(side.top, scale.top, 1f)
+    }
+
+    @Test @Config(qualifiers = "w400dp-h300dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun narrowScaleKeepsBandEdgesAndAvoidsLabelOverlapsWithLargerText() {
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(confirmed = station(97700)))
+            }
+        }
+        val labels = listOf("87,5", "90", "92", "94", "96", "98", "100", "102", "104", "106", "108")
+        val visible = labels.mapNotNull { label ->
+            compose.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+        }
+        assertTrue(visible.size < labels.size)
+        compose.onNodeWithText("87,5").assertIsDisplayed()
+        compose.onNodeWithText("108").assertIsDisplayed()
+        assertTrue(visible.zipWithNext().all { (left, right) -> left.boundsInRoot.right < right.boundsInRoot.left })
+    }
 
     @Test fun cursorMovesOnlyForNewConfirmationAndRetargetsFromItsCurrentPosition() {
         val snap = mutableStateOf(tuning(confirmed = station(90300)))
@@ -41,7 +88,7 @@ class BandScaleTest {
         publish(tuning(confirmed = station(105000)))
         val afterConfirmation = position()
         val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
-        val inset = with(compose.density) { tokenDp("size.scale.inset").toPx() }
+        val inset = with(compose.density) { 45.dp.toPx() }
         val destination = scale.left + inset + bandFraction(105000) * (scale.width - 2 * inset)
         assertTrue("cursor jumped to confirmation", afterConfirmation < destination - 1f)
         compose.onNodeWithTag("band-scale-marker").assertContentDescriptionContains("105,0", substring = true)
@@ -92,7 +139,7 @@ class BandScaleTest {
             val node = compose.onNodeWithTag("band-scale-marker").assertIsDisplayed()
             node.assertContentDescriptionContains(frequency, substring = true)
             val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
-            val inset = with(compose.density) { tokenDp("size.scale.inset").toPx() }
+            val inset = with(compose.density) { 45.dp.toPx() }
             assertEquals(scale.left + inset + fraction * (scale.width - 2 * inset),
                 node.fetchSemanticsNode().boundsInRoot.center.x, 1f)
         }
@@ -146,7 +193,7 @@ class BandScaleTest {
             }
         }
         val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
-        val inset = DesignTokens.number("size.scale.inset")
+        val inset = 45f
         fun label(khz: Int, tag: String) = compose.onNode(hasText(frequencyText(khz)) and
             hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         for ((current, target) in listOf(97700 to 98000, 107900 to 108000, 87600 to 87500, 108000 to 107900)) {
@@ -236,7 +283,7 @@ class BandScaleTest {
         assertEquals(middle, marker(), .1f)
         compose.runOnIdle { snapshot.value = snapshot.value.copy(confirmed = station(108000)) }
         val density = compose.density
-        assertEquals(scale.right - with(density) { tokenDp("size.scale.inset").toPx() }, marker(), 1f)
+        assertEquals(scale.right - with(density) { 45.dp.toPx() }, marker(), 1f)
         compose.runOnIdle { snapshot.value = snapshot.value.copy(confirmed = null) }
         compose.onNodeWithTag("band-scale-marker").assertDoesNotExist()
     }

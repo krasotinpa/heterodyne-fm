@@ -23,8 +23,9 @@ class BandScaleLabelsTest {
         assertEquals(5f, scaleMarkWidth(107000, frequencies, 1000f, 5f, false), .001f)
     }
 
-    @Test fun scaleLabelsContainOnlyEdgesAndConfirmedFrequency() {
-        assertEquals(listOf("87,5", "97,8", "108,0"), scaleFrequencyLabels(97800))
+    @Test fun scaleLabelsMatchVariantA() {
+        assertEquals(listOf("87,5", "90", "92", "94", "96", "98", "100", "102", "104", "106", "108"),
+            scaleFrequencyLabels().map { it.second })
     }
 
     @Test fun frequencyPositionUsesFullDisplayBand() {

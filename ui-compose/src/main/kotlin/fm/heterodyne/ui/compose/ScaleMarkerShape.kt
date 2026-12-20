@@ -6,12 +6,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -22,11 +25,12 @@ import androidx.compose.ui.semantics.semantics
 /** Non-interactive decoration: its tip stays at the frequency on the scale. */
 @Composable
 internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: Boolean, faded: Boolean,
-                              modifier: Modifier = Modifier, saved: Boolean = false, flagShiftPx: Int = 0) {
+                              modifier: Modifier = Modifier, saved: Boolean = false, flagShiftPx: Int = 0, scaleHeight: Dp) {
     val colors = LocalAppearanceColors.current
-    val ink = colors[if (faded) "disabledText" else "accent"]
+    val ink = if (faded) colors["disabledText"] else bandScaleInk(colors)
     val title = frequencyText(frequencyKhz)
-    Box(modifier.size(tokenDp("size.scale.marker.width"), tokenDp("size.scale.marker.height"))
+    Box(modifier.size(tokenDp("size.scale.marker.width"),
+        if (marker == ScaleMarker.Pin) scaleHeight * (92f / 145f) else tokenDp("size.scale.marker.height"))
         .semantics { contentDescription = "${if (outline) "Цель" else if (saved) "Сохранённая Станция" else "Подтверждённая Станция"} $title" }) {
         Canvas(Modifier.fillMaxSize().testTag("scale-marker-${marker.name}-${if (outline) "outline" else "filled"}")) {
             fun px(name: String) = tokenDp("size.scale.marker.$name").toPx()
@@ -42,8 +46,27 @@ internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: B
             }
             when (marker) {
                 ScaleMarker.Pin -> {
-                    stem(px("pinStem"), if (outline) px("pinHeadCenter") - px("pinHead") / 2 else px("pinStemHeight"))
-                    drawCircle(ink, px("pinHead") / 2, Offset(x, bottom - px("pinHeadCenter")), style = style)
+                    val halfHead = 10.dp.toPx()
+                    val headHeight = 16.dp.toPx()
+                    val head = Path().apply {
+                        moveTo(x - halfHead, 0f)
+                        lineTo(x + halfHead, 0f)
+                        lineTo(x, headHeight)
+                        close()
+                    }
+                    val stemTop = headHeight - 2.dp.toPx()
+                    if (!faded && !outline && colors.theme == ResolvedTheme.Dark) {
+                        val glow = ink.copy(alpha = .24f)
+                        drawPath(head, glow, style = Stroke(5.dp.toPx()))
+                        drawLine(glow, Offset(x, stemTop), Offset(x, bottom), 8.dp.toPx())
+                    }
+                    drawPath(head, ink, style = style)
+                    if (outline) {
+                        drawLine(ink, Offset(x, headHeight), Offset(x, bottom), 2.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+                    } else {
+                        drawLine(ink, Offset(x, stemTop), Offset(x, bottom), 4.dp.toPx())
+                    }
                 }
                 ScaleMarker.Flag -> {
                     stem(px("flagStem"), when {
@@ -102,3 +125,8 @@ internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: B
         }
     }
 }
+
+internal fun bandScaleInk(colors: AppearanceColors): Color =
+    if (colors.palette == Palette.Amber) {
+        Color(if (colors.theme == ResolvedTheme.Dark) 0xFFFFCA73 else 0xFF873C0C)
+    } else colors["accentText"]
