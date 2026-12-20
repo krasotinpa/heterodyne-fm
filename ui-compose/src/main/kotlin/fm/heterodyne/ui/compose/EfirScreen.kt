@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -109,7 +110,6 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Background)) {
         val windowWidth = maxWidth.value
-        val compact = maxHeight.value < DesignTokens.number("breakpoint.compactHeight")
         // The prototype coordinates refer to the usable area inside the system bars.
         val scale = minOf(maxWidth.value / 1200f, maxHeight.value / 628f)
         fun panelDp(value: Int) = (value * scale).dp
@@ -148,19 +148,18 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val topHeight = maxOf(panelDp(117), keyHeight + if (state.diagnostics.developerEnabled) 24.dp else 8.dp,
             if (large && !separateStatus) 100.dp else 0.dp) +
             (if (separateStatus) if (large) 34.dp else 28.dp else 0.dp)
-        // Keep a complete row even when the smallest window also needs bottom actions.
         val heading = with(LocalDensity.current) { DesignTokens.number("font.style.efirLabel.lineHeight").sp.toDp() }
-        val spare = maxHeight - verticalInset * 2 - topHeight - tokenDp("size.scale.height") - plateHeight - memoryHeight - heading -
+        val available = maxHeight - verticalInset * 2 - topHeight - memoryHeight - heading -
             (if (showActions) tokenDp("size.touch.min") else 0.dp)
-        // Gaps and the reserved spectrum share the remaining height.
-        val tight = spare < plateGap * 8 + tokenDp("size.spectrum.heightCompact")
-        val reduced = compact || spare < tokenDp("space.window") * 2 + gap * 6 + tokenDp("size.spectrum.height")
-        val spacing = if (spare < 24.dp) 1.dp else if (tight) 2.dp else if (reduced) plateGap else gap
-        val spectrum = when {
-            tight -> (spare - spacing * 8).coerceIn(0.dp, 8.dp)
-            reduced -> tokenDp("size.spectrum.heightCompact")
-            else -> tokenDp("size.spectrum.height")
+        val rows = if (maxWidth >= 1200.dp && maxHeight >= 628.dp && !showActions) {
+            plateHeight * 2 + plateGap + 2.dp
+        } else {
+            // Reserve room for the bottom action text, which can use two lines.
+            plateHeight + if (showActions) 14.dp else 0.dp
         }
+        val gaps = if (showActions) 5 else 4
+        val scaleHeight = panelDp(145).coerceIn(72.dp, (available - rows - gaps.dp).coerceIn(72.dp, 145.dp))
+        val spacing = gap.coerceAtMost(((available - scaleHeight - rows) / gaps).coerceAtLeast(1.dp))
         @Composable fun Status() {
             val status = reason ?: operation ?: screen.regions.firstOrNull { it.id == region }?.name
                 ?: if (screen.loaded && region == null) "Город не выбран" else "—"
@@ -257,13 +256,14 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                 EdgeControls(Direction.Down, state.enabled, send, Modifier.fillMaxHeight().width(sideWidth), gap, keyScale)
                 Column(Modifier.weight(1f).fillMaxHeight().testTag("efir-center"),
                     verticalArrangement = Arrangement.spacedBy(spacing)) {
-                    Box(Modifier.fillMaxWidth().height(spectrum)
-                        .testTag("spectrum-reserved"))
-                    BandScale(screen.catalog, entries, transition,
-                        loupeEnabled = canSelect && transition.phase in listOf(TuningPhase.Idle, TuningPhase.SeekIncomplete)
-                            && transition.targetKhz == null && screen.dataIssue !in listOf(DataIssue.LoadFailed, DataIssue.SaveFailed),
-                        windowWidth = windowWidth, select = ::selectCatalog, playing = playing,
-                        play = { if (canPlay) send(playAction) }, marker = state.settings.scaleMarker)
+                    Box(Modifier.fillMaxWidth().height(scaleHeight).zIndex(1f)) {
+                        Spacer(Modifier.fillMaxWidth().height(spacing).offset(y = -spacing).testTag("spectrum-reserved"))
+                        BandScale(screen.catalog, entries, transition, height = scaleHeight,
+                            loupeEnabled = canSelect && transition.phase in listOf(TuningPhase.Idle, TuningPhase.SeekIncomplete)
+                                && transition.targetKhz == null && screen.dataIssue !in listOf(DataIssue.LoadFailed, DataIssue.SaveFailed),
+                            windowWidth = windowWidth, select = ::selectCatalog, playing = playing,
+                            play = { if (canPlay) send(playAction) }, marker = state.settings.scaleMarker)
+                    }
                     Row(Modifier.fillMaxWidth().height(memoryHeight), horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
                         var choosing by remember(region, selection) { mutableStateOf(false) }
                         Box {
