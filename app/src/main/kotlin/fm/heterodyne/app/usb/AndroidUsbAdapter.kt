@@ -423,8 +423,8 @@ class AndroidUsbAdapter(
     fun retry(valid: () -> Boolean = { true }) {
         worker.execute {
             if (!valid()) return@execute
-            blockedSdrId = null
-            try { discover() } catch (_: Exception) { receiverError() }
+            try { discover(retrySdrPermission = selection.selectedKind == SdrProfile.kind) }
+            catch (_: Exception) { receiverError() }
         }
     }
     private fun receiverError() {
@@ -560,7 +560,7 @@ class AndroidUsbAdapter(
         }
     }
 
-    private fun discover() {
+    private fun discover(retrySdrPermission: Boolean = false) {
         if (closing) return
         val inventoryEpoch = sdrInventoryEpoch.get()
         val inventory = if (fixture == null) manager.deviceList.values else emptyList()
@@ -606,7 +606,8 @@ class AndroidUsbAdapter(
         val sdrDevice = if (isSdr && fixture == null) currentSdr(profile.deviceId) ?: return else null
         val sdrPermission = sdrDevice != null && manager.hasPermission(sdrDevice)
         if (isSdr) {
-            if (inventoryEpoch != sdrInventoryEpoch.get() || profile.deviceId == blockedSdrId && !sdrPermission) return
+            val blocked = profile.deviceId == blockedSdrId && !sdrPermission && !retrySdrPermission
+            if (inventoryEpoch != sdrInventoryEpoch.get() || blocked) return
             connectionGeneration++
         }
         activeDeviceId = profile.deviceId

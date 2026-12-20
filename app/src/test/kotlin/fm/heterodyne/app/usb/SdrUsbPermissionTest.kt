@@ -116,15 +116,35 @@ class SdrUsbPermissionTest {
         assertEquals(2, usb.requests.size)
     }
 
-    @Test fun switchingKindsDoesNotRetryForTheSameDeniedDevice() = withUsb(includeModule = true) {
+    @Test fun retryingModuleDoesNotRetryForTheSameDeniedSdr() = withUsb(includeModule = true) {
         val first = device("first")
         usb.addOrUpdateUsbDevice(first, false)
         scan()
         reply(granted = false)
         adapter.selectReceiver(fm.heterodyne.app.receiver.ReceiverKind.Module, { true }) { true }
         settle()
+        adapter.retry()
+        settle()
         adapter.selectReceiver(SdrProfile.kind, { true }) { true }
         settle()
+        assertEquals(1, usb.requests.size)
+        adapter.retry()
+        settle()
+        assertEquals(2, usb.requests.size)
+    }
+
+    @Test fun retryWhileAmbiguousDoesNotAllowANewRequestAfterItBecomesUnique() = withUsb {
+        val first = device("first")
+        val second = device("second")
+        usb.addOrUpdateUsbDevice(first, false)
+        scan()
+        reply(granted = false)
+        usb.addOrUpdateUsbDevice(second, false)
+        scan()
+        adapter.retry()
+        settle()
+        assertEquals(1, usb.requests.size)
+        detach(second)
         assertEquals(1, usb.requests.size)
         adapter.retry()
         settle()
