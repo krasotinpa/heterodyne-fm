@@ -231,10 +231,9 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         ParkingNote(when {
                             !settings.autostart -> "Запускайте радио вручную"
                             selectedReceiver == null -> "Выберите Приёмник для автозапуска."
-                            selectedReceiver.binding != null ->
+                            !selectedReceiver.autostartOnReturn ->
                                 "Последняя Станция возобновится после прошлого прослушивания при доступном аудиофокусе. " +
-                                    "Для SDR6 снова откройте приложение при действующей привязке и разрешении USB. " +
-                                    "Подтверждение привязки само по себе звук не включает."
+                                    "Снова откройте приложение с подключённым Приёмником и выданным разрешением USB."
                             else -> "Последняя Станция возобновится после прошлого прослушивания при открытии приложения " +
                                 "или возврате Модуля при доступном аудиофокусе."
                         })
@@ -861,32 +860,11 @@ private fun EditIssue?.frequencyMessage() = when (this) {
 private fun ReceiverSetting(receiver: ReceiverView, canSet: Boolean, change: (SettingChange.Receiver) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(tokenDp("size.settings.gap"))) {
         receiver.availableProfiles.forEach { option ->
-            val binding = option.binding
-            val enabled = canSet && binding != ManualBinding.Unavailable && binding != ManualBinding.Bound
-            var confirming by remember(option, receiver.selected, enabled) { mutableStateOf(false) }
-            Control(option.displayName, enabled, {
-                if (enabled) {
-                    if (binding is ManualBinding.Candidate) confirming = true
-                    else change(SettingChange.Receiver(option.id))
-                }
-            }, Modifier.weight(1f), selected = option.id == receiver.selected, description = option.displayName, settings = true) { color ->
-                ParkingChoiceLabel(option.displayName, option.id == receiver.selected, color)
+            val selected = option.id == receiver.selected
+            Control(option.displayName, canSet && !selected, { change(SettingChange.Receiver(option.id)) },
+                Modifier.weight(1f), selected = selected, description = option.displayName, settings = true) { color ->
+                ParkingChoiceLabel(option.displayName, selected, color)
             }
-            if (confirming && binding is ManualBinding.Candidate) {
-                SettingConfirmation("Подтвердите, что подключён ваш ${option.displayName}. Привязка действует только для этого подключения.",
-                    "Привязать ${option.displayName}", { confirming = false }) {
-                    change(SettingChange.Receiver(option.id, binding.token))
-                }
-            }
-        }
-    }
-    receiver.availableProfiles.forEach { option ->
-        val name = option.displayName
-        when (option.binding) {
-            ManualBinding.Unavailable -> ParkingNote("Привязка недоступна. Подключите только один $name.")
-            is ManualBinding.Candidate -> ParkingNote("Нажмите «$name» и подтвердите привязку после каждого подключения.")
-            ManualBinding.Bound -> ParkingNote("$name привязан до отключения.")
-            null -> Unit
         }
     }
 }

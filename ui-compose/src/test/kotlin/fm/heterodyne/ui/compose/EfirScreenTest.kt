@@ -64,17 +64,18 @@ class EfirScreenTest {
         compose.onNodeWithTag("efir-name").assertTextEquals("Маяк")
     }
 
-    @Test fun unboundReceiverExplainsHowToBindWithoutRequestingPermissionOnAir() {
+    @Test fun disconnectedSdrOffersManualRetryWithoutDispatchingOnRender() {
         val radio = sampleRadio(connected = false)
-        val sdr = ReceiverOption(ReceiverId("rtl-sdr"), "SDR6 V4", ManualBinding.Candidate(7))
+        val sdr = ReceiverOption(ReceiverId("rtl-sdr"), "SDR6 V4", autostartOnReturn = false)
         val actions = mutableListOf<RadioAction>()
         compose.setContent {
             EfirScreen(radio.copy(receiver = radio.receiver.copy(selected = sdr.id,
-                availableProfiles = listOf(moduleOption, sdr))), actions::add)
+                availableProfiles = listOf(moduleOption, sdr)), enabled = radio.enabled + Control.RetryPermission), actions::add)
         }
-        compose.onNodeWithTag("efir-status").assertTextEquals("Привяжите SDR6 V4 на Стоянке")
-        compose.onNodeWithText("Подключить приёмник").assertDoesNotExist()
+        compose.onNodeWithTag("efir-status").assertTextEquals("Приёмник отключён")
         assertTrue(actions.isEmpty())
+        compose.onNodeWithText("Подключить приёмник").performClick()
+        assertEquals(listOf(RadioAction.RetryPermission), actions)
     }
 
     @Test fun savedStationIsMutedUntilConfirmedWithoutSendingCommands() {

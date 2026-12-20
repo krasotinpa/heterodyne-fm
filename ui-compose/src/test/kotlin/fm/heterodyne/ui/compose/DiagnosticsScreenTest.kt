@@ -44,18 +44,15 @@ class DiagnosticsScreenTest {
         }
     }
 
-    @Test fun diagnosticsReportsSdrBindingAndUsbPermissionWithoutClaimingAnOpenDevice() {
-        val option = ReceiverOption(ReceiverId("sdr6"), "SDR6 V4", ManualBinding.Candidate(17))
+    @Test fun diagnosticsShowsActualUsbStateForSdr() {
+        val option = ReceiverOption(ReceiverId("sdr6"), "SDR6 V4", autostartOnReturn = false)
         val state = mutableStateOf(parking(profiles = listOf(option), selected = option.id))
         compose.setContent { DiagnosticsScreen(state.value) {} }
-        compose.onNodeWithText("Нужна привязка").assertIsDisplayed()
-        compose.runOnIdle {
-            state.value = state.value.copy(receiver = state.value.receiver.copy(
-                availableProfiles = listOf(option.copy(binding = ManualBinding.Bound)), connection = Connection.Observing,
-            ))
+        compose.onNodeWithText("Нет связи").assertIsDisplayed()
+        for ((connection, label) in listOf(Connection.PermissionPending to "Нужно разрешение", Connection.Observing to "Подключён")) {
+            compose.runOnIdle { state.value = state.value.copy(receiver = state.value.receiver.copy(connection = connection)) }
+            compose.onNodeWithText(label).assertIsDisplayed()
         }
-        compose.onNodeWithText("Привязан, USB разрешён").assertIsDisplayed()
-        compose.onNodeWithText("Подключён").assertDoesNotExist()
     }
 
     @get:Rule val compose = createComposeRule()

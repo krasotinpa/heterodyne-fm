@@ -9,7 +9,6 @@ import fm.heterodyne.app.host.description
 import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.app.sdr.SdrReceiver
 import fm.heterodyne.app.sdr.isSdrCandidate
-import fm.heterodyne.ui.contract.ManualBinding
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -121,20 +120,13 @@ class AndroidUsbAdapter(
     private val hardwareTransport by lazy { AndroidUsbTransport(manager) { audio.stop() } }
     private val transport: UsbTransport get() = fixture?.transport ?: hardwareTransport
     private var activeDeviceId: String? = null
-    private val attachment = SdrAttachment()
     private val sdr by lazy {
         if (fixture == null && SdrProfile.kind in profiles.kinds) SdrReceiver(context, log::event) else null
     }
-    private val attachmentEpoch = java.util.concurrent.atomic.AtomicLong()
-    private var observedEpoch = 0L
-    private var lastCandidates = emptySet<String>()
+    private val sdrInventoryEpoch = java.util.concurrent.atomic.AtomicLong()
     private var nextInventoryAt = 0L
-    private fun boundSdr() = if (selection.selectedKind == SdrProfile.kind) sdr else null
-    private fun binding(): ManualBinding = when {
-        attachment.offer != null -> ManualBinding.Candidate(checkNotNull(attachment.offer))
-        activeDeviceId?.let(attachment::allows) == true -> ManualBinding.Bound
-        else -> ManualBinding.Unavailable
-    }
+    private var blockedSdrId: String? = null
+    private fun selectedSdr() = if (selection.selectedKind == SdrProfile.kind) sdr else null
 
     private var permissionEpoch = 0L
     private var openingStation: TuneTarget? = null
@@ -255,9 +247,12 @@ class AndroidUsbAdapter(
         isPlaying = ::playbackActive, isPlaybackStopping = { playbackStopping }, window = launchWindow)
 
     fun openingGeneration(): Long = cancellation.capture()
-    fun openApplication(station: TuneTarget?, generation: Long) {
+    fun openApplication(station: TuneTarget?, generation: Long, sdrGeneration: Long? = null) {
         worker.execute {
             if (cancellation.isCancelled(generation)) return@execute
+            if (selection.selectedKind == SdrProfile.kind) {
+                if (sdrGeneration != connectionGeneration || receiver?.state != ConnectionState.Observing) return@execute
+            } else if (sdrGeneration != null) return@execute
             launchGeneration = generation
             openingRequestedAt = android.os.SystemClock.elapsedRealtime()
             openingStation = station
@@ -270,7 +265,7 @@ class AndroidUsbAdapter(
         pendingOpening = false
         if (android.os.SystemClock.elapsedRealtime() - openingRequestedAt >= 30000) return
         if (selection.selectedKind == SdrProfile.kind &&
-            (binding() != ManualBinding.Bound || receiver?.state != ConnectionState.Observing)) return
+            receiver?.state != ConnectionState.Observing) return
         launch.open(autostartEnabled(), openingStation)
     }
     fun cancelAutostart() {
@@ -329,23 +324,10 @@ class AndroidUsbAdapter(
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < nextInventoryAt) return
         nextInventoryAt = now + 1000
-        val ids = try {
-            manager.deviceList.values.filter { it.isSdrCandidate() }.map { it.deviceName }.toSet()
-        } catch (_: Exception) { emptySet() }
-        if (ids == lastCandidates) return
-        updateCandidates(ids)
-        if (!selection.discovered && ids.size == 1) {
-            try { discover() } catch (_: Exception) { receiverError() }
-        } else publishSelection()
-    }
-    private fun updateCandidates(ids: Set<String>) {
-        lastCandidates = ids
-        attachment.observe(ids.toList())
-        val active = activeDeviceId
-        if (selection.selectedKind == SdrProfile.kind && active != null && !attachment.allows(active)) {
-            moduleGone(active)
-            attachment.observe(ids.toList())
-        }
+        try {
+            if (selection.selectedKind == SdrProfile.kind ||
+                !selection.discovered && manager.deviceList.values.any { it.isSdrCandidate() }) discover()
+        } catch (_: Exception) { receiverError() }
     }
 
     private val broadcasts = object : BroadcastReceiver() {
@@ -354,10 +336,10 @@ class AndroidUsbAdapter(
             if (device != null && device.vendorId == SdrProfile.vendorId && device.productId == SdrProfile.productId) {
                 when (intent.action) {
                     UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                        attachmentEpoch.incrementAndGet()
                         sdr?.detached(device.deviceName)
+                        sdrInventoryEpoch.incrementAndGet()
                     }
-                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> attachmentEpoch.incrementAndGet()
+                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> sdrInventoryEpoch.incrementAndGet()
                 }
             }
             worker.execute {
@@ -365,6 +347,7 @@ class AndroidUsbAdapter(
                     when (intent.action) {
                         UsbManager.ACTION_USB_DEVICE_ATTACHED -> discover()
                         UsbManager.ACTION_USB_DEVICE_DETACHED -> device?.let {
+                            if (blockedSdrId == it.deviceName) blockedSdrId = null
                             moduleGone(it.deviceName)
                             discover()
                         }
@@ -373,12 +356,25 @@ class AndroidUsbAdapter(
                             if (uri?.authority != instance) return@execute
                             if (uri.pathSegments.firstOrNull()?.toLongOrNull() != permissionEpoch) return@execute
                             val token = uri.lastPathSegment?.toLongOrNull() ?: return@execute
-                            val current = manager.deviceList[activeDeviceId]
-                            receiver?.permissionResult(token, current != null && manager.hasPermission(current))
-                            if (boundSdr()?.state == ConnectionState.DeviceFound) {
-                                // A new permission attempt also needs an explicit parked confirmation.
-                                activeDeviceId?.let(::moduleGone)
-                                discover()
+                            val id = activeDeviceId ?: return@execute
+                            if (selection.selectedKind == SdrProfile.kind) {
+                                if (receiver?.state != ConnectionState.PermissionPending) return@execute
+                                val candidates = manager.deviceList.values.filter { it.isSdrCandidate() }
+                                val current = candidates.singleOrNull()?.takeIf { it.deviceName == id }
+                                if (current == null) {
+                                    if (candidates.any { it.deviceName == id }) blockedSdrId = id
+                                    moduleGone(id)
+                                    return@execute
+                                }
+                                val granted = manager.hasPermission(current)
+                                receiver?.permissionResult(token, granted)
+                                if (receiver?.state == ConnectionState.DeviceFound) {
+                                    blockedSdrId = id
+                                    moduleGone(id)
+                                }
+                            } else {
+                                val current = manager.deviceList[id]
+                                receiver?.permissionResult(token, current != null && manager.hasPermission(current))
                             }
                             publishSelection()
                         }
@@ -409,15 +405,12 @@ class AndroidUsbAdapter(
                 if (controller.capabilities.rds) publishSelection()
             } else {
                 (receiver as? MonoFmReceiver)?.playback?.receive()
-                if (activeDeviceId != null && boundSdr()?.state == ConnectionState.Disconnected) {
-                    activeDeviceId?.let(::moduleGone)
-                    discover()
-                }
+                if (activeDeviceId != null && selectedSdr()?.state == ConnectionState.Disconnected) receiverError()
                 publishSelection()
             }
             launch.tick()
         }, 0, 10, TimeUnit.MILLISECONDS)
-        retry()
+        worker.execute { try { discover() } catch (_: Exception) { receiverError() } }
     }
     fun wheelSelect(frequencyKhz: Int, valid: () -> Boolean) {
         cancelAutostart()
@@ -427,10 +420,22 @@ class AndroidUsbAdapter(
         cancelAutostart()
         command(valid, {}) { it.seek(direction) }
     }
-    fun retry(valid: () -> Boolean = { true }) { worker.execute { if (!valid()) return@execute; try { discover() } catch (_: Exception) { receiverError() } } }
+    fun retry(valid: () -> Boolean = { true }) {
+        worker.execute {
+            if (!valid()) return@execute
+            try { discover(retrySdrPermission = selection.selectedKind == SdrProfile.kind) }
+            catch (_: Exception) { receiverError() }
+        }
+    }
     private fun receiverError() {
         if (selection.selectedKind == fm.heterodyne.app.receiver.ReceiverKind.Module) controller.error()
-        else { receiver?.stopAudio(); receiver?.close(); publishSelection() }
+        else if (selection.selectedKind == SdrProfile.kind) {
+            activeDeviceId?.let {
+                blockedSdrId = it
+                moduleGone(it)
+            }
+            publishSelection()
+        } else { receiver?.stopAudio(); receiver?.close(); publishSelection() }
     }
     fun playAudio(autostart: Boolean, started: () -> Unit, stopped: () -> Unit, valid: () -> Boolean) {
         if (closing) { stopped(); return }
@@ -444,7 +449,7 @@ class AndroidUsbAdapter(
                 return@execute
             }
             playbackStopped = stopped
-            val rtl = boundSdr()
+            val rtl = selectedSdr()
             val ready = rtl == null || rtl.preparePlayback(lastFmKhz() ?: 90300)
             val playing = ready && valid() && receiver?.playAudio() == true
             if (rtl != null && !playing && !audioActive()) rtl.stopAudio()
@@ -474,7 +479,8 @@ class AndroidUsbAdapter(
         permissionEpoch++
         if (selection.selectedKind == SdrProfile.kind) {
             sdr?.detached(deviceId)
-            attachment.invalidate()
+            pendingOpening = false
+            cancellation.cancel()
         }
         if (selection.selectedKind != fm.heterodyne.app.receiver.ReceiverKind.Module) {
             connectionGeneration++
@@ -489,31 +495,22 @@ class AndroidUsbAdapter(
         controller.detach(deviceId)
         audio.acknowledgeDetach()
     }
-    fun selectReceiver(kind: fm.heterodyne.app.receiver.ReceiverKind, current: () -> Boolean, bindingToken: Long?, parked: () -> Boolean) {
+    fun selectReceiver(kind: fm.heterodyne.app.receiver.ReceiverKind, current: () -> Boolean, parked: () -> Boolean) {
         worker.execute {
-            val manual = kind == SdrProfile.kind
-            if (!current() || !parked() || kind !in profiles.kinds) return@execute
-            if (manual) {
-                if (bindingToken == null || bindingToken != attachment.offer ||
-                    attachmentEpoch.get() != observedEpoch) return@execute
-            } else if (kind == selection.selectedKind || bindingToken != null) return@execute
+            if (!current() || !parked() || kind !in profiles.kinds || kind == selection.selectedKind) return@execute
             pendingOpening = false
             launch.cancel()
             // stopAudio ждёт завершения звукового потока до закрытия USB (ADR 0004).
-            if (receiver?.stopAudio() == false || !parked()) return@execute
+            if (receiver?.stopAudio() == false || !current() || !parked()) return@execute
+            val pendingSdrId = activeDeviceId.takeIf {
+                selection.selectedKind == SdrProfile.kind && receiver?.state == ConnectionState.PermissionPending
+            }
             receiver?.close()
             activeDeviceId = null
             permissionEpoch++
+            if (pendingSdrId != null) blockedSdrId = pendingSdrId
             // Закрытие USB синхронное: движение могло начаться за это время (R28). Тогда остаётся прежний выбор.
-            if (manual) {
-                if (attachmentEpoch.get() != observedEpoch || !attachment.confirm(bindingToken, parked())) {
-                    publishSelection()
-                    discover()
-                    return@execute
-                }
-            } else attachment.invalidate()
-            if (kind != selection.selectedKind && !selection.select(kind, parked())) {
-                attachment.invalidate()
+            if (!selection.select(kind, parked())) {
                 publishSelection()
                 discover()
                 return@execute
@@ -538,8 +535,7 @@ class AndroidUsbAdapter(
             }?.let { RdsTextView(it.ps, it.radioText) }
         } else null
         val next = ReceiverObservation(connectionGeneration, selection.selectedKind, selected?.capabilities,
-            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds,
-            binding())
+            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds)
         if (published == next) return
         val previous = published
         published = next
@@ -564,34 +560,67 @@ class AndroidUsbAdapter(
         }
     }
 
-    private fun discover() {
-        val epoch = attachmentEpoch.get()
+    private fun discover(retrySdrPermission: Boolean = false) {
+        if (closing) return
+        val inventoryEpoch = sdrInventoryEpoch.get()
+        val inventory = if (fixture == null) manager.deviceList.values else emptyList()
+        val usbCandidates = if (SdrProfile.kind in profiles.kinds) inventory.filter { it.isSdrCandidate() } else emptyList()
         val devices = fixture?.let {
             if (fixtureConnected) listOf(it.profile) + it.otherDevices else it.otherDevices.filterNot { profile -> profile.kind == SdrProfile.kind }
-        } ?: manager.deviceList.values.mapNotNull { device ->
+        } ?: inventory.mapNotNull { device ->
             val profile = UsbDiscovery.find(device.description(), profiles)
-            profile?.takeIf { it.kind != SdrProfile.kind || device.isSdrCandidate() }
+            profile?.takeIf { it.kind != SdrProfile.kind || device in usbCandidates }
         }
-        if (epoch != observedEpoch) {
-            attachment.invalidate()
-            observedEpoch = epoch
-        }
-        updateCandidates(devices.filter { it.kind == SdrProfile.kind }.map { it.deviceId }.toSet())
+        val sdrCandidates = devices.filter { it.kind == SdrProfile.kind }
+        val candidate = sdrCandidates.singleOrNull()
+        if (sdrCandidates.none { it.deviceId == blockedSdrId }) blockedSdrId = null
         val before = selection.selectedKind
         selection.discover(devices)
         if (before != selection.selectedKind) { connectionGeneration++; launchInstance?.cancel(); launchInstance = null }
         publishSelection()
         startPendingOpening()
         val selected = receiver ?: return
-        val profile = devices.firstOrNull { it.kind == selection.selectedKind } ?: return
-        if (profile.kind == SdrProfile.kind &&
-            (!attachment.allows(profile.deviceId) || epoch != attachmentEpoch.get() || activeDeviceId != null)) return
+        val profile = if (selection.selectedKind == SdrProfile.kind) {
+            if (inventoryEpoch != sdrInventoryEpoch.get()) return
+            val active = activeDeviceId
+            if (active != null) {
+                if (candidate?.deviceId != active) {
+                    if (selected.state == ConnectionState.PermissionPending && sdrCandidates.any { it.deviceId == active }) {
+                        blockedSdrId = active
+                    }
+                    moduleGone(active)
+                } else if (selected.state == ConnectionState.Disconnected ||
+                    selected.state == ConnectionState.Observing && fixture == null &&
+                    !manager.hasPermission(usbCandidates.single())) receiverError()
+                else return
+            }
+            if (candidate == null) return
+            // A previous session may still be releasing its descriptor after a stop timeout.
+            if (!selected.stopAudio()) return
+            selected.close()
+            if (inventoryEpoch != sdrInventoryEpoch.get()) return
+            candidate
+        } else devices.firstOrNull { it.kind == selection.selectedKind } ?: return
         if (selected === controller && controller.deviceId != null && controller.deviceId != profile.deviceId) return
+        val isSdr = profile.kind == SdrProfile.kind
+        val sdrDevice = if (isSdr && fixture == null) currentSdr(profile.deviceId) ?: return else null
+        val sdrPermission = sdrDevice != null && manager.hasPermission(sdrDevice)
+        if (isSdr) {
+            val blocked = profile.deviceId == blockedSdrId && !sdrPermission && !retrySdrPermission
+            if (inventoryEpoch != sdrInventoryEpoch.get() || blocked) return
+            connectionGeneration++
+        }
         activeDeviceId = profile.deviceId
         selected.found(profile)
         val token = selected.requestPermission() ?: return
-        val device = if (fixture == null) manager.deviceList[profile.deviceId] ?: return else null
-        if (fixture != null || manager.hasPermission(checkNotNull(device))) selected.permissionResult(token, true)
+        val device = if (fixture != null) null else if (isSdr) sdrDevice else manager.deviceList[profile.deviceId]
+        if (fixture == null && device == null) return
+        val granted = fixture != null || if (isSdr) sdrPermission else manager.hasPermission(checkNotNull(device))
+        if (isSdr && inventoryEpoch != sdrInventoryEpoch.get()) {
+            moduleGone(profile.deviceId)
+            return
+        }
+        if (granted) selected.permissionResult(token, true)
         else {
             val intent = Intent(permissionAction).setPackage(context.packageName)
                 .setData(Uri.parse("heterodyne-usb://$instance/$permissionEpoch/$token"))
@@ -600,6 +629,9 @@ class AndroidUsbAdapter(
         }
         publishSelection()
     }
+    private fun currentSdr(id: String) = manager.deviceList.values.singleOrNull { it.isSdrCandidate() }
+        ?.takeIf { it.deviceName == id }
+
     fun close() {
         if (!started) return
         if (fixture == null) context.unregisterReceiver(broadcasts)
@@ -723,4 +755,4 @@ internal fun moduleWorker() = Executors.newSingleThreadScheduledExecutor { task 
 data class ReceiverObservation(val generation: Long, val kind: fm.heterodyne.app.receiver.ReceiverKind?,
     val capabilities: fm.heterodyne.app.receiver.ReceiverCapabilities?, val connection: ConnectionState,
     val tuning: TransitionSnapshot, val audio: AudioState, val rdsGroups: RdsGroupRate? = null,
-    val rds: RdsTextView? = null, val sdrBinding: ManualBinding = ManualBinding.Unavailable)
+    val rds: RdsTextView? = null)

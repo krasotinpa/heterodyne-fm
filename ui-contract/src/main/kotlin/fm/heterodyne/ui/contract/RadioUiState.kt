@@ -113,9 +113,10 @@ enum class Control {
 }
 
 @JvmInline value class ReceiverId(val value: String)
-data class ReceiverOption(val id: ReceiverId, val displayName: String, val binding: ManualBinding? = null)
+data class ReceiverOption(val id: ReceiverId, val displayName: String, val binding: ManualBinding? = null,
+    val autostartOnReturn: Boolean = true)
 
-/** A saved profile selection does not bind a new connection. */
+/** Retained for source compatibility with UI clients using the old attachment flow. */
 sealed interface ManualBinding {
     data object Unavailable : ManualBinding
     data class Candidate(val token: Long) : ManualBinding
