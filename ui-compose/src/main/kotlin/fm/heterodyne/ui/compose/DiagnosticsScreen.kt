@@ -19,6 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 @Composable
 internal fun DiagnosticsScreen(state: RadioUiState, back: (() -> Unit)? = null, openTools: (() -> Unit)? = null,
@@ -66,7 +71,9 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
             ParkingNote("Журнал сохраняется в Download внутренней памяти.")
             ParkingNote("Скопируйте файл на SSD файловым менеджером.")
             when (exportState) {
-                is ExportState.Exported -> ParkingNote("Журнал сохранён: ${exportState.path}, ${exportState.sizeBytes} байт")
+                is ExportState.Exported -> ParkingNote(
+                    "Журнал сохранён: ${exportState.path}, ${formatJournalSizeKb(exportState.sizeBytes)} КБ",
+                )
                 ExportState.Failed -> ParkingText("Не удалось записать Журнал")
                 ExportState.Idle, ExportState.InProgress -> Unit
             }
@@ -83,6 +90,16 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
             Control("Инструменты", true, openTools, Modifier.fillMaxWidth(), settings = true)
         }
     }
+}
+
+private fun formatJournalSizeKb(sizeBytes: Long): String {
+    val symbols = DecimalFormatSymbols(Locale.ROOT).apply {
+        groupingSeparator = ' '
+        decimalSeparator = ','
+    }
+    return DecimalFormat("#,##0.0", symbols).apply {
+        roundingMode = RoundingMode.HALF_UP
+    }.format(BigDecimal.valueOf(sizeBytes, 3))
 }
 
 internal val ReceiverView.connectionTitle: String

@@ -109,11 +109,23 @@ class DiagnosticsScreenTest {
         }
         compose.onNodeWithText("Экспорт…").assertIsNotEnabled().performClick()
         assertEquals(0, exports)
-        compose.runOnIdle {
-            state.value = ExportState.Exported("Download/heterodyne-diagnostic-123.log", 13)
+        val path = "Download/heterodyne-diagnostic-123.log"
+        for ((bytes, size) in listOf(
+            10_330_163L to "10 330,2",
+            0L to "0,0",
+            1_000L to "1,0",
+            1_049L to "1,0",
+            1_050L to "1,1",
+            999_950L to "1 000,0",
+            Long.MAX_VALUE to "9 223 372 036 854 775,8",
+        )) {
+            compose.runOnIdle { state.value = ExportState.Exported(path, bytes) }
+            compose.onNodeWithText("Экспорт Журнала").assertIsEnabled()
+            compose.onNodeWithText("Журнал сохранён: $path, $size КБ").assertIsDisplayed()
         }
-        compose.onNodeWithText("Экспорт Журнала").assertIsEnabled()
-        compose.onNodeWithText("Журнал сохранён: Download/heterodyne-diagnostic-123.log, 13 байт").assertIsDisplayed()
+        compose.runOnIdle { state.value = ExportState.Failed }
+        compose.onNodeWithText("Не удалось записать Журнал").assertIsDisplayed()
+        compose.onNodeWithText("Журнал сохранён:", substring = true).assertDoesNotExist()
     }
 
     @Test fun badgeOnlyAppearsWhileEnabled() {
