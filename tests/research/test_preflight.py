@@ -52,6 +52,34 @@ class PreflightTest(unittest.TestCase):
         self.write_badging()
         self.env = dict(os.environ, PREFLIGHT_TEST_BADGING=str(self.badging), PREFLIGHT_TEST_TRACE=str(self.trace))
 
+    def test_ui_failure_artifacts_keep_metadata_if_window_read_fails(self):
+        collect = runpy.run_path(str(SCRIPT))["collect_ui_failure"]
+        metadata = json.dumps(dict(tree="captured", image="captured", source_commit="a" * 40)).encode()
+        def read(name):
+            if name == "metadata.json":
+                return metadata
+            if name == "compose.txt":
+                return b"Compose tree"
+            raise OSError("image unavailable")
+
+        result = collect(self.root, "prepareData", "a" * 40, read)
+        self.assertEqual("prepareData", result["phase"])
+        self.assertEqual("a" * 40, result["source_commit"])
+        self.assertEqual("image unavailable", result["errors"]["window.png"])
+        self.assertNotIn("window.png", result["artifacts"])
+        self.assertEqual(metadata, (self.root / result["artifacts"]["metadata.json"]).read_bytes())
+        self.assertEqual(b"Compose tree", (self.root / result["artifacts"]["compose.txt"]).read_bytes())
+
+    def test_ui_failure_missing_metadata_does_not_accept_a_frame(self):
+        collect = runpy.run_path(str(SCRIPT))["collect_ui_failure"]
+        def read(name):
+            self.assertEqual("metadata.json", name)
+            raise OSError("test process did not produce evidence")
+
+        result = collect(self.root, "prepareData", "a" * 40, read)
+        self.assertEqual({}, result["artifacts"])
+        self.assertEqual("test process did not produce evidence", result["errors"]["metadata.json"])
+
     def write_badging(self, suffix="", package="fm.heterodyne.app", abis="'arm64-v8a' 'x86_64'"):
         self.badging.write_text(
             f"package: name='{package}' versionCode='1' versionName='0.1.0+{self.commit[:7]}{suffix}'\n"

@@ -78,7 +78,10 @@ android {
     }
 
     // The recorded RDS subcarrier is packaged only in the preflight instrumentation APK.
-    sourceSets.maybeCreate("androidTestPreflight").assets.srcDir("src/test/resources/rds")
+    sourceSets.maybeCreate("androidTestPreflight").apply {
+        assets.srcDir("src/test/resources/rds")
+        kotlin.srcDir(projectDir.resolve("../build-support/android-test-evidence/kotlin"))
+    }
 
     buildFeatures {
         compose = true
