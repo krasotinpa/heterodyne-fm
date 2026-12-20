@@ -66,6 +66,10 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 
+private val playbackPadding = 4.dp
+private val playbackIconSize = 10.dp
+private val playbackIconGap = 5.dp
+
 private val Background: Color @Composable get() = LocalAppearanceColors.current["bg"]
 private val Accent: Color @Composable get() = LocalAppearanceColors.current["accentText"]
 private val Muted: Color @Composable get() = LocalAppearanceColors.current["muted"]
@@ -149,19 +153,31 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val separateStatus = reason != null || (operation != null && maxWidth < 1500.dp)
         val keyHeight = panelDp(80).coerceAtLeast(56.dp)
         val keyScale = scale.coerceAtLeast(1f)
+        val textMeasurer = rememberTextMeasurer()
+        val playbackLabelStyle = designTextStyle("efirLabel", colors["text"]).scaled(keyScale)
+        val playbackWidth = with(LocalDensity.current) {
+            val labelWidth = maxOf(
+                textMeasurer.measure("Старт", playbackLabelStyle, maxLines = 1).size.width,
+                textMeasurer.measure("Стоп", playbackLabelStyle, maxLines = 1).size.width,
+            )
+            val iconWidth = (playbackIconSize * keyScale).roundToPx() + (playbackIconGap * keyScale).roundToPx()
+            (labelWidth + iconWidth + 2 * playbackPadding.roundToPx()).toDp()
+        }.coerceAtLeast(maxOf(panelDp(120), 86.dp))
         val seekWidth = (maxWidth / 1200 * tokenDp("size.seekGroup.width").value)
             .coerceIn(212.dp, tokenDp("size.seekGroup.width") * keyScale)
         val seekKeyWidth = (maxWidth / 1200 * tokenDp("size.seekButton.width").value)
             .coerceIn(56.dp, tokenDp("size.seekButton.width") * keyScale)
         val seekGap = tokenDp("space.plateGap") * keyScale
         val titleScale = scale.coerceAtLeast(.82f)
+        val titleStyle = designTextStyle("efirTitle", colors["text"]).scaled(titleScale)
         val rdsStyle = designTextStyle("efirStatus", colors["text"])
         val rdsStackHeight = if (Feature.Rds in state.receiver.features) {
-            with(LocalDensity.current) {
-                val title = designTextStyle("efirTitle", colors["text"]).lineHeight * titleScale
-                val status = if (separateStatus) 0.sp else designTextStyle("efirStatus", Muted).lineHeight
-                title.toDp() + status.toDp() + rdsStyle.lineHeight.toDp()
-            }
+            // Reserve the measured pixel height of each line, including Android's font rounding.
+            // Use the same sample for all stations and RDS states to keep the controls in place.
+            val titleHeight = textMeasurer.measure("Hg", titleStyle, maxLines = 1).size.height
+            val rdsHeight = textMeasurer.measure("Hg", rdsStyle, maxLines = 1).size.height
+            val statusHeight = if (separateStatus) 0 else rdsHeight
+            with(LocalDensity.current) { (titleHeight + statusHeight + rdsHeight).toDp() }
         } else 0.dp
         val topHeight = maxOf(rdsStackHeight, panelDp(117), keyHeight + if (state.diagnostics.developerEnabled) 24.dp else 8.dp,
             if (large && !separateStatus) 100.dp else 0.dp) +
@@ -229,8 +245,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     Column(Modifier.weight(1f)) {
                         BasicText(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() } ?: if (displayed == null) "Частота не выбрана" else "Частота вне Подборки",
                             Modifier.testTag("efir-name"),
-                            style = designTextStyle(if (displayed == null) "efirStatus" else "efirTitle",
-                                colors[if (saved) "disabledText" else "text"]).scaled(titleScale),
+                            style = (if (displayed == null) rdsStyle.scaled(titleScale) else titleStyle)
+                                .copy(color = colors[if (saved) "disabledText" else "text"]),
                             maxLines = if (displayed == null) 2 else 1, overflow = TextOverflow.Ellipsis)
                         if (!separateStatus) Status()
                         val fields = transition.rds?.takeIf { Feature.Rds in state.receiver.features && connected && confirmed != null &&
@@ -256,7 +272,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         } else Spacer(Modifier.testTag("rds-reserved"))
                     }
                     Control(if (playing) "Стоп" else "Старт", canPlay, { send(playAction) },
-                        Modifier.size(panelDp(120).coerceAtLeast(86.dp), keyHeight).then(interrupt),
+                        Modifier.size(playbackWidth, keyHeight).then(interrupt),
                         selected = playing, outlined = true, playback = playing, panelScale = keyScale)
                     // Reserve the same width in every state. Hidden buttons must also reject taps.
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -687,13 +703,13 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
         }
         .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(start = if (plate != null) 15.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) 4.dp else tokenDp("space.plateGap"),
-            end = if (catalogPlate) 11.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) 4.dp else tokenDp("space.plateGap")),
+        .padding(start = if (plate != null) 15.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) playbackPadding else tokenDp("space.plateGap"),
+            end = if (catalogPlate) 11.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) playbackPadding else tokenDp("space.plateGap")),
         contentAlignment = Alignment.Center) {
         if (settingsContent != null) settingsContent(foreground)
         else if (playback != null) Row(Modifier.clearAndSetSemantics {},
-            horizontalArrangement = Arrangement.spacedBy(5.dp * keyScale), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.Canvas(Modifier.size(10.dp * keyScale)) {
+            horizontalArrangement = Arrangement.spacedBy(playbackIconGap * keyScale), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Canvas(Modifier.size(playbackIconSize * keyScale)) {
                 if (playback) drawRect(foreground)
                 else drawPath(androidx.compose.ui.graphics.Path().apply {
                     moveTo(0f, 0f)
