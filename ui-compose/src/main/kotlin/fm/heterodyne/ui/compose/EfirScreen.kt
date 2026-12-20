@@ -10,13 +10,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.border
@@ -118,18 +118,21 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val inset = panelDp(22)
         val verticalInset = if (maxHeight < 520.dp) panelDp(16) else inset
         val gap = panelDp(14)
-        val plateHeight = efirDp("plate.height")
-        val memoryHeight = efirDp("memoryPlate.height")
+        val large = LocalDensity.current.fontScale > 1f
+        val cardScale = scale.coerceAtLeast(.82f)
+        val plateHeight = panelDp(if (large) 84 else 68).coerceAtLeast(if (large) 84.dp else 64.dp)
+        val memoryHeight = panelDp(104).coerceAtLeast(if (large) 86.dp else 64.dp)
+        val memoryGap = panelDp(10).coerceAtLeast(6.dp)
+        val memoryUnderlay = panelDp(7)
         val menuHeight = maxHeight / 2
-        val switcherWidth = efirDp("setSwitcher.width")
+        val switcherWidth = panelDp(150).coerceAtLeast(if (large) 148.dp else 114.dp)
         val sideWidth = panelDp(112).coerceAtLeast(92.dp)
-        val plateGap = tokenDp("space.plateGap")
+        val plateGap = panelDp(8).coerceAtLeast(6.dp)
         val centerWidth = maxWidth - (inset + sideWidth + gap) * 2
-        val columns = ((centerWidth + plateGap) / (tokenDp("size.plate.presetWidth") + plateGap))
-            .toInt().coerceIn(1, DesignTokens.number("size.plate.catalogColumns").toInt())
+        val catalogColumns = ((centerWidth + plateGap) / (214.dp + plateGap)).toInt().coerceIn(1, 4)
+        val regionName = screen.regions.firstOrNull { it.id == region }?.name
         val showActions = transition.phase == TuningPhase.Unconfirmed || !connected ||
             actionError != null || screen.dataIssue != null || !screen.loaded
-        val large = LocalDensity.current.fontScale > 1f
         val seekHint = transition.wheelSeekHintSeconds?.let { "Поиск доступен через $it с" }
         val operation = when (transition.phase) {
             TuningPhase.Waiting -> listOfNotNull("ожидание", seekHint).joinToString(" · ")
@@ -144,24 +147,24 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             .coerceIn(212.dp, tokenDp("size.seekGroup.width") * keyScale)
         val seekKeyWidth = (maxWidth / 1200 * tokenDp("size.seekButton.width").value)
             .coerceIn(56.dp, tokenDp("size.seekButton.width") * keyScale)
-        val seekGap = plateGap * keyScale
+        val seekGap = tokenDp("space.plateGap") * keyScale
         val topHeight = maxOf(panelDp(117), keyHeight + if (state.diagnostics.developerEnabled) 24.dp else 8.dp,
             if (large && !separateStatus) 100.dp else 0.dp) +
             (if (separateStatus) if (large) 34.dp else 28.dp else 0.dp)
-        val heading = with(LocalDensity.current) { DesignTokens.number("font.style.efirLabel.lineHeight").sp.toDp() }
+        val heading = maxOf(panelDp(32), with(LocalDensity.current) { (22 * cardScale).sp.toDp() })
         val available = maxHeight - verticalInset * 2 - topHeight - memoryHeight - heading -
             (if (showActions) tokenDp("size.touch.min") else 0.dp)
         val rows = if (maxWidth >= 1200.dp && maxHeight >= 628.dp && !showActions) {
-            plateHeight * 2 + plateGap + 2.dp
+            plateHeight * 2 + plateGap
         } else {
             // Reserve room for the bottom action text, which can use two lines.
             plateHeight + if (showActions) 14.dp else 0.dp
         }
-        val gaps = if (showActions) 5 else 4
-        val scaleHeight = panelDp(145).coerceIn(72.dp, (available - rows - gaps.dp).coerceIn(72.dp, 145.dp))
+        val gaps = if (showActions) 4 else 3
+        val scaleHeight = panelDp(145).coerceIn(72.dp, (available - rows - gaps.dp).coerceAtLeast(72.dp))
         val spacing = gap.coerceAtMost(((available - scaleHeight - rows) / gaps).coerceAtLeast(1.dp))
         @Composable fun Status() {
-            val status = reason ?: operation ?: screen.regions.firstOrNull { it.id == region }?.name
+            val status = reason ?: operation ?: regionName
                 ?: if (screen.loaded && region == null) "Город не выбран" else "—"
             BasicText(status, Modifier.testTag("efir-status").semantics {
                 liveRegion = LiveRegionMode.Polite
@@ -247,7 +250,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             }
                         }
                     }
-                    Control("Стоянка", Control.EnterParking in state.enabled, { send(RadioAction.EnterParking) }, Modifier.size(maxOf(panelDp(143), 138.dp) + if (large) 12.dp * keyScale else 0.dp, keyHeight), parkIcon = true, panelScale = keyScale,
+                    Control("Стоянка", Control.EnterParking in state.enabled, { send(RadioAction.EnterParking) }, Modifier.size(maxOf(panelDp(150), 143.dp) + if (large) 20.dp * keyScale else 0.dp, keyHeight), parkIcon = true, panelScale = keyScale,
                         faded = blocked, parkShowLabel = state.settings.parkShowLabel, parkLargeIcon = state.settings.parkLargeIcon, description = "Стоянка")
                 }
                 if (separateStatus) Status()
@@ -264,14 +267,15 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             windowWidth = windowWidth, select = ::selectCatalog, playing = playing,
                             play = { if (canPlay) send(playAction) }, marker = state.settings.scaleMarker)
                     }
-                    Row(Modifier.fillMaxWidth().height(memoryHeight), horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
+                    Row(Modifier.fillMaxWidth().height(memoryHeight), horizontalArrangement = Arrangement.spacedBy(memoryGap)) {
                         var choosing by remember(region, selection) { mutableStateOf(false) }
                         Box {
                             Control("Подборка: ${selection ?: "—"}", Control.ActivateSelection in state.enabled, {
                                 if (blocked) send(RadioAction.CancelParkingTaps)
                                 choosing = !choosing
                             },
-                                Modifier.width(switcherWidth).fillMaxHeight(), label = EfirLabel.Switcher)
+                                Modifier.width(switcherWidth).height(memoryHeight - memoryUnderlay), label = EfirLabel.Switcher,
+                                panelScale = cardScale)
                             if (choosing && Control.ActivateSelection in state.enabled) Popup(
                                 alignment = Alignment.BottomStart,
                                 onDismissRequest = { choosing = false },
@@ -301,34 +305,27 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         } else key(region, selection) {
                             StationRibbon(entries, transition, canSelect && selection != null, { station ->
                                 if (region != null && selection != null) send(RadioAction.SelectStation(region, StationRef.Selection(selection, station.frequencyKhz)))
-                            }, Modifier.weight(1f), memoryHeight)
+                            }, Modifier.weight(1f).fillMaxHeight(), memoryHeight - memoryUnderlay,
+                                panelDp(185).coerceAtLeast(136.dp), memoryGap, cardScale)
                         }
                     }
-                    BasicText("Справочник", style = designTextStyle("efirLabel", Muted))
-                    val visible = screen.catalog
-                    if (visible.isEmpty()) BasicText("Нет Станций", style = designTextStyle("body", Muted))
-                    else {
-                        val grid = rememberLazyGridState()
-                        val presetFrequencies = remember(entries) { entries.map { it.frequencyKhz }.toSet() }
-                        val active = transition.confirmed?.frequencyKhz
-                        val activeIndex = visible.indexOfFirst { it.frequencyKhz == active }
-                        LaunchedEffect(activeIndex, visible, columns, plateHeight) {
-                            if (activeIndex >= 0) snapshotFlow { grid.layoutInfo.viewportSize }.collectLatest { viewport ->
-                                if (viewport.height > 0 && grid.layoutInfo.visibleItemsInfo.none {
-                                    it.index == activeIndex && it.offset.y >= 0 && it.offset.y + it.size.height <= viewport.height
-                                }) grid.scrollToItem(activeIndex)
+                    Column(Modifier.fillMaxWidth().weight(1f)) {
+                        val headingStyle = designTextStyle("efirLabel", efirCardInk(colors, "muted"))
+                            .copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight(550)).scaled(cardScale)
+                        Row(Modifier.fillMaxWidth().height(heading).padding(top = panelDp(2)),
+                            horizontalArrangement = Arrangement.spacedBy(plateGap)) {
+                            BasicText("Справочник", style = headingStyle, maxLines = 1)
+                            Spacer(Modifier.weight(1f))
+                            if (regionName != null) {
+                                BasicText("$regionName · FM", Modifier.widthIn(max = centerWidth / 2),
+                                    style = headingStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
-                            modifier = Modifier.weight(1f).testTag("catalog-grid"),
-                            horizontalArrangement = Arrangement.spacedBy(plateGap),
-                            verticalArrangement = Arrangement.spacedBy(plateGap)) {
-                            itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
-                                StationPlate(entry.name, entry.frequencyKhz, null, transition, canSelect,
-                                    { selectCatalog(entry) }, Modifier.height(plateHeight),
-                                    duplicate = entry.frequencyKhz in presetFrequencies ||
-                                        (entry.frequencyKhz == active && index != activeIndex))
-                            }
+                        if (screen.catalog.isEmpty()) {
+                            BasicText("Нет Станций", style = designTextStyle("body", Muted))
+                        } else {
+                            StationCatalog(screen.catalog, entries, transition, canSelect, ::selectCatalog,
+                                catalogColumns, plateHeight, plateGap, cardScale)
                         }
                     }
                 }
@@ -393,52 +390,136 @@ private fun EdgeControls(direction: Direction, enabled: Set<Control>, send: (Rad
 }
 
 @Composable
-private fun StationRibbon(entries: List<StationView>, transition: TuningView,
-                          connected: Boolean, select: (StationView) -> Unit, modifier: Modifier,
-                          height: Dp) {
-    val list = rememberLazyListState()
-    val target = transition.targetKhz?.takeIf { khz -> entries.any { it.frequencyKhz == khz } }
-        ?: transition.confirmed?.frequencyKhz
-    val width = efirDp("plate.presetWidth")
-    val density = LocalDensity.current
-    val background = Background
-    LaunchedEffect(target, entries, width, density) {
-        val index = entries.indexOfFirst { it.frequencyKhz == target }
-        if (index >= 0) {
-            val itemWidth = with(density) { width.roundToPx() }
-            val stride = itemWidth + with(density) { tokenDp("space.plateGap").roundToPx() }
-            snapshotFlow { list.layoutInfo.viewportSize.width }.collectLatest { viewport ->
-                if (viewport == 0) return@collectLatest
-                val destination = (index * stride - (viewport - itemWidth) / 2).coerceAtLeast(0)
-                val current = list.firstVisibleItemIndex * stride + list.firstVisibleItemScrollOffset
-                list.animateScrollBy((destination - current).toFloat(), tween(DesignTokens.number("motion.ribbonMs").toInt()))
+private fun StationCatalog(stations: List<CatalogStationView>, entries: List<StationView>, transition: TuningView,
+                           enabled: Boolean, select: (CatalogStationView) -> Unit, columns: Int,
+                           height: Dp, gap: Dp, scale: Float) {
+    val grid = rememberLazyGridState()
+    val presetFrequencies = remember(entries) { entries.map { it.frequencyKhz }.toSet() }
+    val active = transition.confirmed?.frequencyKhz
+    val activeIndex = stations.indexOfFirst { it.frequencyKhz == active }
+    val targetIndex = stations.indexOfFirst { it.frequencyKhz == transition.targetKhz }
+    LaunchedEffect(activeIndex, stations, columns, height) {
+        if (activeIndex >= 0) snapshotFlow { grid.layoutInfo.viewportSize }.collectLatest { viewport ->
+            if (viewport.height > 0 && grid.layoutInfo.visibleItemsInfo.none {
+                it.index == activeIndex && it.offset.y >= 0 && it.offset.y + it.size.height <= viewport.height
+            }) grid.scrollToItem(activeIndex - activeIndex % columns)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Match the viewport to the row stride in pixels. The scroll bound at the last
+        // row then leaves the preceding row whole, even at a fractional density.
+        val viewportHeight = with(LocalDensity.current) {
+            val row = height.roundToPx()
+            val spacing = gap.roundToPx()
+            val rows = (maxHeight.roundToPx() + spacing) / (row + spacing)
+            if (rows == 0) maxHeight else (rows * (row + spacing) - spacing).toDp()
+        }
+        LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
+            modifier = Modifier.height(viewportHeight).testTag("catalog-grid"),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(gap)) {
+            itemsIndexed(stations, key = { _, station -> station.id }) { index, station ->
+                StationPlate(station.name, station.frequencyKhz, null, transition, enabled,
+                    { select(station) }, Modifier.height(height), scale,
+                    duplicate = station.frequencyKhz in presetFrequencies,
+                    secondary = (station.frequencyKhz == active && index != activeIndex) ||
+                        (station.frequencyKhz == transition.targetKhz && index != targetIndex))
             }
         }
     }
-    LazyRow(modifier.testTag("station-ribbon").drawWithContent {
-        drawContent()
-        val fade = tokenDp("space.ribbonFade").toPx()
-        if (list.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(background, background.copy(alpha = 0f)), 0f, fade))
-        if (list.canScrollForward) drawRect(Brush.horizontalGradient(listOf(background.copy(alpha = 0f), background), size.width - fade, size.width))
-    }, state = list, horizontalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
-        itemsIndexed(entries, key = { _, it -> "${it.frequencyKhz}" }) { index, entry ->
-            StationPlate(entry.name, entry.frequencyKhz, index + 1, transition, connected, { select(entry) },
-                Modifier.width(width).height(height))
+}
+
+@Composable
+private fun StationRibbon(entries: List<StationView>, transition: TuningView,
+                          connected: Boolean, select: (StationView) -> Unit, modifier: Modifier,
+                          height: Dp, width: Dp, gap: Dp, scale: Float) {
+    val list = rememberLazyListState()
+    val target = transition.targetKhz?.takeIf { khz -> entries.any { it.frequencyKhz == khz } }
+        ?: transition.confirmed?.frequencyKhz
+    val density = LocalDensity.current
+    val colors = LocalAppearanceColors.current
+    val track = efirCardInk(colors, "edge").copy(alpha = .52f)
+    val thumb = efirCardInk(colors, "accentText")
+    LaunchedEffect(target, entries, width, gap, density) {
+        val index = entries.indexOfFirst { it.frequencyKhz == target }
+        if (index >= 0) {
+            val itemWidth = with(density) { width.roundToPx() }
+            val stride = itemWidth + with(density) { gap.roundToPx() }
+            snapshotFlow {
+                val layout = list.layoutInfo
+                layout.viewportSize.width.takeIf { layout.visibleItemsInfo.firstOrNull()?.size == itemWidth }
+            }.collectLatest { viewport ->
+                if (viewport == null || viewport == 0) return@collectLatest
+                val destination = (index * stride - (viewport - itemWidth) / 2).coerceAtLeast(0)
+                list.animateScrollToItem(destination / stride, destination % stride)
+            }
+        }
+    }
+    // Refresh cached lazy item measurements when the scaled key dimensions change.
+    key(width, height) {
+        LazyRow(modifier.testTag("station-ribbon")
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val fade = (38.dp * scale).toPx()
+                if (list.canScrollBackward) drawRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, fade),
+                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = BlendMode.DstIn)
+                if (list.canScrollForward) drawRect(
+                    Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - fade, size.width),
+                    topLeft = androidx.compose.ui.geometry.Offset(size.width - fade, 0f),
+                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = BlendMode.DstIn)
+                val stride = width.roundToPx() + gap.roundToPx()
+                val total = stride * entries.size - gap.roundToPx()
+                if (total > size.width) {
+                    val position = list.firstVisibleItemIndex * stride + list.firstVisibleItemScrollOffset
+                    val stroke = (3.dp * scale).toPx()
+                    val y = size.height - stroke / 2
+                    drawLine(track, androidx.compose.ui.geometry.Offset(0f, y),
+                        androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = stroke)
+                    drawLine(thumb, androidx.compose.ui.geometry.Offset(size.width * position / total, y),
+                        androidx.compose.ui.geometry.Offset(size.width * (position + size.width) / total, y), strokeWidth = stroke)
+                }
+            }, state = list, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            itemsIndexed(entries, key = { _, it -> "${it.frequencyKhz}" }) { index, entry ->
+                StationPlate(entry.name, entry.frequencyKhz, index + 1, transition, connected, { select(entry) },
+                    Modifier.width(width).height(height), scale)
+            }
         }
     }
 }
 
 @Composable
 private fun StationPlate(name: String?, frequencyKhz: Int, number: Int?, transition: TuningView, connected: Boolean,
-                         select: () -> Unit, modifier: Modifier, duplicate: Boolean = false) {
-    val current = frequencyKhz == transition.confirmed?.frequencyKhz
-    val target = !current && frequencyKhz == transition.targetKhz
+                         select: () -> Unit, modifier: Modifier, scale: Float, duplicate: Boolean = false,
+                         secondary: Boolean = false) {
+    val current = !secondary && frequencyKhz == transition.confirmed?.frequencyKhz
+    val target = !secondary && !current && frequencyKhz == transition.targetKhz
     val title = name?.takeIf { it.isNotBlank() } ?: "Без имени"
     val faded = current && transition.phase in listOf(TuningPhase.Unconfirmed, TuningPhase.Unresponsive, TuningPhase.Disconnected)
     Control(title, connected, select, modifier, selected = current || target, waiting = target,
         label = EfirLabel.Plate(frequencyText(frequencyKhz), number, duplicate),
-        faded = faded, outlined = duplicate && current && connected && !faded)
+        faded = faded, outlined = number == null && current && connected && !faded, panelScale = scale)
 }
+
+private fun efirCardInk(colors: AppearanceColors, token: String): Color {
+    if (colors.palette != Palette.Amber) return colors[token]
+    val day = colors.theme == ResolvedTheme.Light
+    return when (token) {
+        "bg" -> Color(if (day) 0xFFDACDB4 else 0xFF352F25)
+        "surface2" -> Color(if (day) 0xFFF8EFD9 else 0xFF474235)
+        "text" -> Color(if (day) 0xFF2C271D else 0xFFFFF3D4)
+        "muted" -> Color(if (day) 0xFF595244 else 0xFFD2C7AF)
+        "edge" -> Color(if (day) 0xFF685839 else 0xFFA39572)
+        "accent", "accentText" -> bandScaleInk(colors)
+        "onAccent" -> Color(if (day) 0xFFFFF9E6 else 0xFF292114)
+        else -> colors[token]
+    }
+}
+
+private fun cardTextStyle(size: Int, weight: Int, color: Color, scale: Float) =
+    designTextStyle("efirLabel", color).copy(fontSize = size.sp, lineHeight = (size * 1.14f).sp,
+        fontWeight = FontWeight(weight)).scaled(scale)
 
 internal sealed interface EfirLabel {
     data class Plate(val frequency: String, val number: Int?, val duplicate: Boolean) : EfirLabel
@@ -460,22 +541,38 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
     val keyScale = panelScale ?: 1f
     val stationButton = edge && text.startsWith("Станция")
     val tokens = controlColorTokens(enabled && !faded, selected)
-    val shape = RoundedCornerShape(tokenDp("radius.$radius") * keyScale)
+    val cardRadius = (if (panelKey) 8.dp else tokenDp("radius.$radius")) * keyScale
+    val shape = RoundedCornerShape(cardRadius)
     val interactions = remember { MutableInteractionSource() }
     val interactionPressed by interactions.collectIsPressedAsState()
     var touching by remember { mutableStateOf(false) }
     val pressed = enabled && (touching || interactionPressed)
     val switcher = label == EfirLabel.Switcher
     val selectionOption = label == EfirLabel.SelectionOption
-    val pressedPlate = pressed && label is EfirLabel.Plate
+    val plate = label as? EfirLabel.Plate
+    val catalogPlate = plate != null && plate.number == null
+    val memoryKey = switcher || plate?.number != null
+    val stationKey = memoryKey || catalogPlate
+    val raisedKey = panelKey && !catalogPlate
+    val insetKey = memoryKey && selected
+    val pressedPlate = pressed && plate != null
     val highlighted = settingsContent != null && selected && enabled
     val outlinedSelection = outlined && selected && enabled
-    val foreground = colors[when {
+    val foregroundToken = when {
         waiting && pressed -> "text"
-        highlighted || outlinedSelection && !panelKey || waiting && enabled -> "accentText"
+        highlighted || outlinedSelection && (!panelKey || catalogPlate) || waiting && enabled -> "accentText"
         panelKey && playback != null && enabled -> "text"
         else -> tokens.foreground
-    }]
+    }
+    val foreground = if (stationKey) efirCardInk(colors, foregroundToken) else colors[foregroundToken]
+    val background = when {
+        highlighted -> colors["accentSoft"]
+        stationKey && (!enabled || faded) -> colors["surface"]
+        catalogPlate && selected && !waiting -> colors["surface"]
+        catalogPlate && !waiting -> lerp(efirCardInk(colors, "bg"), efirCardInk(colors, "surface2"), .62f)
+        memoryKey && !waiting -> efirCardInk(colors, if (selected) "accent" else "surface2")
+        else -> colors[controlBackgroundToken(enabled, selected && playback == null, waiting, outlined && !panelKey, faded)]
+    }
     val overlay = remember {
         val values = DesignTokens.values.getValue("state.pressed.overlay").removePrefix("rgba(").removeSuffix(")").split(',').map { it.toFloat() }
         Color(values[0] / 255f, values[1] / 255f, values[2] / 255f, values[3])
@@ -489,20 +586,31 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 translationY = tokenDp("state.pressed.offsetY").toPx()
             }
         }
-        .then(if (panelKey && !pressed) Modifier.shadow(4.dp, shape) else Modifier)
+        .then(if (raisedKey && !pressed) Modifier.drawWithContent {
+            val depth = (if (insetKey) 1.dp else 4.dp).toPx() * keyScale
+            drawRoundRect(Color.Black.copy(alpha = .27f), topLeft = androidx.compose.ui.geometry.Offset(0f, depth),
+                size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(cardRadius.toPx()))
+            drawContent()
+        } else Modifier)
+        .then(if (raisedKey && !pressed) Modifier.shadow((4.dp * keyScale), shape) else Modifier)
         .clip(shape)
-        .then(if (panelKey && !outlined) Modifier.border(1.dp, colors["edge"].copy(alpha = .58f), shape) else Modifier)
-        .then(if (outlined) Modifier.border(tokenDp("line.stroke"), colors[if (outlinedSelection || panelKey && enabled) "accentText" else if (enabled) "edge" else "disabledText"], shape) else Modifier)
+        .then(when {
+            catalogPlate && outlined -> Modifier.border(2.dp * keyScale, foreground, shape)
+            catalogPlate -> Modifier.border(1.dp * keyScale, Color.White.copy(alpha = .06f), shape)
+            memoryKey && !selected -> Modifier.border(1.dp * keyScale, efirCardInk(colors, "edge").copy(alpha = .52f), shape)
+            !stationKey && panelKey && !outlined -> Modifier.border(1.dp, colors["edge"].copy(alpha = .58f), shape)
+            !stationKey && outlined -> Modifier.border(tokenDp("line.stroke"),
+                colors[if (outlinedSelection || panelKey && enabled) "accentText" else if (enabled) "edge" else "disabledText"], shape)
+            else -> Modifier
+        })
         .then(if (highlighted) Modifier.border(tokenDp("line.stroke"), foreground, shape) else Modifier)
-        .background(colors[if (highlighted) "accentSoft" else controlBackgroundToken(enabled, selected && playback == null, waiting, outlined && !panelKey, faded)], shape)
+        .background(background, shape)
         .drawWithContent {
-            if (panelKey && !pressed && !selected) {
+            if (raisedKey && !pressed) {
+                val depth = (if (insetKey) 6.dp else 2.dp).toPx() * keyScale
                 drawRect(Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = .20f),
-                    .05f to Color.Transparent,
-                    .92f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = .30f),
-                ))
+                    listOf(if (insetKey) Color.Black.copy(alpha = .20f) else Color.White.copy(alpha = .12f), Color.Transparent),
+                    endY = depth), size = androidx.compose.ui.geometry.Size(size.width, depth))
             }
             val tintBackground = pressedPlate || playback != null || switcher
             if (pressed && tintBackground) drawRect(overlay)
@@ -511,7 +619,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 val stroke = tokenDp("line.stroke").toPx()
                 drawRoundRect(colors["accentText"], topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((tokenDp("radius.$radius") * keyScale).toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cardRadius.toPx()),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(stroke,
                         pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(tokenDp("space.plateGap").toPx(), tokenDp("space.plateGap").toPx()))))
             }
@@ -520,7 +628,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 val ring = tokenDp("state.pressed.ring").toPx()
                 drawRoundRect(foreground, topLeft = androidx.compose.ui.geometry.Offset(ring / 2, ring / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - ring, size.height - ring),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((tokenDp("radius.$radius") * keyScale).toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cardRadius.toPx()),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(ring))
             }
         }
@@ -531,6 +639,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 else if (selected && !faded) stateDescription = "Подтверждена"
             }
             if (description != null) contentDescription = description
+            if (switcher) this.text = AnnotatedString(text)
             if (edge || playback != null) this.text = AnnotatedString(text)
         }
         .pointerInput(enabled) {
@@ -548,7 +657,9 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
         }
         .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = if (parkIcon || stationButton) 0.dp else if (playback != null) 4.dp else tokenDp("space.plateGap")), contentAlignment = Alignment.Center) {
+        .padding(start = if (plate != null) 15.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) 4.dp else tokenDp("space.plateGap"),
+            end = if (catalogPlate) 11.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) 4.dp else tokenDp("space.plateGap")),
+        contentAlignment = Alignment.Center) {
         if (settingsContent != null) settingsContent(foreground)
         else if (playback != null) Row(Modifier.clearAndSetSemantics {},
             horizontalArrangement = Arrangement.spacedBy(5.dp * keyScale), verticalAlignment = Alignment.CenterVertically) {
@@ -591,20 +702,41 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 }
                 drawPath(p, foreground, style = androidx.compose.ui.graphics.drawscope.Stroke(3f * unit))
             }
-            if (parkShowLabel) BasicText(text,
-                Modifier.width(70.dp * keyScale * LocalDensity.current.fontScale.coerceAtLeast(1f)),
-                style = designTextStyle("button", foreground).scaled(keyScale).copy(textAlign = TextAlign.Center),
-                maxLines = 1, softWrap = false)
-        } else if (label is EfirLabel.Plate) {
-            val prefix = label.number?.let { "$it · " }.orEmpty()
-            // Keep the spoken number with the full name, even when the visible name is ellipsized.
-            Column(if (label.number == null) Modifier else Modifier.clearAndSetSemantics {
-                this[androidx.compose.ui.semantics.SemanticsProperties.Text] =
-                    listOf(AnnotatedString(prefix + text), AnnotatedString(label.frequency))
-            }) {
-                BasicText(text, style = designTextStyle("efirStation", foreground), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(prefix + label.frequency, style = designTextStyle("efirFrequency",
-                    if (selected || !enabled || faded || pressedPlate) foreground else colors["muted"]), maxLines = 1)
+            if (parkShowLabel) {
+                val largeText = LocalDensity.current.fontScale > 1f
+                val labelSize = if (largeText) 19 else 21
+                BasicText(text, Modifier.width((if (largeText) 112.dp else 94.dp) * keyScale),
+                    style = cardTextStyle(labelSize, 600, foreground, keyScale).copy(textAlign = TextAlign.Center),
+                    maxLines = 1, softWrap = false)
+            }
+        } else if (switcher) {
+            Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
+                BasicText("Подборка ▾", style = cardTextStyle(17, 550,
+                    if (enabled) efirCardInk(colors, "muted") else foreground, keyScale), maxLines = 1)
+                BasicText(text.substringAfter(": "), style = cardTextStyle(19, 600, foreground, keyScale),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else if (plate != null) {
+            val digits = cardTextStyle(19, 500, foreground, keyScale)
+            if (catalogPlate) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
+                    BasicText(text, Modifier.weight(1f), style = cardTextStyle(20, 580, foreground, keyScale),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(plate.frequency, style = digits, maxLines = 1, softWrap = false)
+                }
+            } else {
+                val number = requireNotNull(plate.number)
+                val prefix = number.toString().padStart(2, '0') + " · "
+                Column(Modifier.fillMaxWidth().clearAndSetSemantics {
+                    this[androidx.compose.ui.semantics.SemanticsProperties.Text] =
+                        listOf(AnnotatedString("$number · $text"), AnnotatedString(plate.frequency))
+                }, verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
+                    BasicText(text, style = cardTextStyle(23, 580, foreground, keyScale),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(prefix + plate.frequency, style = digits, maxLines = 1)
+                }
             }
         } else BasicText(text, modifier = when {
             settings -> Modifier.fillMaxWidth()
@@ -613,7 +745,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         },
             style = (if (settings) designSettingsTextStyle("settingsBody", foreground)
                 else designTextStyle(when {
-                    switcher || selectionOption -> "efirSelection"
+                    selectionOption -> "efirSelection"
                     recovery -> "cardTitle"
                     panelKey -> "band"
                     else -> "button"
@@ -622,7 +754,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             },
             maxLines = when {
                 selectionOption -> Int.MAX_VALUE
-                switcher || settings -> 2
+                settings -> 2
                 else -> 3
             }, overflow = TextOverflow.Ellipsis)
     }

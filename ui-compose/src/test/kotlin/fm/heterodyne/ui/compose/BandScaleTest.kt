@@ -26,15 +26,15 @@ class BandScaleTest {
             val catalog = (0 until 12).map { CatalogStationView("station-$it", 87500 + it * 100, "Станция $it") }
             EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(confirmed = station(97700))), {})
         }
-        val grid = compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(136.dp)
+        val grid = compose.onNodeWithTag("catalog-grid").assertHeightIsEqualTo(144.dp)
             .fetchSemanticsNode().boundsInRoot
-        val tiles = (0 until 6).map { index ->
+        val tiles = (0 until 8).map { index ->
             compose.onNodeWithText("Станция $index").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         }
-        assertTrue(tiles.all { it.top >= grid.top && it.bottom <= grid.bottom && it.height == 64f })
-        assertTrue(tiles.take(3).all { it.top == tiles.first().top })
-        assertTrue(tiles.drop(3).all { it.top == tiles[3].top })
-        assertTrue(tiles[3].top > tiles.first().bottom)
+        assertTrue(tiles.all { it.top >= grid.top && it.bottom <= grid.bottom && it.height == 68f })
+        assertTrue(tiles.take(4).all { it.top == tiles.first().top })
+        assertTrue(tiles.drop(4).all { it.top == tiles[4].top })
+        assertTrue(tiles[4].top > tiles.first().bottom)
         val scale = compose.onNodeWithTag("band-scale").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertEquals(145f, scale.height, 1f)
         val labels = listOf("87,5", "90", "92", "94", "96", "98", "100", "102", "104", "106", "108")

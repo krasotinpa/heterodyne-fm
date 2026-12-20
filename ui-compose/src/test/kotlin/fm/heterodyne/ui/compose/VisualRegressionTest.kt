@@ -29,16 +29,20 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import fm.heterodyne.ui.contract.CatalogStationView
 import fm.heterodyne.ui.contract.ExportState
+import fm.heterodyne.ui.contract.Palette
 import fm.heterodyne.ui.contract.RadioUiState
+import fm.heterodyne.ui.contract.SelectionView
 import fm.heterodyne.ui.contract.ResolvedTheme
 import fm.heterodyne.ui.contract.TuningPhase
 import java.io.File
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,6 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
 private const val COMPACT = "ru-rRU-w1024dp-h600dp-land-mdpi"
+private const val DESIGN_A = "ru-rRU-w1200dp-h628dp-land-mdpi"
 private const val STANDARD = "ru-rRU-w1280dp-h720dp-land-mdpi"
 private const val WIDE = "ru-rRU-w1920dp-h1080dp-land-mdpi"
 
@@ -194,6 +199,50 @@ class VisualRegressionTest {
         }
     }
 
+    @Test @Config(qualifiers = DESIGN_A)
+    fun lampDayMatchesApprovedStationData() = lampCards(ResolvedTheme.Light, 1f)
+
+    @Test @Config(qualifiers = DESIGN_A)
+    fun lampNightMatchesApprovedStationData() = lampCards(ResolvedTheme.Dark, 1f)
+
+    @Test @Config(qualifiers = DESIGN_A)
+    fun lampDayAtLargeText() = lampCards(ResolvedTheme.Light, 1.3f)
+
+    @Test @Config(qualifiers = DESIGN_A)
+    fun lampNightAtLargeText() = lampCards(ResolvedTheme.Dark, 1.3f)
+
+    private fun lampCards(theme: ResolvedTheme, fontScale: Float) {
+        // Station data and order from the approved option A, with no live receiver.
+        val catalog = listOf(
+            87500 to "Бизнес FM", 87900 to "Like FM", 88300 to "Ретро FM", 88700 to "Юмор FM",
+            89100 to "Радио Джаз", 89900 to "Рекорд", 90300 to "Авторадио", 90800 to "Relax FM",
+            91200 to "Спутник", 92000 to "Москва FM", 93400 to "Мегаполис", 95800 to "Рок FM",
+            97700 to "Радио Маяк", 99500 to "Эхо", 101200 to "Орбита", 104500 to "Волна",
+        ).map { (khz, name) -> CatalogStationView("$khz", khz, name) }
+        fun entries(vararg frequencies: Int) = frequencies.map { frequency ->
+            station(frequency, catalog.single { it.frequencyKhz == frequency }.name)
+        }
+        val main = entries(97700, 90300, 92000, 104500, 87500, 88700, 90800, 101200, 89100, 88300)
+        val data = stationsView(main, catalog).copy(selections = listOf(
+            SelectionView("Основной", main), SelectionView("В дороге", entries(87500, 88300, 89100, 90800)),
+            SelectionView("Новая поездка", emptyList()),
+        ))
+        val state = sampleRadio(data, tuning(confirmed = main.first()), playing = true)
+        render(state.copy(settings = state.settings.copy(palette = Palette.Amber)), theme, fontScale)
+        val grid = compose.onNodeWithTag("catalog-grid")
+        val rowHeight = if (fontScale > 1f) 84.dp else 68.dp
+        checkReference("efir-a-auto", theme) {
+            grid.assertHeightIsEqualTo(rowHeight * 2 + 8.dp)
+            compose.onNodeWithText("Волна").assertHeightIsEqualTo(rowHeight)
+        }
+        checkReference("efir-a-first", theme) {
+            grid.performScrollToIndex(0)
+            compose.onNodeWithText("Бизнес FM").assertHeightIsEqualTo(rowHeight)
+            compose.onNodeWithText("Relax FM").assertHeightIsEqualTo(rowHeight)
+            compose.onNodeWithTag("efir-frequency").assertTextEquals("97,7")
+        }
+    }
+
     private fun emptyEfir(theme: ResolvedTheme, reference: String) {
         render(sampleRadio(tuning = tuning(confirmed = station(97700))), theme, 1f)
         checkReference("efir-empty", theme, reference) {
@@ -217,14 +266,15 @@ class VisualRegressionTest {
             compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(if (large) 100.dp else 88.dp)
             compose.onNodeWithText("МГц").assertIsDisplayed()
             compose.onNodeWithText("Поиск").checkStyle(20 * keyScale, 24 * keyScale)
-            compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo(if (large) 88.dp else 76.dp)
-                .assertWidthIsEqualTo(if (large) 316.dp else 244.dp)
+            val memoryHeight = (104 * scale).coerceAtLeast(if (large) 86f else 64f)
+            compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo((memoryHeight - 7 * scale).roundToInt().dp)
+                .assertWidthIsEqualTo((185 * scale).roundToInt().dp)
             val name = compose.onNodeWithText(longName, useUnmergedTree = true)
-            name.checkStyle(30, 35, ellipsis = true)
-            val frequency = compose.onNodeWithText("1 · 108,0", useUnmergedTree = true)
-            frequency.checkStyle(22, 25)
+            name.checkStyle(23 * titleScale, 23 * 1.14f * titleScale, ellipsis = true)
+            val frequency = compose.onNodeWithText("01 · 108,0", useUnmergedTree = true)
+            frequency.checkStyle(19 * titleScale, 19 * 1.14f * titleScale)
             assertTrue(name.fetchSemanticsNode().boundsInRoot.bottom <= frequency.fetchSemanticsNode().boundsInRoot.top)
-            compose.onNodeWithText("101,7", useUnmergedTree = true).checkStyle(22, 25)
+            compose.onNodeWithText("101,7", useUnmergedTree = true).checkStyle(19 * titleScale, 19 * 1.14f * titleScale)
             for (text in listOf("Станция", "Шаг")) {
                 val labels = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(2)
                 repeat(2) { labels[it].checkStyle(if (large && keyScale == 1f) 17f else 20 * keyScale, 24 * keyScale) }
