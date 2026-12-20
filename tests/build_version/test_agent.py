@@ -141,6 +141,97 @@ else:
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("SHA", result.stderr)
 
+    def test_review_package_captures_dirty_and_committed_changes(self):
+        def commit(message):
+            self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                     "commit", "-m", message)
+            return self.git("rev-parse", "HEAD").strip()
+
+        self.git("switch", "-c", BRANCH)
+        for name in ("old.txt", "deleted.txt", "edited.txt"):
+            (self.repo / name).write_text(name + "\n")
+        (self.repo / ".gitignore").write_text(".scratch/\nraw/\n")
+        (self.repo / ".gitattributes").write_text("*.txt text eol=lf\n")
+        self.git("add", ".")
+        base = commit("review base")
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.git("mv", "old.txt", "new.txt")
+        (self.repo / "deleted.txt").unlink()
+        (self.repo / "edited.txt").write_text("staged change\n")
+        self.git("add", "edited.txt")
+        (self.repo / "edited.txt").write_text("unstaged change\n")
+        (self.repo / "golden.png").write_bytes(b"\x00golden")
+        (self.repo / "raw").mkdir()
+        (self.repo / "raw/private.txt").write_text("PRIVATE_CAPTURE")
+        requirements = self.root / "requirements.md"
+        requirements.write_text("Issue #462 acceptance criteria\n")
+        checks = self.root / "checks.json"
+        checks.write_text(json.dumps({
+            "checks": [{"command": "test", "exit_code": 0, "result": "passed"}],
+            "limitations": ["Fixture only"],
+        }))
+        snapshot = self.root / "example.png"
+        snapshot.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"example")
+        flags = ("--requirements", str(requirements), "--checks", str(checks), "--sanitized",
+                 "--snapshot", str(snapshot))
+        status = self.git("status", "--porcelain")
+        index = (self.repo / ".git/index").read_bytes()
+        refs = self.git("show-ref")
+        objects = self.git("count-objects", "-v")
+        result = self.cli("review", "--head", base, *flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        package_info = json.loads(result.stdout)
+        package = self.repo / package_info["package"]
+        verify = ("--verify", str(package), "--digest", package_info["sha256"])
+        self.assertEqual(self.git("status", "--porcelain"), status)
+        self.assertEqual((self.repo / ".git/index").read_bytes(), index)
+        self.assertEqual(self.git("show-ref"), refs)
+        self.assertEqual(self.git("count-objects", "-v"), objects)
+        self.assertEqual((package / "snapshot-1.png").read_bytes(), snapshot.read_bytes())
+        self.assertEqual(package.stat().st_mode & 0o777, 0o500)
+        self.assertEqual(self.cli("review", "--head", base, "--verify", str(package),
+                                  "--digest", "0" * 64).returncode, 1)
+        patch = (package / "changes.diff").read_text()
+        for content in ("rename from old.txt", "deleted file mode", "+unstaged change", "GIT binary patch"):
+            self.assertIn(content, patch)
+        self.assertIn("+staged change", (package / "staged.diff").read_text())
+        self.assertTrue(all(b"PRIVATE_CAPTURE" not in file.read_bytes() for file in package.iterdir()))
+        self.assertEqual(self.cli("review", "--head", base, *verify).returncode, 0)
+        with self.subTest("original digest required"):
+            self.assertEqual(self.cli("review", "--head", base, "--verify", str(package)).returncode, 1)
+        with self.subTest("raw line ending changes make the package stale"):
+            (self.repo / "edited.txt").write_bytes(b"unstaged change\r\n")
+            self.assertEqual(self.cli("review", "--head", base, *verify).returncode, 1)
+        (self.repo / "edited.txt").write_bytes(b"unstaged change\n")
+        (self.repo / "golden.png").write_bytes(b"\x00changed")
+        self.assertEqual(self.cli("review", "--head", base, *verify).returncode, 1)
+        self.git("add", "-A")
+        head = commit("review change")
+        self.assertEqual(self.cli("review", "--head", head, *verify).returncode, 1)
+        result = self.cli("review", "--head", head, *flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        package_info = json.loads(result.stdout)
+        package = self.repo / package_info["package"]
+        verify = ("--verify", str(package), "--digest", package_info["sha256"])
+        self.assertTrue((package / "files.sha256").is_file())
+        self.assertEqual(self.cli("review", "--head", head, *verify).returncode, 0)
+        package.chmod(0o700)
+        (package / "checks.json").unlink()
+        self.assertEqual(self.cli("review", "--head", head, *verify).returncode, 1)
+
+    def test_review_refuses_worktree_filters_before_git_can_run_them(self):
+        self.git("switch", "-c", BRANCH)
+        self.git("config", "filter.review-test.clean", "touch .scratch/filter-ran; cat")
+        (self.repo / ".scratch").mkdir()
+        (self.repo / ".gitignore").write_text(".scratch/\n")
+        (self.repo / ".gitattributes").write_text("output.txt filter=review-test\n")
+        (self.repo / "output.txt").write_text("content\n")
+        result = self.cli("review", "--head", self.sha, "--verify", ".scratch/review/package",
+                          "--digest", "0" * 64)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse((self.repo / ".scratch/filter-ran").exists())
+        self.assertIn("фильтр", result.stderr)
+
     def test_pr_passes_literal_body_as_file(self):
         self.git("switch", "-c", BRANCH)
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
