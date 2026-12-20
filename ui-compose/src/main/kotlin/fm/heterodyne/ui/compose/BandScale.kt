@@ -76,7 +76,7 @@ internal fun BandScale(
     val currentPlay by rememberUpdatedState(play)
     var preview by remember(enabled, stations, transition) { mutableStateOf<CatalogStationView?>(null) }
     var cancelled by remember(enabled, stations, transition) { mutableStateOf(false) }
-    var keyboardTarget by remember(enabled, stations, transition) { mutableStateOf<CatalogStationView?>(null) }
+    var keyboardTarget by remember(enabled, stations, confirmed?.frequencyKhz) { mutableStateOf<CatalogStationView?>(null) }
     var keyboardFocused by remember { mutableStateOf(false) }
     val orderedStations = remember(stations) { stations.sortedBy { it.frequencyKhz } }
     fun release(candidate: CatalogStationView?, wasCancelled: Boolean) {
@@ -106,11 +106,12 @@ internal fun BandScale(
                 Key.DirectionLeft, Key.DirectionRight -> {
                     if (event.type == KeyEventType.KeyDown && preview == null) {
                         val frequency = keyboardTarget?.frequencyKhz ?: requireNotNull(confirmed).frequencyKhz
-                        keyboardTarget = if (event.key == Key.DirectionLeft) {
-                            orderedStations.lastOrNull { it.frequencyKhz < frequency } ?: orderedStations.first()
+                        val next = if (event.key == Key.DirectionLeft) {
+                            orderedStations.lastOrNull { it.frequencyKhz < frequency }
                         } else {
-                            orderedStations.firstOrNull { it.frequencyKhz > frequency } ?: orderedStations.last()
+                            orderedStations.firstOrNull { it.frequencyKhz > frequency }
                         }
+                        if (next != null) keyboardTarget = next
                     }
                     true
                 }
@@ -123,9 +124,10 @@ internal fun BandScale(
                     true
                 }
                 Key.Escape -> {
-                    val hadTarget = keyboardTarget != null
+                    val hadPreview = keyboardTarget != null || preview != null
                     keyboardTarget = null
-                    hadTarget
+                    preview = null
+                    hadPreview
                 }
                 else -> false
             }
@@ -144,6 +146,7 @@ internal fun BandScale(
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (preview == null) break // Escape cancels the rest of the held gesture.
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (change.isConsumed) break
                         update(change.position.x, change.position.y)

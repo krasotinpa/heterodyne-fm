@@ -67,9 +67,12 @@ class DesignTokensTest {
             check("ожидание", text, key)
             check("выбор", colors["onAccent"], chosen)
             check("край выбранной", colors["onAccent"], selectedCeramicShade(colors))
-            val ribbonOverlay = ribbonShadow.copy(alpha = ribbonTextShade)
-            check("выбор у края ленты", ribbonOverlay.compositeOver(colors["onAccent"]),
-                ribbonOverlay.compositeOver(selectedCeramicShade(colors)))
+            check("выбор у края ленты", ribbonEdgeShade.compositeOver(colors["onAccent"]),
+                ribbonEdgeShade.compositeOver(selectedCeramicShade(colors)))
+            check("обычная плашка у края ленты", ribbonEdgeShade.compositeOver(text),
+                ribbonEdgeShade.compositeOver(ceramicShade(colors)))
+            check("недоступная плашка у края ленты", ribbonEdgeShade.compositeOver(colors["disabledText"]),
+                ribbonEdgeShade.compositeOver(glass))
             check("нажатие на выбранной", colors["onAccent"], pressed.compositeOver(chosen))
             check("слабая заливка дубля", text, duplicate)
             check("недоступная клавиша", colors["disabledText"], glass)

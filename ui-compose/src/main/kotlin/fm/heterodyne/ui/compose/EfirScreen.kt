@@ -519,15 +519,11 @@ private fun StationRibbon(entries: List<StationView>, transition: TuningView,
                 drawContent()
                 val stride = width.roundToPx() + gap.roundToPx()
                 val total = stride * entries.size - gap.roundToPx()
-                if (total > size.width) {
+                if (total > size.width && size.width > 0) {
                     val fade = (55.dp * scale).toPx().coerceAtMost(size.width / 2)
-                    val edge = ribbonShadow
-                    val nearText = edge.copy(alpha = ribbonTextShade)
-                    drawRect(Brush.horizontalGradient(0f to edge.copy(alpha = .85f), .22f to edge.copy(alpha = .47f),
-                        .48f to nearText, 1f to Color.Transparent, startX = 0f, endX = fade),
-                        size = Size(fade, size.height))
-                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, .52f to nearText,
-                        .78f to edge.copy(alpha = .47f), 1f to edge.copy(alpha = .85f),
+                    drawRect(Brush.horizontalGradient(listOf(ribbonEdgeShade, Color.Transparent),
+                        startX = 0f, endX = fade), size = Size(fade, size.height))
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, ribbonEdgeShade),
                         startX = size.width - fade, endX = size.width),
                         topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height))
                     val position = list.firstVisibleItemIndex * stride + list.firstVisibleItemScrollOffset

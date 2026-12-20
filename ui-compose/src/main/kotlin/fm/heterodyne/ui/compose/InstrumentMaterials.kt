@@ -146,5 +146,5 @@ internal fun pressedCeramic(colors: AppearanceColors): Color =
 
 internal const val loupeNeighbourAlpha = .76f
 
-internal val ribbonShadow = Color(0xFF150D06)
-internal const val ribbonTextShade = .18f
+// Limit the strongest composited shade where a scrolled label can touch either edge.
+internal val ribbonEdgeShade = Color(0x2E150D06)

@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -225,7 +226,7 @@ class VisualRegressionTest {
     @Test @Config(qualifiers = DESIGN_A)
     fun travellerNightWithRestoredPalettes() = travellerWithRestoredPalettes(ResolvedTheme.Dark)
 
-    private fun travellerWithRestoredPalettes(theme: ResolvedTheme) {
+    private fun travellerScene(): RadioUiState {
         val catalog = listOf(
             97700 to "Радио Маяк", 90300 to "Авторадио", 92000 to "Москва FM", 101200 to "Орбита",
             87500 to "Бизнес FM", 87900 to "Like FM", 88300 to "Ретро FM", 88700 to "Юмор FM",
@@ -234,7 +235,11 @@ class VisualRegressionTest {
         ).map { (khz, name) -> CatalogStationView("$khz", khz, name) }
         val selection = listOf(97700, 90300, 92000, 104500, 87500, 88700, 90800, 101200, 89100, 88300)
             .map { khz -> station(khz, catalog.first { it.frequencyKhz == khz }.name) }
-        val scene = sampleRadio(stationsView(selection, catalog), tuning(confirmed = selection.first()), playing = true)
+        return sampleRadio(stationsView(selection, catalog), tuning(confirmed = selection.first()), playing = true)
+    }
+
+    private fun travellerWithRestoredPalettes(theme: ResolvedTheme) {
+        val scene = travellerScene()
         val state = mutableStateOf(scene.settings.copy(resolvedTheme = theme))
         compose.setContent {
             // Simulate leaving and reopening the screen after restoring each legacy value.
@@ -250,6 +255,32 @@ class VisualRegressionTest {
             compose.runOnIdle { state.value = state.value.copy(palette = palette) }
             assertTrue("$theme/$palette changed the rendered palette",
                 reference.contentEquals(renderedBitmap().readPixels()))
+        }
+    }
+
+    @Test @Config(qualifiers = DESIGN_A)
+    fun edgeShadeKeepsPartlyScrolledStationTextLegible() {
+        val scene = travellerScene()
+        val theme = mutableStateOf(ResolvedTheme.Dark)
+        compose.setContent { RadioSnapshot(scene.copy(settings = scene.settings.copy(resolvedTheme = theme.value)), {}) }
+        val ribbon = compose.onNodeWithTag("station-ribbon")
+        ribbon.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(26f, 0f)) }
+        val bounds = ribbon.fetchSemanticsNode().boundsInRoot
+        val left = bounds.left.roundToInt()
+        val top = bounds.top.roundToInt()
+        for (mode in ResolvedTheme.entries) {
+            compose.runOnIdle { theme.value = mode }
+            val bitmap = renderedBitmap()
+            var contrast = 1f
+            for (x in left + 6..left + 14) {
+                val bg = androidx.compose.ui.graphics.Color(bitmap.getPixel(x, top + 19)).luminance()
+                for (y in top + 25..top + 42) {
+                    val fg = androidx.compose.ui.graphics.Color(bitmap.getPixel(x, y)).luminance()
+                    contrast = maxOf(contrast, (maxOf(bg, fg) + .05f) / (minOf(bg, fg) + .05f))
+                }
+            }
+            println("$mode частично прокрученная карточка $contrast")
+            assertTrue("$mode: contrast inside the scrolling edge was $contrast", contrast >= 4.5f)
         }
     }
 
