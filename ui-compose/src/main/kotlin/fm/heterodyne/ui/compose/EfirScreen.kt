@@ -341,7 +341,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         }
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)) {
-                        val headingStyle = designTextStyle("efirLabel", efirCardInk(colors, "muted"))
+                        val headingStyle = designTextStyle("efirLabel", panelInk(colors, "muted"))
                             .copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight(550)).scaled(cardScale)
                         Row(Modifier.fillMaxWidth().height(heading).padding(top = panelDp(2)),
                             horizontalArrangement = Arrangement.spacedBy(plateGap)) {
@@ -467,8 +467,8 @@ private fun StationRibbon(entries: List<StationView>, transition: TuningView,
         ?: transition.confirmed?.frequencyKhz
     val density = LocalDensity.current
     val colors = LocalAppearanceColors.current
-    val track = efirCardInk(colors, "edge").copy(alpha = .52f)
-    val thumb = efirCardInk(colors, "accentText")
+    val track = panelInk(colors, "edge").copy(alpha = .52f)
+    val thumb = panelInk(colors, "accentText")
     LaunchedEffect(target, entries, width, gap, density) {
         val index = entries.indexOfFirst { it.frequencyKhz == target }
         if (index >= 0) {
@@ -531,7 +531,7 @@ private fun StationPlate(name: String?, frequencyKhz: Int, number: Int?, transit
         faded = faded, outlined = number == null && current && connected && !faded, panelScale = scale)
 }
 
-private fun efirCardInk(colors: AppearanceColors, token: String): Color {
+internal fun panelInk(colors: AppearanceColors, token: String): Color {
     if (colors.palette != Palette.Amber) return colors[token]
     val day = colors.theme == ResolvedTheme.Light
     return when (token) {
@@ -566,7 +566,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                      settings: Boolean = false, recovery: Boolean = false, panelScale: Float? = null,
                      settingsContent: (@Composable (Color) -> Unit)? = null) {
     val colors = LocalAppearanceColors.current
-    val panelKey = panelScale != null
+    val panelKey = panelScale != null || settings
     val keyScale = panelScale ?: 1f
     val stationButton = edge && text.startsWith("Станция")
     val tokens = controlColorTokens(enabled && !faded, selected)
@@ -585,7 +585,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
     val raisedKey = panelKey && !catalogPlate
     val insetKey = memoryKey && selected
     val pressedPlate = pressed && plate != null
-    val highlighted = settingsContent != null && selected && enabled
+    val highlighted = settingsContent != null && selected && enabled && !settings
     val outlinedSelection = outlined && selected && enabled
     val foregroundToken = when {
         waiting && pressed -> "text"
@@ -593,13 +593,14 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         panelKey && playback != null && enabled -> "text"
         else -> tokens.foreground
     }
-    val foreground = if (stationKey) efirCardInk(colors, foregroundToken) else colors[foregroundToken]
+    val foreground = if (stationKey || settings) panelInk(colors, foregroundToken) else colors[foregroundToken]
     val background = when {
         highlighted -> colors["accentSoft"]
         stationKey && (!enabled || faded) -> colors["surface"]
         catalogPlate && selected && !waiting -> colors["surface"]
-        catalogPlate && !waiting -> lerp(efirCardInk(colors, "bg"), efirCardInk(colors, "surface2"), .62f)
-        memoryKey && !waiting -> efirCardInk(colors, if (selected) "accent" else "surface2")
+        catalogPlate && !waiting -> lerp(panelInk(colors, "bg"), panelInk(colors, "surface2"), .62f)
+        memoryKey && !waiting -> panelInk(colors, if (selected) "accent" else "surface2")
+        settings && enabled -> panelInk(colors, if (selected) "accent" else "surface2")
         else -> colors[controlBackgroundToken(enabled, selected && playback == null, waiting, outlined && !panelKey, faded)]
     }
     val overlay = remember {
@@ -626,7 +627,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         .then(when {
             catalogPlate && outlined -> Modifier.border(2.dp * keyScale, foreground, shape)
             catalogPlate -> Modifier.border(1.dp * keyScale, Color.White.copy(alpha = .06f), shape)
-            memoryKey && !selected -> Modifier.border(1.dp * keyScale, efirCardInk(colors, "edge").copy(alpha = .52f), shape)
+            memoryKey && !selected -> Modifier.border(1.dp * keyScale, panelInk(colors, "edge").copy(alpha = .52f), shape)
             !stationKey && panelKey && !outlined -> Modifier.border(1.dp, colors["edge"].copy(alpha = .58f), shape)
             !stationKey && outlined -> Modifier.border(tokenDp("line.stroke"),
                 colors[if (outlinedSelection || panelKey && enabled) "accentText" else if (enabled) "edge" else "disabledText"], shape)
@@ -742,7 +743,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
                 BasicText("Подборка ▾", style = cardTextStyle(17, 550,
-                    if (enabled) efirCardInk(colors, "muted") else foreground, keyScale), maxLines = 1)
+                    if (enabled) panelInk(colors, "muted") else foreground, keyScale), maxLines = 1)
                 BasicText(text.substringAfter(": "), style = cardTextStyle(19, 600, foreground, keyScale),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -779,11 +780,11 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                     panelKey -> "band"
                     else -> "button"
                 }, foreground)).scaled(keyScale).let {
-                if (settings) it.copy(textAlign = TextAlign.Center) else it
+                if (settings) it.copy(textAlign = TextAlign.Start) else it
             },
             maxLines = when {
                 selectionOption -> Int.MAX_VALUE
-                settings -> 2
+                settings -> Int.MAX_VALUE
                 else -> 3
             }, overflow = TextOverflow.Ellipsis)
     }

@@ -3,6 +3,7 @@ package fm.heterodyne.ui.compose
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -45,6 +46,8 @@ class HiddenActionsSemanticsTest {
         val enabled = parking(diagnostics = sampleDiagnostics.copy(developerEnabled = true))
         val state = mutableStateOf(enabled)
         compose.setContent { RadioSnapshot(state.value, {}) }
+
+        compose.onNodeWithText("Сервис").performClick()
 
         compose.onNodeWithText("Режим разработчика").assertIsEnabled()
         compose.runOnIdle { state.value = enabled.copy(diagnostics = sampleDiagnostics) }

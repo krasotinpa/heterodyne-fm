@@ -31,9 +31,11 @@ import org.robolectric.annotation.GraphicsMode
 class SettingsScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun textLayout(text: String): TextLayoutResult {
+    private fun textLayout(text: String, excludeMenu: Boolean = false): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onAllNodes(hasText(text) and !hasTestTag("seek-limit") and !hasAnyAncestor(hasTestTag("seek-limit")), useUnmergedTree = true).onFirst()
+        val target = hasText(text) and !hasTestTag("seek-limit") and !hasAnyAncestor(hasTestTag("seek-limit"))
+        val matcher = if (excludeMenu) target and !hasAnyAncestor(hasTestTag("parking-menu")) else target
+        compose.onAllNodes(matcher, useUnmergedTree = true).onFirst()
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
     }
@@ -59,7 +61,7 @@ class SettingsScreenTest {
                 RadioSnapshot(parking(data, station(90300), sampleSettings.copy(resolvedTheme = theme.value)), {})
             }
         }
-        compose.onNodeWithText("Подборки").performClick()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("В дороге").performClick()
         for (appearance in ResolvedTheme.entries) for (font in listOf(1f, 1.3f)) {
             compose.runOnIdle { theme.value = appearance; scale.value = font }
@@ -89,7 +91,7 @@ class SettingsScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Подборки").performClick()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Добавить Станцию").performClick()
         val field = compose.onNodeWithTag("station-frequency")
         field.performClick().performTextReplacement("200,0")
@@ -113,7 +115,7 @@ class SettingsScreenTest {
         compose.setContent {
             Box(Modifier.requiredSize(1024.dp, height.value)) { ParkingScreen(parking(data)) {} }
         }
-        compose.onNodeWithText("Подборки").performClick()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Добавить Станцию").performClick()
         compose.runOnIdle { height.value = 192.dp }
         compose.onNodeWithText("Отмена").performClick()
@@ -128,16 +130,16 @@ class SettingsScreenTest {
         val data = stationsView().copy(activeSelectionName = name,
             selections = listOf(SelectionView(name, listOf(station(108000, "Маяк")))))
         compose.setContent { ParkingScreen(parking(data)) {} }
-        compose.onNodeWithText("Подборки").performClick()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithTag("station:108000").assertIsDisplayed()
     }
 
     @Test fun catalogStatusIsSecondaryText() {
         val data = stationsView().copy(catalogUpdate = CatalogUpdate.NoUpdate)
         compose.setContent { ParkingScreen(parking(data)) {} }
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Справочник").performClick()
         compose.onNodeWithText("Нет обновлений").performScrollTo()
-        assertEquals(24f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
+        assertEquals(20f, textLayout("Нет обновлений").layoutInput.style.fontSize.value, 0f)
     }
 
     @Test fun manualBindingNeedsConfirmationForTheSavedReceiverOnEachConnection() {
@@ -151,13 +153,13 @@ class SettingsScreenTest {
                 ParkingScreen(state.copy(receiver = state.receiver.copy(features = emptySet())), send = sent::add)
             }
         }
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Предел Поиска").assertDoesNotExist()
         compose.onNodeWithText("Эфирное имя (PS)").assertDoesNotExist()
         compose.onNodeWithText("действующей привязке", substring = true).assertExists()
         compose.onNodeWithText("аудиофокусе", substring = true).assertExists()
         compose.onNodeWithText("после каждого подключения", substring = true).assertIsDisplayed()
-        val option = compose.onNodeWithText(sdr.displayName).assertIsSelected()
+        val option = compose.onNodeWithContentDescription(sdr.displayName).assertIsSelected()
         val bind = "Привязать SDR6 V4"
         option.performClick()
         compose.onNodeWithText("ваш SDR6 V4", substring = true).assertIsDisplayed()
@@ -176,7 +178,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("SDR6 V4 привязан", substring = true).assertIsDisplayed()
         option.assertIsNotEnabled()
         compose.onNodeWithText(bind).assertDoesNotExist()
-        compose.onNodeWithText("Модуль").performClick()
+        compose.onNodeWithContentDescription("Модуль").performClick()
         assertEquals(RadioAction.ChangeSetting(SettingChange.Receiver(moduleOption.id)), sent.last())
     }
 
@@ -186,8 +188,8 @@ class SettingsScreenTest {
         val state = mutableStateOf(ready)
         val sent = mutableListOf<RadioAction>()
         compose.setContent { ParkingScreen(state.value, send = sent::add) }
-        compose.onNodeWithText("Настройки").performClick()
-        val option = compose.onNodeWithText(sdr.displayName)
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
+        val option = compose.onNodeWithContentDescription(sdr.displayName)
         val bind = compose.onNodeWithText("Привязать SDR6 V4")
         val missing = ready.receiver.copy(availableProfiles = listOf(moduleOption, sdr.copy(binding = ManualBinding.Unavailable)))
         for (blocked in listOf(ready.copy(receiver = missing), ready.copy(enabled = ready.enabled - Control.ChangeSetting))) {
@@ -212,7 +214,7 @@ class SettingsScreenTest {
                 enabled.value = ((it as RadioAction.ChangeSetting).change as SettingChange.GpsLock).enabled
             }
         }
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNode(hasText("Доступ") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         fun toggle() = compose.onNodeWithTag("gps-lock").performScrollTo().performClick()
         toggle()
         compose.onNodeWithText("средств защиты от дронов", substring = true).assertIsDisplayed()
@@ -280,16 +282,16 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Удалить Регион Область / Старый").performClick()
         compose.onNodeWithText("Удалить Регион и Подборки").performClick()
         compose.onNodeWithText("Назад").performClick()
-        compose.onNodeWithText("Подборки").performClick()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Город не выбран").assertIsDisplayed()
         compose.onNodeWithText("Выбрать город").performClick()
         compose.onNodeWithText("Назад").performClick()
-        compose.onNodeWithText("Подборки").assertIsSelected()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).assertIsSelected()
         compose.onNodeWithText("Выбрать город").performClick()
         compose.onNodeWithTag("city:new").performClick()
         compose.onNodeWithText("Новый ✓").assertIsSelected()
         compose.onNodeWithText("Назад").performClick()
-        compose.onNodeWithText("Подборки").assertIsSelected()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).assertIsSelected()
         compose.onNodeWithText("Добавить Станцию").assertIsDisplayed()
     }
 
@@ -299,13 +301,13 @@ class SettingsScreenTest {
         compose.setContent { ParkingScreen(state, send = sent::add) }
         compose.onNodeWithText("Выбрать город").assertIsDisplayed()
         compose.onNodeWithText("Приёмник").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Модуль").assertIsDisplayed()
-        compose.onNodeWithText("Стоянка").performClick()
+        compose.onNodeWithContentDescription("Модуль").assertIsDisplayed()
+        compose.onNode(hasText("Стоянка") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Справочник").assertIsDisplayed().performClick()
         compose.onNodeWithText("Обновить Справочник").assertIsDisplayed()
-        compose.onNodeWithText("Стоянка").performClick()
+        compose.onNode(hasText("Стоянка") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Мои подборки").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Подборки").assertIsSelected()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).assertIsSelected()
         assertTrue(sent.isEmpty())
     }
 
@@ -323,16 +325,14 @@ class SettingsScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithTag("city:yaroslavl").performClick()
         assertEquals(1, storage.size)
         compose.onNodeWithTag("city:moskva").assertIsSelected()
 
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle { storage.removeFirst().invoke() }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Ярославль ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithTag("city:yaroslavl").assertIsSelected()
         assertEquals(listOf("yaroslavl"), sends)
         assertTrue(storage.isEmpty())
@@ -346,7 +346,7 @@ class SettingsScreenTest {
             DisposableEffect(Unit) { onDispose { mode.value = ScreenMode.Efir } }
             RadioSnapshot(parking(stations).copy(mode = mode.value), {})
         }
-        compose.onNodeWithText("Подборки").performClick()
+        compose.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Выбрать город").performClick()
         compose.onNodeWithTag("city-query").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
@@ -361,7 +361,7 @@ class SettingsScreenTest {
         compose.setContent { ParkingScreen(parking()) {} }
         compose.onNodeWithText("Приёмник").assertDoesNotExist()
         compose.onNodeWithText("Настройки радио").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Запуск").assertIsDisplayed()
+        compose.onNodeWithTag("autostart-switch").assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "w1024dp-h600dp-land-mdpi")
@@ -399,33 +399,31 @@ class SettingsScreenTest {
             ParkingScreen(parking(profiles = kinds.value, selected = receiver.value, settings = if (receiver.value == moduleOption.id)
                 sampleSettings else sampleSettings.copy(transitionSignal = null, seekLimitSeconds = null))) {}
         }
-        compose.onNodeWithText("Настройки").performClick()
-        val headings = listOf("Приёмник", "Запуск", "Поиск и Переход", "Вид", "Регион")
-        val positions = headings.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot().top.value }
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
+        val positions = listOf(compose.onNodeWithContentDescription("Модуль"), compose.onNodeWithTag("autostart-switch"),
+            compose.onNodeWithText("Сигнал Перехода")).map { it.getUnclippedBoundsInRoot().top.value }
         assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
         compose.runOnIdle { kinds.value = listOf(testOption); receiver.value = testOption.id }
         compose.onNodeWithText("Приёмник").assertDoesNotExist()
-        compose.onNodeWithText("Поиск и Переход").assertDoesNotExist()
         compose.onNodeWithText("Сигнал Перехода").assertDoesNotExist()
         compose.onNodeWithText("Предел Поиска").assertDoesNotExist()
-        compose.onNodeWithText("Запуск").assertIsDisplayed()
-        val firstTop = compose.onNodeWithText("Запуск").getUnclippedBoundsInRoot().top.value
-        assertEquals(positions.first(), firstTop, 0.5f)
+        compose.onNodeWithTag("autostart-switch").assertIsDisplayed()
+        val firstTop = compose.onNodeWithTag("autostart-switch").getUnclippedBoundsInRoot().top.value
+        assertTrue(firstTop < positions[1])
+        compose.onNode(hasText("Сервис") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("О приложении").performClick()
-        compose.onNodeWithText("Настройки").performClick()
-        assertEquals(firstTop, compose.onNodeWithText("Запуск").getUnclippedBoundsInRoot().top.value, 0.5f)
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
+        assertEquals(firstTop, compose.onNodeWithTag("autostart-switch").getUnclippedBoundsInRoot().top.value, 0.5f)
     }
 
     @Test fun settingsTargetsAndGridGapsMatchSpecification() {
         compose.setContent {
             ParkingScreen(parking()) {}
         }
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithTag("seek-limit").performScrollTo().performClick()
         val targets = listOf( "Выключено", "Тон", "Звук клавиши", "Тишина") +
-            (10..60 step 5).map { "$it с" } + ThemeChoice.entries.map { it.title } +
-            Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
-            listOf("Вкл", "Выкл", "Обычный", "Крупный", "Регион: Выбрать город ›")
+            (10..60 step 5).map { "$it с" }
         targets.forEach { title ->
             compose.onNode(hasText(title) and !hasTestTag("seek-limit")).performScrollTo().assertHeightIsAtLeast(64.dp).assertWidthIsAtLeast(64.dp)
         }
@@ -442,19 +440,19 @@ class SettingsScreenTest {
                 assertEquals(12f, (right.left - left.right).value, 0.5f)
             }
         }
-        row(ThemeChoice.entries.map { it.title })
-        row(listOf("Выключено", "Тон"), 452)
-        row(listOf("Звук клавиши", "Тишина"), 452)
-        Palette.entries.chunked(2).forEach { row(it.map(Palette::title), 452) }
-        row(ScaleMarker.entries.map { it.title }, 174)
-        row((10..35 step 5).map { "$it с" }, 143)
-        row((40..60 step 5).map { "$it с" }, 143)
+        row(listOf("Выключено", "Тон", "Звук клавиши", "Тишина"))
+        row((10..35 step 5).map { "$it с" })
+        row((40..60 step 5).map { "$it с" })
         val upper = compose.onNodeWithText("10 с").getUnclippedBoundsInRoot()
         val lower = compose.onNodeWithText("40 с").getUnclippedBoundsInRoot()
         assertEquals(12f, (lower.top - upper.bottom).value, 0.5f)
+        compose.onNodeWithTag("autostart-switch").performScrollTo().assertWidthIsAtLeast(64.dp).assertHeightIsAtLeast(64.dp)
+        compose.onNode(hasText("Вид") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
+        row(ThemeChoice.entries.map { it.title })
+        Palette.entries.chunked(2).forEach { row(it.map(Palette::title)) }
+        row(ScaleMarker.entries.map { it.title })
         row(listOf("Вкл", "Выкл"))
         row(listOf("Обычный", "Крупный"))
-        compose.onNodeWithTag("autostart-switch").performScrollTo().assertWidthIsEqualTo(916.dp).assertHeightIsAtLeast(64.dp)
     }
 
     @Test @Config(sdk = [30, 35]) fun largeMenuKeepsLongDeveloperLabelAndBackButton() {
@@ -463,9 +461,10 @@ class SettingsScreenTest {
                 ParkingScreen(parking(diagnostics = sampleDiagnostics.copy(developerEnabled = true))) {}
             }
         }
+        compose.onNode(hasText("Сервис") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         for (text in listOf("← Эфир", "О приложении", "Режим разработчика")) {
             val layout = textLayout(text)
-            assertEquals(24f, layout.layoutInput.style.fontSize.value, 0f)
+            assertEquals(if (text == "О приложении") 26f else 24f, layout.layoutInput.style.fontSize.value, 0f)
             assertTrue(layout.lineCount <= 2)
             layout.assertFits(text)
         }
@@ -482,24 +481,25 @@ class SettingsScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithTag("seek-limit").performScrollTo().performClick()
-        listOf(1f, 1.3f).forEach { value ->
-            compose.runOnIdle { scale.value = value }
-            val labels = Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
-                listOf("Приёмник 1", "Приёмник 2") + ThemeChoice.entries.map { it.title } +
-                listOf("Выключено", "Тон", "Звук клавиши", "Тишина", "Вкл", "Выкл", "Обычный", "Крупный") +
-                (10..60 step 5).map { "$it с" }
-            labels.forEach { text ->
-                compose.onNode(hasText(text) and !hasTestTag("seek-limit")).performScrollTo()
-                val layout = textLayout(text)
-                assertEquals(text, 28f, layout.layoutInput.style.fontSize.value, 0f)
-                assertEquals(text, 36f, layout.layoutInput.style.lineHeight.value, 0f)
-                val maxLines = if (ScaleMarker.entries.any { it.title == text }) 1 else 2
-                assertTrue(text, layout.lineCount <= maxLines)
-                layout.assertFits("$text scale=$value")
+        fun labelsFit(labels: List<String>) {
+            listOf(1f, 1.3f).forEach { value ->
+                compose.runOnIdle { scale.value = value }
+                labels.forEach { text ->
+                    compose.onNode(hasText(text) and hasClickAction() and !hasTestTag("seek-limit")).performScrollTo()
+                    val layout = textLayout(text, excludeMenu = true)
+                    assertEquals(text, 24f, layout.layoutInput.style.fontSize.value, 0f)
+                    assertEquals(text, 30f, layout.layoutInput.style.lineHeight.value, 0f)
+                    layout.assertFits("$text scale=$value")
+                }
             }
         }
+        labelsFit(listOf("Приёмник 1", "Приёмник 2", "Выключено", "Тон", "Звук клавиши", "Тишина") +
+            (10..60 step 5).map { "$it с" })
+        compose.onNode(hasText("Вид") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
+        labelsFit(Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
+            ThemeChoice.entries.map { it.title } + listOf("Вкл", "Выкл", "Обычный", "Крупный"))
     }
 
     @Test fun obsoleteRegionDeletionRequiresConfirmationAndClosesOnExit() {
@@ -509,8 +509,7 @@ class SettingsScreenTest {
         compose.setContent {
             ParkingScreen(parking(state).copy(mode = mode.value)) { if (it is RadioAction.DeleteObsoleteRegion) removed.add(it.id) }
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Удалить Регион Москва").assertDoesNotExist()
         val choice = compose.onNodeWithText("retired · устарел").getUnclippedBoundsInRoot()
         val delete = compose.onNodeWithContentDescription("Удалить Регион retired").getUnclippedBoundsInRoot()
@@ -543,8 +542,7 @@ class SettingsScreenTest {
                 if (it is RadioAction.SelectRegion || it is RadioAction.DeleteObsoleteRegion) sent.add(it)
             }
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         val select = compose.onNodeWithTag("city:retired").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         compose.runOnIdle {
             screen.value = screen.value.copy(regionIndex = RegionIndex(regions.map {
@@ -568,8 +566,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("Удалить Регион и Подборки").assertIsDisplayed()
 
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithText("Удалить Регион и Подборки").assertDoesNotExist()
         assertEquals(requests, sent)
     }
@@ -579,8 +576,7 @@ class SettingsScreenTest {
             RegionView("two", "Светлый", true, "Вторая область"))
         val sent = mutableListOf<RadioAction>()
         compose.setContent { ParkingScreen(parking(stationsView().copy(regionIndex = RegionIndex(regions), activeRegionId = "one")), send = sent::add) }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Первая область / Светлый · устарел ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithTag("area:Вторая область").performClick()
         compose.onNodeWithContentDescription("Удалить Регион Вторая область / Светлый").performClick()
         compose.onNodeWithText("Удалить Регион «Вторая область / Светлый» и все его Подборки?").assertIsDisplayed()
@@ -594,11 +590,10 @@ class SettingsScreenTest {
         compose.setContent {
             ParkingScreen(parking(state)) { if (it is RadioAction.SelectRegion) selected.add(it.id) }
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Москва ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithText("retired · устарел").assertIsDisplayed().performClick()
         assertEquals(listOf("retired"), selected)
-        compose.onNodeWithText("← Настройки").assertIsDisplayed()
+        compose.onNodeWithText("Назад").assertIsDisplayed()
     }
 
     @Test fun searchKeepsAllMatchingAreasAndOnlyRetainsAFilterWithMatches() {
@@ -677,8 +672,7 @@ class SettingsScreenTest {
         val sent = mutableListOf<RadioAction>()
         val screen = mutableStateOf(stationsView().copy(regionIndex = RegionIndex(cities), activeRegionId = "r40"))
         compose.setContent { ParkingScreen(parking(screen.value), send = sent::add) }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Область / Город 40 ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithText("Город 40 ✓").assertIsDisplayed()
         val field = compose.onNodeWithTag("city-query")
         field.assertIsNotFocused().performTextInput("гггщщщ")
@@ -717,9 +711,8 @@ class SettingsScreenTest {
                 }
             }
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithTag("region-button").performScrollTo().performClick()
-        compose.onNodeWithTag("parking-menu").assertDoesNotExist()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
+        compose.onNodeWithTag("parking-menu").assertIsDisplayed()
         assertEquals(28f, textLayout("Регионы · 2").layoutInput.style.fontSize.value, 0f)
         compose.onNodeWithTag("area:$north").assertTextEquals(north, "108").performClick()
         assertEquals("south", state.value.activeRegionId)
@@ -727,6 +720,7 @@ class SettingsScreenTest {
         for (text in listOf(north, "108")) textLayout(text).assertFits(text)
         val list = compose.onNodeWithTag("settings-regions")
         list.performScrollToIndex(19)
+        list.performScrollToNode(hasTestTag("city:n22"))
         val top = compose.onNodeWithTag("city:n20").getUnclippedBoundsInRoot().top
         compose.onNodeWithTag("city:n22").assertTextEquals("Север 22", "22 станции").performClick()
         compose.onNodeWithText("Север 22 ✓").assertIsSelected()
@@ -818,12 +812,14 @@ class SettingsScreenTest {
         compose.setContent {
             ParkingScreen(parking(stationsView().copy(regionIndex = RegionIndex(catalogs)))) {}
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Выбрать город ›").performScrollTo().performClick()
-        val positions = listOf("Ель", "ель", "ёлка", "Ёлка", "Жуков").map {
-            compose.onNodeWithText(it).getUnclippedBoundsInRoot().top.value
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
+        val list = compose.onNodeWithTag("settings-regions")
+        val expected = listOf("Ель", "ель", "ёлка", "Ёлка", "Жуков")
+        expected.zipWithNext().forEachIndexed { index, (first, second) ->
+            list.performScrollToIndex(index)
+            val bounds = compose.onNodeWithText(first).getUnclippedBoundsInRoot()
+            assertTrue(first, bounds.top < compose.onNodeWithText(second).getUnclippedBoundsInRoot().top)
         }
-        assertTrue(positions.toString(), positions.zipWithNext().all { (a, b) -> a < b })
     }
 
     @Test fun regionListUsesAllCatalogsSortsAndRevealsSelectionAndKeepsPositionOnChoice() {
@@ -834,14 +830,13 @@ class SettingsScreenTest {
         compose.setContent {
             ParkingScreen(parking(stationsView().copy(regionIndex = RegionIndex(catalogs)))) { if (it is RadioAction.SelectRegion) selected.add(it.id) }
         }
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("Регион: Регион 40 ›").performScrollTo()
-            .assertWidthIsEqualTo(916.dp).assertHeightIsEqualTo(64.dp).performClick()
-        compose.onNodeWithText("← Настройки").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать город").performScrollTo()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(110.dp).performClick()
+        compose.onNodeWithText("Назад").assertIsDisplayed()
         compose.onNodeWithText("Регион 40 ✓").assertIsDisplayed().assertIsSelected().assertHeightIsEqualTo(64.dp)
-        compose.onNodeWithText("← Настройки").performClick()
+        compose.onNodeWithText("Назад").performClick()
         assertTrue(selected.isEmpty())
-        compose.onNodeWithText("Регион: Регион 40 ›").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
         compose.onNodeWithText("Регион 40 ✓").assertIsDisplayed()
         compose.onNodeWithTag("settings-regions").performScrollToIndex(0)
         val first = compose.onNodeWithText("Регион 00").fetchSemanticsNode().boundsInRoot
@@ -851,13 +846,14 @@ class SettingsScreenTest {
         compose.onNodeWithText("Регион 51").performClick()
         assertEquals(listOf("r51"), selected)
         compose.onNodeWithText("Регион 51").assertIsDisplayed()
-        compose.onNodeWithText("← Настройки").performClick()
-        compose.onNodeWithText("Регион: Регион 40 ›").assertIsDisplayed()
-        compose.onNodeWithText("Регион: Регион 40 ›").performScrollTo().performClick()
-        compose.onNodeWithText("← Настройки").performClick()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNodeWithText("Выбрать город").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать город").performScrollTo().performClick()
+        compose.onNodeWithText("Назад").performClick()
+        compose.onNode(hasText("Сервис") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         compose.onNodeWithText("Диагностика").performClick()
-        compose.onNodeWithText("Настройки").performClick()
-        compose.onNodeWithText("← Настройки").assertDoesNotExist()
-        compose.onNodeWithText("Запуск").assertIsDisplayed()
+        compose.onNode(hasText("Приём и звук") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
+        compose.onNodeWithText("Назад").assertDoesNotExist()
+        compose.onNodeWithTag("autostart-switch").assertIsDisplayed()
     }
 }

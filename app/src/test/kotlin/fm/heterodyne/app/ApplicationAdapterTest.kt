@@ -79,8 +79,7 @@ class ApplicationAdapterTest : AdapterFixture() {
         assertTrue(file.mkdir())
         runAndroidComposeUiTest<ComponentActivity> {
             setContent { RadioContent(radio) }
-            onNodeWithText("Настройки").performClick()
-            onNodeWithTag("region-button").performScrollTo().performClick()
+            onNodeWithText("Выбрать город").performScrollTo().performClick()
             onNodeWithTag("city-query").performTextInput("Ярославль")
             onNodeWithTag("city:yaroslavl").performClick()
             runOnUiThread { drainStorage() }
@@ -375,7 +374,7 @@ class ApplicationAdapterTest : AdapterFixture() {
             onNodeWithText("Выбрать город").assertIsDisplayed()
             runOnUiThread { drainStorage() }
             onNodeWithText("Пропустить").assertDoesNotExist()
-            onNodeWithText("Настройки").performClick()
+            onNodeWithText("Справочник").performClick()
             onNodeWithText("Ревизия 2026-11-30").performScrollTo().assertIsDisplayed()
             onNodeWithText("Вернуть встроенный Справочник").performScrollTo().performClick()
             runOnUiThread { drainStorage() }
@@ -485,11 +484,12 @@ class ApplicationAdapterTest : AdapterFixture() {
         send(RadioAction.SetDeveloper(true))
         runAndroidComposeUiTest<ComponentActivity> {
             setContent { RadioContent(radio, onToolsClosed = adapter::closeTools) }
+            onNodeWithText("Сервис").performClick()
             onNodeWithText("Режим разработчика").performClick()
             runOnIdle {
                 assertEquals(Admission.Accepted, send(RadioAction.RunDiagnostic(DiagnosticAction.StepFrequencyUp)))
             }
-            onNodeWithText("Настройки").performClick()
+            onNodeWithText("Приём и звук").performClick()
             runOnIdle {
                 drainWorker()
                 assertEquals(ScreenMode.Parking, radio.state.value.mode)

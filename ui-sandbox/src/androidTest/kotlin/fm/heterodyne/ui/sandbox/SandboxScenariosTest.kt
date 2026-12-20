@@ -119,7 +119,7 @@ class SandboxScenariosTest {
 
     @Test fun profileSelectionAndDetachRemoveReceiverCapabilities() {
         scenario("Два профиля")
-        text("Настройки").performClick()
+        text("Приём и звук").performClick()
         ui.onNodeWithContentDescription("Без Поиска").performClick()
         text("← Эфир").performClick()
         ui.onNodeWithContentDescription("Поиск ▶").assertDoesNotExist()
@@ -130,8 +130,10 @@ class SandboxScenariosTest {
 
     @Test fun motionClosesParkingAndDeveloperTools() {
         scenario("Движение и стоянка")
+        text("Сервис").performClick()
         text("Режим разработчика").performClick()
-        text("Синтетическая диагностика").assertExists()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Синтетическая диагностика"))
+        text("Синтетическая диагностика").assertIsDisplayed()
         next()
         frequency("90,3")
         text("Синтетическая диагностика").assertDoesNotExist()
@@ -159,7 +161,7 @@ class SandboxScenariosTest {
         ui.onNodeWithTag("city-query").performTextReplacement("югра")
         ui.onNodeWithTag("city:svetlyy-north").performClick()
         text("Назад").performClick()
-        text("Подборки").assertIsSelected()
+        ui.onNode(hasText("Подборки") and hasAnyAncestor(hasTestTag("parking-menu"))).assertIsSelected()
         text("Добавить Станцию").assertIsDisplayed()
         text("← Эфир").performClick()
         frequency("90,3")
@@ -167,8 +169,7 @@ class SandboxScenariosTest {
 
     @Test fun searchDistinguishesLongNamesakesAndMotionClosesThePicker() {
         scenario("Выбор города")
-        text("Настройки").performClick()
-        text("Регион: Оренбургская область / Светлый ›").performScrollTo().performClick()
+        text("Выбрать город").performScrollTo().performClick()
         text("Светлый ✓").assertIsDisplayed()
         val field = ui.onNodeWithTag("city-query")
         field.performTextReplacement("гггщщщ")
@@ -200,8 +201,8 @@ class SandboxScenariosTest {
         text("Частые").performClick()
         north.assertIsSelected().performClick()
         text("К городам").assertIsDisplayed()
-        text("← Настройки").performClick()
-        text("Регион: Ханты-Мансийский автономный округ — Югра / Светлый ›").performScrollTo().performClick()
+        text("Назад").performClick()
+        text("Выбрать город").performScrollTo().performClick()
         field.performTextReplacement("старый")
         text("Старый город · устарел").assertIsDisplayed()
         ui.onNodeWithContentDescription("Удалить Регион Саратовская область / Старый город").performClick()
@@ -217,7 +218,7 @@ class SandboxScenariosTest {
         ui.onNodeWithTag("efir-name").assertTextEquals("Маяк стенда")
         ui.onNodeWithTag("efir-rds").assertTextEquals("Концерт")
         ui.onNodeWithContentDescription("Стоянка").performClick()
-        text("Настройки").performClick()
+        text("Приём и звук").performClick()
         text("Скрывать").performScrollTo().assertIsSelected()
         text("При отличии").performScrollTo().performClick()
         text("← Эфир").performClick()
