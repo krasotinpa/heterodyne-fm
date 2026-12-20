@@ -1,3 +1,4 @@
+from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
@@ -64,6 +65,44 @@ class ValidationSelectionTest(unittest.TestCase):
                 self.assertTrue(any(line.startswith(f"SKIP {group} ") for line in lines), lines)
         self.assertFalse((self.root / "invoked").exists())
         return result.stdout
+
+    def test_prototype_pilot_keeps_active_gate_and_rejects_mixed_inputs(self):
+        path = "docs/design/v2/efir-a.prototype.html"
+        fixture = self.write(path, "<html>offline fixture</html>")
+        selector = self.root / "build-support/validation_selection.py"
+        audited_digest = "15fb9da4dfd2c00fa07a9315422fde6e5613c6e8c0cdff9b4ec5a6d810895cef"
+        selector.write_text(selector.read_text().replace(audited_digest, sha256(fixture.read_bytes()).hexdigest()))
+        # The standalone test repository treats the selector as part of the base.
+        self.git("add", "build-support/validation_selection.py")
+        self.git("commit", "--allow-empty", "-qm", "test-specific digest")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+        self.assertIn("Active gate: full", self.assertPlan(FULL))
+        self.assertIn("Prototype pilot: eligible", self.assertPlan(FULL, "--prototype-pilot"))
+        environment = dict(self.env, CHROMIUM_EXECUTABLE="/missing-chromium", PLAYWRIGHT_MODULE="/missing-playwright")
+        result = subprocess.run(["bash", "build-support/validate.sh", "prototype"],
+                                cwd=self.root, env=environment, text=True, capture_output=True)
+        self.assertEqual(2, result.returncode)
+        self.assertIn("Set CHROMIUM_EXECUTABLE", result.stderr)
+        self.assertIn("Prototype pilot: eligible", result.stdout)
+        for mixed_path in ("app/src/main/Screen.kt", "unknown.html"):
+            mixed = self.write(mixed_path)
+            self.assertIn("Prototype pilot: use changed", self.assertPlan(FULL, "--prototype-pilot"))
+            mixed.unlink()
+        self.git("add", path)
+        fixture.write_text("<html>unknown</html>")
+        self.assertIn("Prototype pilot: use changed", self.assertPlan(FULL, "--prototype-pilot"))
+        self.git("add", path)
+        fixture.write_text("<html>offline fixture</html>")
+        self.assertIn("Prototype pilot: use changed", self.assertPlan(FULL, "--prototype-pilot"))
+        self.git("add", path)
+        fixture.chmod(0o755)
+        self.assertIn("Prototype pilot: use changed", self.assertPlan(FULL, "--prototype-pilot"))
+        fixture.unlink()
+        (self.root / path).symlink_to(self.write(".git/prototype-copy", "<html>offline fixture</html>"))
+        self.assertIn("Prototype pilot: use changed", self.assertPlan(FULL, "--prototype-pilot"))
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertIn("Prototype pilot: use changed", self.assertPlan(FULL, "--prototype-pilot", missing_base=True))
 
     def test_docs_plan_does_not_run_the_gate(self):
         self.write("docs/acceptance/report.md", "updated")

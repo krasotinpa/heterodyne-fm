@@ -1,5 +1,6 @@
 """Select the same offline checks locally and in CI."""
 import argparse
+from hashlib import sha256
 import os
 import re
 from pathlib import Path
@@ -12,6 +13,8 @@ import xml.etree.ElementTree as ET
 BENCHES = ("motion-hu", "sdr-hu", "sdr-bench")
 ANDROID = ("product", *BENCHES)
 GROUPS = ("python", *ANDROID, "winusb")
+PROTOTYPE_A = "docs/design/v2/efir-a.prototype.html"
+PROTOTYPE_A_DIGEST = "15fb9da4dfd2c00fa07a9315422fde6e5613c6e8c0cdff9b4ec5a6d810895cef"
 
 
 def git(*args):
@@ -101,7 +104,7 @@ def android_ui_inputs(groups, diff_known):
     return reasons
 
 
-def plain_markdown(path):
+def plain_text(path):
     source = Path(path)
     if source.is_symlink() or source.resolve() != source.absolute():
         return False
@@ -127,7 +130,27 @@ def text_only(paths, revisions):
             return False
         if "\0" in git("cat-file", "blob", oid).decode("utf-8"):
             return False
-    return all(map(plain_markdown, paths))
+    return all(map(plain_text, paths))
+
+
+def prototype_eligible(paths, base, checkout):
+    if paths != {PROTOTYPE_A}:
+        return False
+    source = Path(PROTOTYPE_A)
+    try:
+        if not plain_text(source) or sha256(source.read_bytes()).hexdigest() != PROTOTYPE_A_DIGEST:
+            return False
+        fmt = "--format=%(objectmode) %(objectname)"
+        objects = set(git("ls-files", fmt, "--", PROTOTYPE_A).splitlines())
+        for revision in {base, checkout}:
+            objects.update(git("ls-tree", fmt, revision, "--", PROTOTYPE_A).splitlines())
+        for entry in objects:
+            mode, oid = entry.split()
+            if mode != b"100644" or sha256(git("cat-file", "blob", oid)).hexdigest() != PROTOTYPE_A_DIGEST:
+                return False
+    except (subprocess.CalledProcessError, OSError):
+        return False
+    return True
 
 
 def link_targets(text):
@@ -159,7 +182,7 @@ def check_docs(base, paths):
     if removed:
         # A rename may invalidate a link in an otherwise unchanged guide.
         sources.update(p for p in files if p.endswith(".md") and
-                       (p.startswith("docs/") or "/" not in p) and Path(p).is_file() and plain_markdown(p))
+                       (p.startswith("docs/") or "/" not in p) and Path(p).is_file() and plain_text(p))
     for path in sorted(sources):
         source = Path(path)
         text = source.read_text(encoding="utf-8")
@@ -207,7 +230,11 @@ def main():
     parser.add_argument("--results", action="store_true", help="compare with existing Gradle XML in this checkout")
     parser.add_argument("--gate", action="store_true", help="check affected documentation and select validation groups")
     parser.add_argument("--local-gate", action="store_true", help="include the local emulator gate")
+    parser.add_argument("--prototype-pilot", action="store_true", help="show experimental local eligibility")
+    parser.add_argument("--prototype-gate", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if (args.prototype_pilot or args.prototype_gate) and (args.event != "local" or args.gate or args.local_gate):
+        parser.error("--prototype-pilot requires the local plan")
     if args.local_gate and args.event != "local":
         parser.error("--local-gate requires a local diff")
     if len(args.refs) != (0 if args.event == "local" else 2):
@@ -226,6 +253,10 @@ def main():
         print("Full fallback: cannot establish complete diff:", error, file=sys.stderr)
         paths = set()
         diff_known = False
+    if args.prototype_gate:
+        if diff_known and prototype_eligible(paths, base, checkout):
+            print(PROTOTYPE_A_DIGEST, PROTOTYPE_A)
+        return
     groups = {path: affected(path) for path in paths}
     selected = set(groups.values())
     documents = {p for p, group in groups.items() if group == "docs"}
@@ -263,6 +294,9 @@ def main():
     if args.gate:
         print(mode)
         return
+    if args.prototype_pilot:
+        eligible = diff_known and prototype_eligible(paths, base, checkout)
+        print("Prototype pilot:", "eligible" if eligible else "use changed")
     print("Active gate:", mode)
     print("WinUSB uses its own Windows workflow.")
     planned = set()

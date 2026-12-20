@@ -89,6 +89,20 @@ case "${1:-all}" in
             esac
         fi
         ;;
+    prototype)
+        selection=$(python3 build-support/validation_selection.py --prototype-gate)
+        if [[ -z $selection ]]; then
+            echo "Prototype pilot: using the required changed gate."
+            exec bash build-support/validate.sh changed
+        fi
+        echo "Prototype pilot: eligible. Run the required gate separately."
+        if [[ ! -x ${CHROMIUM_EXECUTABLE:-} || ! -d ${PLAYWRIGHT_MODULE:-} ]]; then
+            echo "Set CHROMIUM_EXECUTABLE and PLAYWRIGHT_MODULE to installed browser tools." >&2
+            exit 2
+        fi
+        read -r digest prototype <<< "$selection"
+        unshare --map-current-user --net -- node build-support/check-prototype-a.cjs "$prototype" "$digest"
+        ;;
     plan) shift; python3 build-support/validation_selection.py "$@" ;;
-    *) echo "Usage: $0 [all|python|android|plan|changed|ci|ci-android]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [all|python|android|plan|prototype|changed|ci|ci-android]" >&2; exit 2 ;;
 esac
