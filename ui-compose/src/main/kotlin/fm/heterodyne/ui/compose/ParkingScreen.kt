@@ -419,6 +419,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         }, Modifier.weight(1f), settings = true)
                     }
                     if (formOpen) {
+                        // Resizing the host for the keyboard must not move a focused field to another window.
+                        val modal = remember { roomy }
                         val cancel = { formOpen = false; clearIssue() }
                         val save: () -> Unit = {
                             val trimmed = stationName.trim()
@@ -434,8 +436,11 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 else edit(SelectionEdit.Add(target, StationView(frequency, trimmed), sourceId))
                             }
                         }
-                        val form: @Composable (Boolean) -> Unit = { horizontal ->
-                            val inputPadding = if (compact || horizontal && roomy) 8.dp else if (horizontal) 12.dp else 14.dp
+                        val form: @Composable (Boolean, Boolean) -> Unit = { horizontal, keyboard ->
+                            val compactRow = horizontal && compact
+                            val fullWidthFrequencyNote = keyboard || compactRow
+                            val inputPadding = if (compactRow || horizontal && modal) 8.dp else if (horizontal) 12.dp else 14.dp
+                            val nameError = localNameError ?: screen.editIssue.nameMessage(formOpen)
                             val nameField: @Composable (Modifier) -> Unit = { modifier ->
                                 Column(modifier, verticalArrangement = Arrangement.spacedBy(if (horizontal) 0.dp else 6.dp)) {
                                     ParkingText("Имя Станции")
@@ -444,8 +449,13 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                     }, stationInput.testTag("station-name").parkingField().padding(inputPadding),
                                         cursorBrush = SolidColor(colors["text"]),
                                         textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
-                                    (localNameError ?: screen.editIssue.nameMessage(formOpen))?.let { ParkingNote(it, colors["danger"]) }
+                                    if (!compactRow && nameError != null) ParkingNote(nameError, colors["danger"])
                                 }
+                            }
+                            val frequencyNote: @Composable (Modifier) -> Unit = { modifier ->
+                                val error = localFrequencyError ?: screen.editIssue.frequencyMessage()
+                                if (error != null) ParkingNote(error, colors["danger"], modifier)
+                                else if (stationFrequency == null) ParkingNote("87,5–108,0 МГц · шаг 0,1 · точка или запятая", modifier = modifier)
                             }
                             val frequencyField: @Composable (Modifier) -> Unit = { modifier ->
                                 Column(modifier, verticalArrangement = Arrangement.spacedBy(if (horizontal) 0.dp else 6.dp)) {
@@ -457,51 +467,50 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                                         cursorBrush = SolidColor(colors["text"]),
                                         textStyle = designTextStyle("settingsBody", colors["text"]), singleLine = true)
-                                    val error = localFrequencyError ?: screen.editIssue.frequencyMessage()
-                                    if (error != null) ParkingNote(error, colors["danger"])
-                                    else if (stationFrequency == null) ParkingNote("87,5–108,0 МГц · шаг 0,1 · точка или запятая")
+                                    if (!fullWidthFrequencyNote) frequencyNote(Modifier)
                                 }
                             }
-                            val currentNameField by rememberUpdatedState(nameField)
-                            val currentFrequencyField by rememberUpdatedState(frequencyField)
-                            val nameInput = remember { movableContentOf<Modifier> { currentNameField(it) } }
-                            val frequencyInput = remember { movableContentOf<Modifier> { currentFrequencyField(it) } }
                             val saveButton: @Composable (Modifier) -> Unit = { modifier ->
                                 Control("Сохранить Станцию", canEdit && targetEntries != null, save, modifier,
                                     selected = true, settings = true) { color ->
                                     Column(if (horizontal) Modifier else Modifier.fillMaxWidth(),
                                         horizontalAlignment = if (horizontal) Alignment.Start else Alignment.CenterHorizontally) {
                                         ParkingText("Сохранить Станцию", color)
-                                        BasicText("в «$targetSelection»", style = designTextStyle("settingsNote", color),
+                                        if (!compactRow) BasicText("в «$targetSelection»", style = designTextStyle("settingsNote", color),
                                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                     }
                                 }
                             }
-                            if (horizontal) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ParkingHeading("Сохранить в «$targetSelection»",
-                                        Modifier.weight(1f).horizontalScroll(rememberScrollState()))
-                                    if (compact) screen.dataIssue?.let { ParkingNote(it.text(), colors["danger"]) }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val field = Modifier.weight(1f).alignBy(StationInputTop)
-                                    val button = Modifier.alignBy { 0 }.widthIn(max = tokenDp("size.setSwitcher.widthLarge"))
-                                    nameInput(field)
-                                    frequencyInput(field)
-                                    saveButton(button)
-                                    Control("Отмена", true, cancel, button, settings = true)
-                                }
-                            } else {
-                                ParkingHeading("Сохранить в «$targetSelection»")
-                                nameInput(Modifier.fillMaxWidth())
-                                frequencyInput(Modifier.fillMaxWidth())
-                                saveButton(Modifier.fillMaxWidth())
-                                Control("Отмена", true, cancel, Modifier.fillMaxWidth(), settings = true) { color ->
-                                    BasicText("Отмена", style = designTextStyle("settingsBody", color))
-                                }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val heading = if (horizontal) Modifier.weight(1f).horizontalScroll(rememberScrollState()) else Modifier
+                                ParkingHeading("Сохранить в «$targetSelection»", heading)
+                                if (compactRow) screen.dataIssue?.let { ParkingNote(it.text(), colors["danger"]) }
                             }
+                            // A single layout keeps the input nodes attached as the dialog rearranges for the IME.
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                maxItemsInEachRow = if (horizontal) 4 else 1) {
+                                val field = if (!horizontal) Modifier.fillMaxWidth() else Modifier.weight(1f)
+                                    .then(if (compactRow) Modifier else Modifier.alignBy(StationInputTop))
+                                val button = if (!horizontal) Modifier.fillMaxWidth()
+                                else Modifier.widthIn(max = tokenDp("size.setSwitcher.widthLarge"))
+                                    .then(if (compactRow) Modifier else Modifier.alignBy { 0 })
+                                nameField(field)
+                                frequencyField(field)
+                                saveButton(button)
+                                Control("Отмена", true, cancel, button, settings = true,
+                                    settingsContent = if (horizontal) null else { color ->
+                                        BasicText("Отмена", style = designTextStyle("settingsBody", color))
+                                    })
+                            }
+                            if (compactRow && nameError != null) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ParkingNote(nameError, colors["danger"], Modifier.weight(1f))
+                                    frequencyNote(Modifier.weight(2f))
+                                }
+                            } else if (fullWidthFrequencyNote) frequencyNote(Modifier)
                         }
-                        if (roomy) {
+                        if (modal) {
                             Dialog(onDismissRequest = cancel,
                                 properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
                                 val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -515,13 +524,13 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                         .verticalScroll(rememberScrollState())
                                         .padding(if (horizontal) 8.dp else 24.dp),
                                         verticalArrangement = Arrangement.spacedBy(if (horizontal) 2.dp else 14.dp)) {
-                                        form(horizontal)
+                                        form(horizontal, keyboard)
                                     }
                                 }
                             }
                         } else {
                             BackHandler(onBack = cancel)
-                            form(true)
+                            form(true, false)
                             return@Column
                         }
                     } else screen.editIssue.frequencyMessage()?.let { ParkingText(it, colors["danger"]) }

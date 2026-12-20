@@ -3,13 +3,19 @@ package fm.heterodyne.ui.compose
 import fm.heterodyne.ui.contract.*
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
@@ -21,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
@@ -415,6 +422,68 @@ class ParkingScreenTest {
         compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1").assertIsDisplayed()
         compose.onNodeWithTag("station-name").assertIsDisplayed()
         assertEquals(emptyList<StationView>(), added)
+    }
+
+    @Test
+    @Config(qualifiers = "w935dp-h720dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun invalidFrequencyAndFormActionsFitAboveTheKeyboard() {
+        val availableHeight = mutableStateOf(648.dp)
+        val target = SelectionView("В дороге", emptyList())
+        val data = stationsView().let { it.copy(selections = it.selections + target) }
+        val added = mutableListOf<SelectionEdit.Add>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
+                Box(Modifier.height(availableHeight.value)) {
+                    ParkingScreen(parking(data)) { action ->
+                        ((action as? RadioAction.Edit)?.change as? SelectionEdit.Add)?.let(added::add)
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText(target.name).performClick()
+        compose.onNodeWithText("Добавить Станцию").performClick()
+        compose.onNodeWithTag("station-name").performTextReplacement("Маяк")
+        val field = compose.onNodeWithTag("station-frequency")
+        field.performClick().performTextReplacement("200,0")
+        compose.runOnIdle { availableHeight.value = 192.dp }
+        val save = compose.onNodeWithText("Сохранить Станцию")
+        save.performClick()
+        field.assertIsFocused().assertTextEquals("200,0")
+        val error = compose.onNodeWithText("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
+        val layout = mutableListOf<TextLayoutResult>()
+        error.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        val result = layout.single()
+        val lastLine = result.lineCount - 1
+        assertEquals("The last visible character is the final digit of the step",
+            result.layoutInput.text.length, result.getLineEnd(lastLine, visibleEnd = true))
+        assertTrue("The whole frequency error fits above the keyboard",
+            result.getLineBottom(lastLine) <= result.size.height)
+        val requiredNodes = listOf(error, save, compose.onNodeWithText("Отмена"), compose.onNodeWithText("Сохранить в «В дороге»"),
+            compose.onNodeWithText("Частота, МГц"), compose.onNodeWithText("Имя Станции"), field)
+        for (node in requiredNodes) {
+            node.assertIsDisplayed()
+            val bounds = node.getUnclippedBoundsInRoot()
+            assertEquals((bounds.bottom - bounds.top).value, node.fetchSemanticsNode().boundsInRoot.height, 1f)
+        }
+        assertEquals(emptyList<SelectionEdit.Add>(), added)
+    }
+
+    @Test fun stationDialogKeepsItsFocusedFieldWhenTheHostResizes() {
+        val availableHeight = mutableStateOf(720.dp)
+        compose.setContent {
+            Box(Modifier.height(availableHeight.value)) {
+                ParkingScreen(parking(stationsView())) {}
+            }
+        }
+        compose.onNodeWithText("Подборки").performClick()
+        compose.onNodeWithText("Добавить Станцию").performClick()
+        val field = compose.onNode(hasTestTag("station-name") and hasAnyAncestor(isDialog()))
+        field.performClick().performTextReplacement("Маяк")
+        field.assertIsFocused()
+        compose.runOnIdle { availableHeight.value = 310.dp }
+        field.assertIsFocused().assertTextEquals("Маяк")
     }
 
     @Test fun invalidFrequencyKeepsTheCursorAndBothSeparatorsWorkAtFmLimits() {
