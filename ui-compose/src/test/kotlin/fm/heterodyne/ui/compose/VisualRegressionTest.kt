@@ -385,7 +385,7 @@ class VisualRegressionTest {
             compose.onNodeWithText("Сервис").performClick()
             compose.onNodeWithText("Диагностика").performClick()
             compose.onNodeWithTag("diagnostics-version").assertExists()
-            compose.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2048 байт").checkStyle(20, 26)
+            compose.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2,0 КБ").checkStyle(20, 26)
         }
     }
 

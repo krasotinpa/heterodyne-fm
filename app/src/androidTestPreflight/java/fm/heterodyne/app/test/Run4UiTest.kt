@@ -38,6 +38,7 @@ import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.security.MessageDigest
+import java.util.Locale
 
 /** Phases are selected explicitly by preflight.py, with ordinary process restarts between them. */
 @RunWith(AndroidJUnit4::class)
@@ -589,7 +590,9 @@ class Run4UiTest {
             click("Экспорт Журнала")
             waitFor { app.radio.state.value.diagnostics.export is ExportState.Exported }
             val export = app.radio.state.value.diagnostics.export as ExportState.Exported
-            val message = "Журнал сохранён: ${export.path}, ${export.sizeBytes} байт"
+            val tenthsOfKb = export.sizeBytes / 100 + (export.sizeBytes % 100 + 50) / 100
+            val wholeKb = String.format(Locale.ROOT, "%,d", tenthsOfKb / 10).replace(',', ' ')
+            val message = "Журнал сохранён: ${export.path}, $wholeKb,${tenthsOfKb % 10} КБ"
             waitFor { compose.onNodeWithText(message).isDisplayed() }
             assertTrue(export.path.startsWith("Download/"))
             val added = names() - before
