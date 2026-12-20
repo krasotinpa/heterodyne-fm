@@ -171,17 +171,38 @@ def digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def worktree_digest(root, name):
+    path = root / name
+    # Git treats a directory replaced by a symlink as absent below that symlink.
+    if path.parent.resolve() != path.parent:
+        return None
+    if path.is_symlink():
+        return digest(os.fsencode(os.readlink(path)))
+    if path.is_file():
+        with path.open("rb") as source:
+            return hashlib.file_digest(source, "sha256").hexdigest()
+    return None
+
+
 def review_state(head, root):
     branch = current_head(head, clean=False)
     base = current_base(head, allow_equal=True)
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
 
-    def snapshot_git(*args):
-        return subprocess.check_output(["git", "-C", root, "-c", "core.quotePath=true", "-c", "core.splitIndex=false", *args], env=env)
+    def snapshot_git(*args, stdin=None):
+        config = ("-c", "core.quotePath=true", "-c", "core.splitIndex=false",
+                  "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+        return subprocess.check_output(["git", "-C", root, *config, *args], env=env, input=stdin)
 
+    candidates = snapshot_git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    attributes = snapshot_git("check-attr", "-z", "--stdin", "filter", stdin=candidates)
+    require(all(value in (b"unspecified", b"unset") for value in attributes.split(b"\0")[2::3]),
+            "Пакет review требует рабочие файлы без Git-фильтров")
     status = snapshot_git("status", "--porcelain=v1", "--untracked-files=all").decode("utf-8")
     staged = snapshot_git("diff", *DIFF_OPTIONS, "--cached", head, "--")
+    names = snapshot_git("diff", "--cached", "--name-only", "-z", "--no-renames", head, "--")
     if status:
+        names += snapshot_git("ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard")
         index = Path(os.fsdecode(snapshot_git("rev-parse", "--path-format=absolute", "--git-path", "index").rstrip(b"\n")))
         objects = os.fsdecode(snapshot_git("rev-parse", "--path-format=absolute", "--git-path", "objects").rstrip(b"\n"))
         with tempfile.TemporaryDirectory() as temp:
@@ -194,13 +215,17 @@ def review_state(head, root):
             snapshot_git("add", "-A", "--", ".")
             changes = snapshot_git("diff", *DIFF_OPTIONS, "--cached", base, "--")
             files = snapshot_git("diff", "--cached", "--name-status", "--find-renames", base, "--")
+            names += snapshot_git("diff", "--cached", "--name-only", "-z", "--no-renames", base, "--")
     else:
         changes = snapshot_git("diff", *DIFF_OPTIONS, f"{base}...{head}", "--")
         files = snapshot_git("diff", "--name-status", "--find-renames", f"{base}...{head}", "--")
+        names += snapshot_git("diff", "--name-only", "-z", "--no-renames", f"{base}...{head}", "--")
     require(changes or staged or status, "В пакете review нет изменений")
     manifest = {
         "base": base, "head": head, "branch": branch, "status": status.splitlines(),
         "files": files.decode("utf-8").splitlines(), "schema": 1,
+        "worktree_sha256": {os.fsdecode(name): worktree_digest(root, os.fsdecode(name))
+                            for name in sorted(set(names.split(b"\0")) - {b""})},
         "package_dependencies": "Compare base and proposed imports/build dependencies using changes.diff and source.",
     }
     return manifest, changes, staged
@@ -232,6 +257,8 @@ def review(args, root):
     state = review_state(args.head, root)
     manifest, changes, staged = state
     if args.verify:
+        require(args.digest and re.fullmatch(r"[0-9a-f]{64}", args.digest),
+                "--verify требует исходный SHA-256 пакета в --digest")
         require(not (args.requirements or args.checks or args.snapshot or args.sanitized),
                 "--verify принимает только пакет и его контрольную сумму")
         package = args.verify.resolve()
@@ -249,8 +276,7 @@ def review(args, root):
                 "Список снимков не соответствует пакету")
         require((recorded, contents["changes.diff"], contents["staged.diff"]) == state,
                 "Пакет review устарел")
-        if args.digest:
-            require(args.digest == digest(sums), "Контрольная сумма пакета изменилась")
+        require(args.digest == digest(sums), "Контрольная сумма пакета изменилась")
     else:
         require(not args.digest, "--digest применяется с --verify")
         require(args.requirements and args.checks and args.sanitized,
@@ -265,7 +291,7 @@ def review(args, root):
             require(content.startswith(b"\x89PNG\r\n\x1a\n"), "Снимки должны быть в PNG")
             contents[f"snapshot-{number}.png"] = content
         package_manifest = dict(manifest, snapshots=sorted(contents.keys() - REVIEW_FILES))
-        contents["manifest.json"] = json.dumps(package_manifest, ensure_ascii=False, indent=2).encode()
+        contents["manifest.json"] = json.dumps(package_manifest, indent=2).encode()
         # Exclude the archive itself even when called from a repository with unusual ignore rules.
         result = subprocess.run(["git", "-C", root, "check-ignore", "-q", "--no-index",
                                  ".scratch/review/package/manifest.json"], check=False)

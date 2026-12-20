@@ -151,6 +151,7 @@ else:
         for name in ("old.txt", "deleted.txt", "edited.txt"):
             (self.repo / name).write_text(name + "\n")
         (self.repo / ".gitignore").write_text(".scratch/\nraw/\n")
+        (self.repo / ".gitattributes").write_text("*.txt text eol=lf\n")
         self.git("add", ".")
         base = commit("review base")
         self.git("update-ref", "refs/remotes/origin/main", base)
@@ -179,7 +180,9 @@ else:
         objects = self.git("count-objects", "-v")
         result = self.cli("review", "--head", base, *flags)
         self.assertEqual(result.returncode, 0, result.stderr)
-        package = self.repo / json.loads(result.stdout)["package"]
+        package_info = json.loads(result.stdout)
+        package = self.repo / package_info["package"]
+        verify = ("--verify", str(package), "--digest", package_info["sha256"])
         self.assertEqual(self.git("status", "--porcelain"), status)
         self.assertEqual((self.repo / ".git/index").read_bytes(), index)
         self.assertEqual(self.git("show-ref"), refs)
@@ -193,20 +196,41 @@ else:
             self.assertIn(content, patch)
         self.assertIn("+staged change", (package / "staged.diff").read_text())
         self.assertTrue(all(b"PRIVATE_CAPTURE" not in file.read_bytes() for file in package.iterdir()))
-        self.assertEqual(self.cli("review", "--head", base, "--verify", str(package)).returncode, 0)
+        self.assertEqual(self.cli("review", "--head", base, *verify).returncode, 0)
+        with self.subTest("original digest required"):
+            self.assertEqual(self.cli("review", "--head", base, "--verify", str(package)).returncode, 1)
+        with self.subTest("raw line ending changes make the package stale"):
+            (self.repo / "edited.txt").write_bytes(b"unstaged change\r\n")
+            self.assertEqual(self.cli("review", "--head", base, *verify).returncode, 1)
+        (self.repo / "edited.txt").write_bytes(b"unstaged change\n")
         (self.repo / "golden.png").write_bytes(b"\x00changed")
-        self.assertEqual(self.cli("review", "--head", base, "--verify", str(package)).returncode, 1)
+        self.assertEqual(self.cli("review", "--head", base, *verify).returncode, 1)
         self.git("add", "-A")
         head = commit("review change")
-        self.assertEqual(self.cli("review", "--head", head, "--verify", str(package)).returncode, 1)
+        self.assertEqual(self.cli("review", "--head", head, *verify).returncode, 1)
         result = self.cli("review", "--head", head, *flags)
         self.assertEqual(result.returncode, 0, result.stderr)
-        package = self.repo / json.loads(result.stdout)["package"]
+        package_info = json.loads(result.stdout)
+        package = self.repo / package_info["package"]
+        verify = ("--verify", str(package), "--digest", package_info["sha256"])
         self.assertTrue((package / "files.sha256").is_file())
-        self.assertEqual(self.cli("review", "--head", head, "--verify", str(package)).returncode, 0)
+        self.assertEqual(self.cli("review", "--head", head, *verify).returncode, 0)
         package.chmod(0o700)
         (package / "checks.json").unlink()
-        self.assertEqual(self.cli("review", "--head", head, "--verify", str(package)).returncode, 1)
+        self.assertEqual(self.cli("review", "--head", head, *verify).returncode, 1)
+
+    def test_review_refuses_worktree_filters_before_git_can_run_them(self):
+        self.git("switch", "-c", BRANCH)
+        self.git("config", "filter.review-test.clean", "touch .scratch/filter-ran; cat")
+        (self.repo / ".scratch").mkdir()
+        (self.repo / ".gitignore").write_text(".scratch/\n")
+        (self.repo / ".gitattributes").write_text("output.txt filter=review-test\n")
+        (self.repo / "output.txt").write_text("content\n")
+        result = self.cli("review", "--head", self.sha, "--verify", ".scratch/review/package",
+                          "--digest", "0" * 64)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse((self.repo / ".scratch/filter-ran").exists())
+        self.assertIn("фильтр", result.stderr)
 
     def test_pr_passes_literal_body_as_file(self):
         self.git("switch", "-c", BRANCH)
