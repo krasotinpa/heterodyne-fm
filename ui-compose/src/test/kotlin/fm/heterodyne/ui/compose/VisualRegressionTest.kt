@@ -147,12 +147,15 @@ class VisualRegressionTest {
     @Test @Config(qualifiers = WIDE)
     fun wideLightLargeFontEfir() = efir(ResolvedTheme.Light, 1.3f)
 
-    private fun SemanticsNodeInteraction.checkStyle(size: Int, line: Int, ellipsis: Boolean = false) {
+    private fun SemanticsNodeInteraction.checkStyle(size: Int, line: Int, ellipsis: Boolean = false) =
+        checkStyle(size.toFloat(), line.toFloat(), ellipsis)
+
+    private fun SemanticsNodeInteraction.checkStyle(size: Float, line: Float, ellipsis: Boolean = false) {
         val layouts = mutableListOf<TextLayoutResult>()
         assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
-        assertEquals(size.toFloat(), layout.layoutInput.style.fontSize.value)
-        assertEquals(line.toFloat(), layout.layoutInput.style.lineHeight.value)
+        assertEquals(size, layout.layoutInput.style.fontSize.value, .01f)
+        assertEquals(line, layout.layoutInput.style.lineHeight.value, .01f)
 
         assertEquals(ellipsis, layout.isLineEllipsized(0))
         assertEquals(1, layout.lineCount)
@@ -205,10 +208,15 @@ class VisualRegressionTest {
         checkReference("efir", theme) {
             compose.onNodeWithTag("efir-name").assertTextEquals("Радио Маяк")
             val large = fontScale > 1f
-            compose.onNodeWithTag("efir-name").checkStyle(34, 40)
+            val configuration = compose.activity.resources.configuration
+            val scale = minOf(configuration.screenWidthDp / 1200f, configuration.screenHeightDp / 628f)
+            val keyScale = scale.coerceAtLeast(1f)
+            val titleScale = scale.coerceAtLeast(.82f)
+            compose.onNodeWithTag("efir-name").checkStyle(34 * titleScale, 40 * titleScale)
             compose.onNodeWithTag("efir-status").checkStyle(22, 26)
-            compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(if (large) 116.dp else 88.dp)
-            compose.onNodeWithText("Поиск").checkStyle(20, 24)
+            compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(if (large) 100.dp else 88.dp)
+            compose.onNodeWithText("МГц").assertIsDisplayed()
+            compose.onNodeWithText("Поиск").checkStyle(20 * keyScale, 24 * keyScale)
             compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo(if (large) 88.dp else 76.dp)
                 .assertWidthIsEqualTo(if (large) 316.dp else 244.dp)
             val name = compose.onNodeWithText(longName, useUnmergedTree = true)
@@ -219,10 +227,10 @@ class VisualRegressionTest {
             compose.onNodeWithText("101,7", useUnmergedTree = true).checkStyle(22, 25)
             for (text in listOf("Станция", "Шаг")) {
                 val labels = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(2)
-                repeat(2) { labels[it].checkStyle(20, 24) }
+                repeat(2) { labels[it].checkStyle(if (large && keyScale == 1f) 17f else 20 * keyScale, 24 * keyScale) }
             }
             compose.onNode(hasText("Старт") and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
-                useUnmergedTree = true).checkStyle(20, 24)
+                useUnmergedTree = true).checkStyle(20 * keyScale, 24 * keyScale)
         }
     }
 

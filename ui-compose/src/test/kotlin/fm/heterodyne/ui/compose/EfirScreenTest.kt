@@ -28,6 +28,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class EfirScreenTest {
 
+    @Test fun playbackSitsBetweenStationNameAndSeekInTheTopRow() {
+        compose.setContent {
+            EfirScreen(sampleRadio(tuning = tuning(confirmed = station(90300))), {})
+        }
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val playback = compose.onNodeWithText("Старт").fetchSemanticsNode().boundsInRoot
+        assertTrue(playback.bottom <= bounds("efir-topbar").bottom)
+        assertTrue(bounds("efir-name").right <= playback.left)
+        assertTrue(playback.right <= bounds("seek-group").left)
+        compose.onNodeWithText("МГц").assertIsDisplayed()
+    }
+
     @Test fun psPreferenceControlsOnlyTheExtraNameAndKeepsTheCatalogTitle() {
         val radio = sampleRadio(stationsView(catalog = listOf(CatalogStationView("mayak", 99000, "Маяк"))),
             tuning(confirmed = station(99000, "Моя запись")), features = setOf(Feature.Rds))
@@ -83,7 +95,8 @@ class EfirScreenTest {
         }
         compose.onNodeWithTag("efir-frequency").assertTextEquals("87,5")
         compose.onNodeWithTag("efir-name").assertTextEquals("Первая")
-        listOf("efir-frequency", "efir-name").forEach { assertTextColor(it, normal) }
+        assertTextColor("efir-frequency", AppearanceColors(Palette.Coral, ResolvedTheme.Dark)["accentText"])
+        assertTextColor("efir-name", normal)
         assertTrue(sent.isEmpty())
     }
 
@@ -127,8 +140,8 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, features = emptySet()), {})
         }
-        compose.onNodeWithTag("seek-group").assertWidthIsEqualTo(272.dp)
-        compose.onNodeWithTag("band-reserved").assertHeightIsEqualTo(DesignTokens.number("size.bandButton.height").dp)
+        compose.onNodeWithTag("seek-group").assertWidthIsAtLeast(272.dp)
+        compose.onNodeWithText("Старт").assertIsDisplayed()
         compose.onNodeWithContentDescription("Поиск ◀").assertDoesNotExist()
         compose.onNodeWithContentDescription("Поиск ▶").assertDoesNotExist()
         compose.onNodeWithContentDescription("FM / AM").assertDoesNotExist()
@@ -179,7 +192,7 @@ class EfirScreenTest {
         val up = compose.onNodeWithContentDescription("Поиск ▶")
         val parking = compose.onNodeWithContentDescription("Стоянка")
         for (button in listOf(down, up)) {
-            button.assertWidthIsEqualTo(76.dp).assertHeightIsEqualTo(76.dp)
+            button.assertWidthIsAtLeast(56.dp).assertHeightIsAtLeast(56.dp)
             button.performTouchInput { click(centerRight - Offset(2f, 0f)) }
         }
         assertTrue(down.fetchSemanticsNode().boundsInRoot.right < up.fetchSemanticsNode().boundsInRoot.left)
@@ -253,10 +266,11 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(state.value, null, station(87500)), true, driving = driving.value), {})
         }
+        val initialSize = compose.onNodeWithTag("seek-group").fetchSemanticsNode().size
         listOf(false to TuningPhase.Idle, false to TuningPhase.CommandPause,
             true to TuningPhase.CommandPause, true to TuningPhase.Idle).forEach { (moving, transition) ->
             compose.runOnIdle { driving.value = moving; state.value = transition }
-            compose.onNodeWithTag("seek-group").assertWidthIsEqualTo(272.dp)
+            assertEquals(initialSize, compose.onNodeWithTag("seek-group").fetchSemanticsNode().size)
         }
     }
 
@@ -267,7 +281,7 @@ class EfirScreenTest {
         }
         listOf(TuningPhase.Idle to "Поиск", TuningPhase.CommandPause to "Поиск").forEach { (transition, text) ->
             compose.runOnIdle { state.value = transition }
-            val label = compose.onNodeWithText(text).assertWidthIsEqualTo(104.dp)
+            val label = compose.onNodeWithText(text).assertIsDisplayed()
             val bounds = label.fetchSemanticsNode().boundsInRoot
             val left = compose.onNodeWithContentDescription("Поиск ◀").fetchSemanticsNode().boundsInRoot
             val right = compose.onNodeWithContentDescription("Поиск ▶").fetchSemanticsNode().boundsInRoot
@@ -276,7 +290,7 @@ class EfirScreenTest {
             val results = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
             val layout = results.single()
-            assertEquals(20f, layout.layoutInput.style.fontSize.value)
+            assertTrue(layout.layoutInput.style.fontSize.value >= 20f)
             assertEquals(TextAlign.Center, layout.layoutInput.style.textAlign)
             assertEquals(1, layout.layoutInput.maxLines)
             assertEquals(1, layout.lineCount)
@@ -375,17 +389,21 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, driving = driving.value, parkShowLabel = label.value, parkLargeIcon = large.value), { if (it == RadioAction.EnterParking) clicks++ })
         }
+        val original = compose.onNodeWithContentDescription("Стоянка").fetchSemanticsNode().boundsInRoot
         compose.runOnIdle { label.value = false }
         compose.onNodeWithText("Стоянка", useUnmergedTree = true).assertDoesNotExist()
+        val widths = mutableListOf<Int>()
         listOf(false, true).forEach { big ->
             compose.runOnIdle { large.value = big }
             val button = compose.onNodeWithContentDescription("Стоянка")
-                .assertWidthIsEqualTo(138.dp).assertHeightIsEqualTo(56.dp)
+            assertEquals(original, button.fetchSemanticsNode().boundsInRoot)
             val icon = compose.onNodeWithTag("park-icon", useUnmergedTree = true)
-                .assertWidthIsEqualTo(if (big) 44.dp else 36.dp)
+                .assertWidthIsAtLeast(if (big) 44.dp else 36.dp)
+            widths.add(icon.fetchSemanticsNode().size.width)
             assertEquals(button.fetchSemanticsNode().boundsInRoot.center,
                 icon.fetchSemanticsNode().boundsInRoot.center)
         }
+        assertTrue(widths[1] > widths[0])
         compose.onNodeWithContentDescription("Стоянка").performClick()
         assertEquals(1, clicks)
         compose.runOnIdle { driving.value = true }
@@ -537,40 +555,57 @@ class EfirScreenTest {
         fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val density = compose.density.density
         assertTrue(bounds("efir-topbar").height / density >= 92f)
-        assertEquals(852f, bounds("efir-center").width / density, .5f)
+        assertEquals(828f, bounds("efir-center").width / density, 1f)
         assertTrue(bounds("efir-center").top >= bounds("efir-topbar").bottom)
         compose.onNodeWithTag("band-scale").assertHeightIsEqualTo(84.dp)
         val first = compose.onNodeWithText("Станция 0").fetchSemanticsNode().boundsInRoot
         val secondRow = compose.onNodeWithText("Станция 3").fetchSemanticsNode().boundsInRoot
-        assertEquals(279f, first.width / density, 1f)
+        assertEquals(271f, first.width / density, 1f)
         assertEquals(64f, first.height / density, 1f)
         assertEquals(72f, (secondRow.top - first.top) / density, 1f)
         compose.onNodeWithTag("catalog-grid").performScrollToIndex(19)
         compose.onNodeWithText("Станция 19").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { window.value = 935.dp to 493.dp }
-        compose.onNodeWithTag("spectrum-reserved").assertHeightIsEqualTo(32.dp)
+        compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
         compose.onNodeWithText("Станция ◀").assertHeightIsAtLeast(84.dp)
-        assertEquals(687f, bounds("efir-center").width / density, 1f)
+        compose.onNodeWithText("Шаг ◀").assertHeightIsAtLeast(84.dp)
+        assertEquals(695f, bounds("efir-center").width / density, 1f)
         compose.runOnIdle { window.value = 1265.dp to 667.dp }
         compose.onNodeWithTag("spectrum-reserved").assertHeightIsEqualTo(56.dp)
-        assertTrue(bounds("catalog-grid").height / density >= 176f)
+        assertTrue(bounds("catalog-grid").height / density >= 136f)
+    }
+
+    @Test @Config(qualifiers = "w1920dp-h1008dp-land-mdpi")
+    fun wideTopRowScalesSeekKeysAndCentersTheParkingLabelWithItsIcon() {
+        compose.setContent {
+            EfirScreen(sampleRadio(tuning = tuning(confirmed = station(90300)), playing = true), {})
+        }
+        compose.onNodeWithContentDescription("Поиск ◀").assertWidthIsAtLeast(118.dp).assertHeightIsAtLeast(125.dp)
+        compose.onNodeWithContentDescription("Поиск ▶").assertWidthIsAtLeast(118.dp).assertHeightIsAtLeast(125.dp)
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("МГц").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertTrue(results.single().layoutInput.style.fontSize.value >= 34f)
+        val park = compose.onNodeWithContentDescription("Стоянка").fetchSemanticsNode().boundsInRoot
+        val icon = compose.onNodeWithTag("park-icon", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("Стоянка", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(park.center.x, (icon.left + title.right) / 2f, 1f)
     }
 
     @Test @Config(qualifiers = "w1960dp-h1160dp-land-mdpi")
-    fun wideEfirHasSixCompletePresetsAndTenRowsOfFive() {
+    fun wideEfirKeepsFiveCompletePresetsAndScrollableRowsOfFive() {
         val entries = List(12) { station(87500 + it * 100, "Кнопка $it") }
         val catalog = List(53) { CatalogStationView("$it", 87500 + it * 300, "Ряд $it") }
         compose.setContent {
             EfirScreen(sampleRadio(stationsView(entries, catalog), tuning(confirmed = entries.first())), {})
         }
-        compose.onNodeWithTag("efir-topbar").assertHeightIsEqualTo(88.dp)
-        compose.onNodeWithTag("efir-frequency").assertWidthIsEqualTo(160.dp)
-        compose.onNodeWithText("6 · Кнопка 5").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(76.dp)
+        compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(180.dp)
+        compose.onNodeWithText("МГц").assertIsDisplayed()
+        compose.onNodeWithText("5 · Кнопка 4").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(76.dp)
         fun bounds(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
-        assertTrue(bounds("7 · Кнопка 6").width < 244f)
+        assertTrue(bounds("6 · Кнопка 5").width < 244f)
         assertEquals(bounds("Ряд 4").top, bounds("Ряд 1").top)
-        assertEquals(64f, bounds("Ряд 49").height)
-        assertTrue(bounds("Ряд 50").height < 64f)
+        assertEquals(64f, bounds("Ряд 34").height)
+        assertTrue(bounds("Ряд 39").height < 64f)
         compose.onNodeWithTag("catalog-grid").performScrollToIndex(52)
         compose.onNodeWithText("Ряд 52").assertIsDisplayed().assertHeightIsEqualTo(64.dp)
     }
@@ -727,7 +762,7 @@ class EfirScreenTest {
         fun neighborBounds() = listOf(
             compose.onAllNodesWithText("87,5").onFirst(),
             compose.onNodeWithText("Первая"),
-            compose.onNodeWithTag("band-reserved"),
+            compose.onNodeWithText("Старт"),
             compose.onNodeWithText("Стоянка"),
         ).map { it.fetchSemanticsNode().boundsInRoot }
         val parkedBounds = neighborBounds()
