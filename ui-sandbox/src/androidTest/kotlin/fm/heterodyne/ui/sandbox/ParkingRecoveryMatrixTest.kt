@@ -2,11 +2,19 @@ package fm.heterodyne.ui.sandbox
 
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Bitmap
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.performClick as clickNode
@@ -97,12 +105,13 @@ class ParkingRecoveryMatrixTest {
         ui.runOnIdle { assertEquals(RadioAction.DismissCatalogResult, sent.last()) }
         showZip(CatalogUpdate.Idle, state)
 
+        shown("Сервис").performClick()
         shown("Диагностика").performClick()
-        shown("Показания")
+        shown("Версия приложения")
         ui.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2048 байт")
             .performScrollTo().assertIsDisplayed()
         capture("diagnostics")
-        shown("Режим разработчика").performClick()
+        ui.onNodeWithText("Инструменты").performScrollTo().assertIsDisplayed().performClick()
         shown("Команды")
         shown("Повысить частоту · TUNEDOWN").assertIsEnabled().performClick()
         ui.runOnIdle { assertEquals(RadioAction.RunDiagnostic(DiagnosticAction.StepFrequencyUp), sent.last()) }
@@ -114,10 +123,111 @@ class ParkingRecoveryMatrixTest {
         ui.onNodeWithText("Режим разработчика").assertDoesNotExist()
         ui.onNodeWithText("Команды").assertDoesNotExist()
 
+        shown("Сервис").performClick()
         shown("О приложении").performClick()
         shown("Источник: vcfm.ru ↗").performClick()
         shown("Нет приложения для открытия ссылки")
         capture("about")
+    }
+
+    @Test fun lampParkingSectionsKeepTheirActionsAndCanBeCaptured() {
+        val args = InstrumentationRegistry.getArguments()
+        val dark = args.getString("theme") != "light"
+        val initial = initialSnapshot(Scenario.Profiles)
+        val state = initial.copy(settings = initial.settings.copy(
+            theme = if (dark) ThemeChoice.Dark else ThemeChoice.Light,
+            resolvedTheme = if (dark) ResolvedTheme.Dark else ResolvedTheme.Light, palette = Palette.Amber),
+            diagnostics = initial.diagnostics.copy(developerEnabled = true,
+                detail = DeveloperDetail(emptySet(), emptyList(), null,
+                    AudioMetrics(null, null, null, null, null, null, null, null, null),
+                    listOf("Синтетическая диагностика"), null, null)),
+            enabled = setOf(Control.ExitParking, Control.SelectRegion, Control.Edit, Control.ChangeSetting))
+        ui.activityRule.scenario.onActivity { activity ->
+            args.getString("scale")?.let { assertEquals(it.toFloat(), activity.resources.configuration.fontScale, 0.01f) }
+            activity.setContent {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val viewport = Modifier.testTag("lamp-parking-viewport")
+                    Box(if (args.getString("capture") == "true") viewport.requiredSize(1200.dp, 628.dp) else viewport) {
+                        RadioSnapshot(state, {})
+                    }
+                }
+            }
+        }
+
+        fun navigate(title: String) {
+            ui.onNode(hasText(title) and hasAnyAncestor(hasTestTag("parking-menu")))
+                .assertIsDisplayed().performClick().assertIsSelected()
+        }
+
+        shown("Выбрать город")
+        capturePanel("parking")
+        shown("Выбрать город").performClick()
+        ui.onNodeWithTag("city-query").assertIsDisplayed()
+        capturePanel("city")
+        shown("Назад").performClick()
+        navigate("Подборки")
+        shown("Добавить Станцию")
+        capturePanel("collections")
+        shown("Добавить Станцию").performClick()
+        ui.onNodeWithTag("station-frequency").assertIsDisplayed()
+        shown("Отмена")
+        capturePanel("station-form")
+        ui.onNodeWithTag("station-name").performTextReplacement("Новая Станция")
+        ui.onNodeWithTag("station-frequency").performClick().assertIsFocused().performTextReplacement("200,0")
+        shown("Сохранить Станцию").performClick()
+        shown("Введите FM-частоту 87,5–108,0 МГц с шагом 0,1")
+        capturePanel("station-error")
+        shown("Отмена").performClick()
+        navigate("Приём и звук")
+        ui.onNodeWithTag("autostart-switch").assertIsDisplayed()
+        capturePanel("receive")
+        navigate("Вид")
+        shown("Тема")
+        capturePanel("appearance")
+        navigate("Доступ")
+        ui.onNodeWithTag("gps-lock").assertIsDisplayed()
+        capturePanel("access")
+        navigate("Сервис")
+        shown("Диагностика")
+        capturePanel("service")
+        shown("Диагностика").performClick()
+        shown("Версия приложения")
+        capturePanel("diagnostics")
+        ui.onNodeWithText("Инструменты").performScrollTo().assertIsDisplayed().performClick()
+        shown("Команды")
+        capturePanel("tools")
+        shown("Назад").performClick()
+        shown("Назад").performClick()
+        shown("О приложении").performClick()
+        shown("Heterodyne FM")
+        capturePanel("about")
+        navigate("Стоянка")
+        shown("Справочник").performClick()
+        shown("Активная версия")
+        capturePanel("catalog")
+    }
+
+    private fun capturePanel(scene: String) {
+        if (InstrumentationRegistry.getArguments().getString("capture") != "true") return
+        ui.waitForIdle()
+        val visible = CountDownLatch(1)
+        ui.runOnIdle {
+            val root = ui.activity.window.decorView
+            root.postOnAnimation { root.postOnAnimation { visible.countDown() } }
+        }
+        assertTrue("The updated frame must reach the compositor", visible.await(5, TimeUnit.SECONDS))
+        val viewport = ui.onNodeWithTag("lamp-parking-viewport")
+        val bitmap = if (scene.startsWith("station-")) {
+            val bounds = viewport.getUnclippedBoundsInRoot()
+            val position = IntArray(2)
+            ui.runOnIdle { ui.activity.findViewById<android.view.View>(android.R.id.content).getLocationOnScreen(position) }
+            val screen = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            Bitmap.createBitmap(screen, position[0] + bounds.left.value.toInt(), position[1] + bounds.top.value.toInt(), 1200, 628)
+        } else viewport.captureToImage().asAndroidBitmap()
+        assertEquals(1200, bitmap.width)
+        assertEquals(628, bitmap.height)
+        val directory = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
+        File(directory, "491-$scene.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 
     private fun shown(text: String) = ui.onNodeWithText(text).assertIsDisplayed()

@@ -30,7 +30,6 @@ internal fun DeveloperToolsScreen(view: DiagnosticsView, enabled: Set<Control>, 
     val style = designTextStyle("settingsNote", colors["text"])
     val monoStyle = designTextStyle("mono", colors["text"])
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.plateGap").dp)) {
-        item { ParkingHeading("Режим разработчика") }
         item { ParkingHeading("Команды") }
         items(DiagnosticAction.entries) { command ->
             Control(command.label(), Control.RunDiagnostic in enabled && command in detail.commands,

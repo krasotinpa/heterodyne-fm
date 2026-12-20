@@ -10,14 +10,14 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun AboutScreen(version: String, source: CatalogSourceView?) {
+internal fun AboutScreen(version: String, source: CatalogSourceView?, back: (() -> Unit)? = null) {
     val uri = LocalUriHandler.current
     var error by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
-        ParkingHeading("О приложении")
+        ParkingBar("О приложении") { if (back != null) Control("Назад", true, back, settings = true) }
         ParkingCard(Modifier.fillMaxWidth()) {
-            ParkingHeading("Heterodyne FM")
+            ParkingPanelTitle("Heterodyne FM")
             ParkingText("Версия $version")
         }
         ParkingCard(Modifier.fillMaxWidth()) {

@@ -79,7 +79,7 @@ class DiagnosticsScreenTest {
                 { enabled.value = it }, { exports++ })
         }
         compose.onNodeWithTag("diagnostics-version").assertIsDisplayed()
-        compose.onNodeWithText("Связь с приёмником").assertIsDisplayed()
+        compose.onNodeWithText("Модуль").assertIsDisplayed()
         compose.onNodeWithText("Подключён").assertIsDisplayed()
         compose.onNodeWithText("Журнал сохраняется в Download внутренней памяти.").assertIsDisplayed()
         compose.onNodeWithText("Скопируйте файл на SSD файловым менеджером.").assertIsDisplayed()

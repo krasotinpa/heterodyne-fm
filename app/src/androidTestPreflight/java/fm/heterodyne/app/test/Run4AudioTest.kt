@@ -142,7 +142,7 @@ class Run4AudioTest {
 
     private fun signal(label: String) {
         compose.onNodeWithContentDescription("Стоянка").performClick()
-        compose.onNodeWithText("Настройки").performClick()
+        compose.onNodeWithText("Приём и звук").performClick()
         compose.onNodeWithText(label).performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("← Эфир").performClick()
     }

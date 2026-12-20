@@ -78,7 +78,7 @@ class Run4UiTest {
     private val moscow = "Москва / Москва"
     private val yaroslavl = "Ярославская область / Ярославль"
 
-    private fun regionButton() = compose.onNodeWithTag("region-button").performScrollTo()
+    private fun regionButton() = compose.onNodeWithText("Выбрать город").performScrollTo()
 
     private fun openCities() {
         val button = regionButton()
@@ -100,7 +100,7 @@ class Run4UiTest {
         openCities()
         cityRow(id, label).performClick()
         waitFor { app.radio.state.value.stations.activeRegionId == id }
-        click("← Настройки")
+        click("Назад")
     }
 
     private fun SemanticsNode.containsNode(matches: (SemanticsNode) -> Boolean): Boolean =
@@ -148,7 +148,6 @@ class Run4UiTest {
         assertEquals(2506, index.cities.size)
         assertEquals(85, index.areas.size)
         assertEquals(8937, index.cities.sumOf { it.stationCount!! })
-        click("Настройки")
         fun listVisible(root: SemanticsNode) = root.containsNode {
             it.config.getOrNull(SemanticsProperties.TestTag) == "settings-regions" && !it.boundsInRoot.isEmpty
         }
@@ -167,8 +166,8 @@ class Run4UiTest {
                 }
             })
             compose.onNodeWithTag("city:$id").assertIsSelected()
-            click("← Настройки")
-            setting("Регион: $label ›").assertIsDisplayed()
+            click("Назад")
+            compose.onNodeWithText(label).assertIsDisplayed()
             val screen = app.radio.state.value.stations
             assertEquals(count, screen.catalog.size)
             assertTrue(screen.catalog.all { it.id.startsWith("$id-") && it.name.isNotBlank() && it.frequencyKhz in 87500..108000 })
@@ -203,7 +202,6 @@ class Run4UiTest {
 
     @Test fun filterCitiesWithoutChangingTheConfirmedFrequency() {
         parked()
-        click("Настройки")
         waitFor { app.radio.state.value.tuning.confirmed != null }
         val frequency = app.radio.state.value.tuning.confirmed!!.frequencyKhz
         val sends = app.fakeTransport.sendCount
@@ -272,8 +270,8 @@ class Run4UiTest {
                 compose.onNodeWithText(label).assertIsDisplayed()
             }
             field.assertTextEquals(query)
-            click("← Настройки")
-            regionButton().assertTextEquals("Регион: $label ›")
+            click("Назад")
+            compose.onNodeWithText(label).assertIsDisplayed()
             val screen = app.radio.state.value.stations
             assertEquals(when (id) { "pugachyov-65" -> 6; "svetlyy-81" -> 2; else -> 1 }, screen.catalog.size)
             assertTrue(screen.catalog.all { it.id.startsWith("$id-") })
@@ -362,8 +360,8 @@ class Run4UiTest {
         }
 
         parked()
-        click("Настройки")
         if (app.session.screen.state!!.selectedRegion != "moskva") selectCity("moskva", moscow)
+        click("Вид")
         setting(if (theme == "Light") "Светлая" else "Тёмная").performClick().assertIsSelected()
         assertEquals(theme, app.getSharedPreferences("appearance", 0).getString("theme", null))
         click("← Эфир")
@@ -372,13 +370,14 @@ class Run4UiTest {
         parked()
         compose.onNodeWithTag("parking-menu").assertIsDisplayed()
         snap("parking")
-        click("Настройки")
-        compose.onNodeWithText("Запуск").assertIsDisplayed()
+        click("Приём и звук")
+        compose.onNodeWithTag("autostart-switch").assertIsDisplayed()
         snap("settings")
+        click("Стоянка")
         openCities()
         cityRow("moskva", "$moscow ✓").assertIsDisplayed()
         snap("regions")
-        click("← Настройки")
+        click("Назад")
         click("Подборки")
         compose.onNodeWithText("Справочник →").assertIsDisplayed()
         snap("stations")
@@ -391,14 +390,17 @@ class Run4UiTest {
         snap("station-error")
         click("Отмена")
         waitForKeyboard(false)
-        click("Настройки")
+        click("Стоянка")
+        click("Справочник")
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "failure").commit())
         updateCatalog()
         setting("Не удалось обновить Справочник").assertIsDisplayed()
         snap("catalog-error")
+        click("Сервис")
         click("Диагностика")
         compose.onNodeWithTag("diagnostics-version").assertIsDisplayed()
         snap("diagnostics")
+        click("Сервис")
         click("О приложении")
         compose.onNodeWithText("Версия ${BuildConfig.VERSION_NAME}").assertIsDisplayed()
         snap("about")
@@ -406,15 +408,18 @@ class Run4UiTest {
 
     @Test fun prepareData() {
         parked()
+        click("Сервис")
         click("О приложении")
         compose.onNodeWithText("Версия ${BuildConfig.VERSION_NAME}").assertIsDisplayed()
         assertFalse(BuildConfig.VERSION_NAME.contains("dirty"))
-        click("Настройки")
+        click("Вид")
         setting("Тёмная").performClick()
+        click("Приём и звук")
         setting("Тон").performClick()
         compose.onNodeWithTag("seek-limit").performScrollTo().performClick()
         setting("25 с").performClick()
         compose.onNodeWithTag("autostart-switch").performScrollTo().assertIsOn()
+        click("Стоянка")
         selectCity("yaroslavl", yaroslavl)
         selectCity("moskva", moscow)
         click("Подборки")
@@ -468,12 +473,14 @@ class Run4UiTest {
 
     @Test fun verifyPersistence() {
         parked()
-        click("Настройки")
+        click("Вид")
         setting("Тёмная").assertIsSelected()
+        click("Приём и звук")
         setting("Тон").assertIsSelected()
-        compose.onNodeWithTag("seek-limit").performScrollTo().assertTextEquals("25 с")
+        compose.onNodeWithTag("seek-limit").performScrollTo().assert(hasText("25 с"))
         compose.onNodeWithTag("autostart-switch").performScrollTo().assertIsOn()
-        setting("Регион: $moscow ›").assertIsDisplayed()
+        click("Стоянка")
+        compose.onNodeWithText(moscow).assertIsDisplayed()
         click("Подборки")
         verifyEntry()
         assertEquals(AudioState.Stopped, app.module.audioState)
@@ -493,7 +500,7 @@ class Run4UiTest {
     @Test fun realHttps() {
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "https").commit())
         parked()
-        click("Настройки")
+        click("Справочник")
         updateCatalog(150000)
         val result = app.session.screen.catalogUpdateResult!!
         note("REAL_HTTPS outcome=$result")
@@ -507,18 +514,21 @@ class Run4UiTest {
 
     @Test fun catalogFixtures() {
         parked()
-        click("Настройки")
+        click("Стоянка")
+        click("Справочник")
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "failure").commit())
         updateCatalog()
         setting("Не удалось обновить Справочник").assertIsDisplayed()
-        setting("Регион: $moscow ›").performClick()
+        click("Стоянка")
+        openCities()
         cityRow("moskva", "$moscow ✓").assertIsDisplayed()
         cityRow("yaroslavl", yaroslavl).assertIsDisplayed()
         cityRow("moskva", "$moscow ✓").performClick()
-        click("← Настройки")
+        click("Назад")
         click("Подборки")
         verifyEntry()
-        click("Настройки")
+        click("Стоянка")
+        click("Справочник")
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "fixture").commit())
         updateCatalog()
         setting("Справочник обновлён: Ревизия 9999-01-01").assertIsDisplayed()
@@ -534,7 +544,8 @@ class Run4UiTest {
         parked()
         click("Подборки")
         verifyEntry()
-        click("Настройки")
+        click("Стоянка")
+        click("Справочник")
         assertTrue(app.getSharedPreferences("preflight", 0).edit().putString("catalog", "fixture").commit())
         updateCatalog()
         assertEquals("Нет обновлений", app.session.screen.catalogUpdateResult)
@@ -564,6 +575,7 @@ class Run4UiTest {
     }
 
     private fun exportJournals(count: Int = 2, beforeExport: () -> Unit = {}) {
+        click("Сервис")
         click("Диагностика")
         compose.onNodeWithTag("developer-switch").performClick()
         compose.onNodeWithText("Режим разработчика: Вкл").assertIsDisplayed()

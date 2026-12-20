@@ -285,7 +285,7 @@ class VisualRegressionTest {
     }
 
     @Test @Config(qualifiers = COMPACT)
-    fun parkingKeepsFullFrequenciesBesideLongNamesInBothColumns() {
+    fun parkingKeepsFullFrequenciesBelowLongNamesInBothColumns() {
         val title = "Длинное название радиостанции"
         val data = stationsView(entries = listOf(station(108000, title)),
             catalog = listOf(CatalogStationView("long", 108000, title)))
@@ -301,11 +301,11 @@ class VisualRegressionTest {
         val names = compose.onAllNodesWithText(title, useUnmergedTree = true).assertCountEquals(2)
         val frequencies = compose.onAllNodesWithText("108,0 МГц", useUnmergedTree = true).assertCountEquals(2)
         repeat(2) { i ->
-            names[i].checkStyle(24, 30, ellipsis = true)
-            frequencies[i].checkStyle(20, 26)
+            names[i].checkStyle(21, 23, ellipsis = true)
+            frequencies[i].checkStyle(20, 23)
             val name = names[i].fetchSemanticsNode().boundsInRoot
             val frequency = frequencies[i].fetchSemanticsNode().boundsInRoot
-            assertTrue(name.right <= frequency.left && frequency.center.y in name.top..name.bottom)
+            assertTrue(name.bottom <= frequency.top)
         }
     }
 
@@ -382,6 +382,7 @@ class VisualRegressionTest {
         ))
         render(state, theme, fontScale)
         checkReference("diagnostics", theme) {
+            compose.onNodeWithText("Сервис").performClick()
             compose.onNodeWithText("Диагностика").performClick()
             compose.onNodeWithTag("diagnostics-version").assertExists()
             compose.onNodeWithText("Журнал сохранён: Download/heterodyne-log.txt, 2048 байт").checkStyle(20, 26)

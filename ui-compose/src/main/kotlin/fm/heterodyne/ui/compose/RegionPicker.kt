@@ -1,6 +1,8 @@
 package fm.heterodyne.ui.compose
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +51,7 @@ private data class Area(val name: String?)
 @Composable
 internal fun RegionPicker(screen: StationsView, enabled: Set<Control>, backLabel: String,
                           send: (RadioAction) -> Unit, close: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(LocalAppearanceColors.current["bg"]).imePadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         // Keep room for the search field and two complete city rows at font scale 1.3.
         CityPicker(screen, enabled, backLabel, send, close, compact = maxHeight < 320.dp)
     }
@@ -91,12 +93,10 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: S
     }
 
     val spacing = if (searching || compact) 2.dp else gap
-    Column(Modifier.fillMaxSize().padding(horizontal = gap, vertical = spacing),
+    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) gap else 0.dp, vertical = if (compact) spacing else 0.dp),
         verticalArrangement = Arrangement.spacedBy(spacing)) {
-        if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            if (searching) ParkingNote("Найдено · ${matches.size}") else ParkingHeading("Выберите город")
-            BasicText(active?.markedName ?: "Город не выбран", Modifier.weight(1f),
-                style = designTextStyle(if (searching) "settingsNote" else "settingsBody", colors["accentText"]).copy(textAlign = TextAlign.End))
+        if (!compact) ParkingBar(if (searching) "Найдено · ${matches.size}" else "Выберите город") {
+            Control(backLabel, true, close, Modifier.pickerFocus(colors["text"]), settings = true)
         }
         val failed = screen.regionSaveFailedId?.takeIf { screen.dataIssue == DataIssue.SaveFailed }?.let(index.byId::get)
         if (failed != null) {
@@ -115,14 +115,14 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: S
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
             val button = Modifier.width(tokenDp("size.setSwitcher.widthLarge"))
-            Control(backLabel, true, close, button.pickerFocus(colors["text"]), settings = true)
+            if (compact) Control(backLabel, true, close, button.pickerFocus(colors["text"]), settings = true)
             val hint = "Поиск по региону и городу"
             BasicTextField(query, { query = it }, Modifier.weight(1f).pickerFocus(colors["text"]).testTag("city-query").semantics { contentDescription = hint },
                 textStyle = designTextStyle("settingsBody", colors["text"]), cursorBrush = SolidColor(colors["text"]), singleLine = true,
                 decorationBox = { field ->
                     val target = tokenDp("size.settings.target")
                     Row(Modifier.fillMaxWidth().heightIn(min = target)
-                        .background(colors["surface"], RoundedCornerShape(gap)).border(tokenDp("line.stroke"), colors["edge"], RoundedCornerShape(gap)),
+                        .parkingField(),
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f).padding(horizontal = tokenDp("space.section"))) {
                             if (query.isEmpty()) ParkingText(hint, colors["muted"])
@@ -141,8 +141,12 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: S
                 quick = !quick
             }, button.pickerFocus(colors["text"]), settings = true)
         }
+        if (!compact && failed == null) {
+            ParkingText(active?.markedName ?: "Город не выбран", parkingInk(colors, "accentText"),
+                Modifier.horizontalScroll(rememberScrollState()))
+        }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.weight(if (compact) 0.42f else 0.5f), verticalArrangement = Arrangement.spacedBy(gap)) {
                 if (!searching && !compact) Heading("Регионы · ${areas.size}", "Городов")
                 LazyColumn(Modifier.testTag("settings-areas"), state = left, verticalArrangement = Arrangement.spacedBy(tokenDp("space.plateGap"))) {
                     items(areas, key = { it.name.orEmpty() }) { item ->
@@ -155,7 +159,7 @@ private fun CityPicker(screen: StationsView, enabled: Set<Control>, backLabel: S
                     }
                 }
             }
-            Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.weight(if (compact) 0.58f else 0.5f), verticalArrangement = Arrangement.spacedBy(gap)) {
                 if (!searching && !compact) Heading(if (quick) "Часто выбираете" else area?.name ?: "Без территории",
                     rows.size.quantity("город", "города", "городов"))
                 if (rows.isEmpty()) ParkingText("Ничего не найдено")
