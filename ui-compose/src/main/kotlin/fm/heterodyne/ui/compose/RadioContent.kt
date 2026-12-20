@@ -40,7 +40,7 @@ fun RadioContent(radio: RadioUi, modifier: Modifier = Modifier, onToolsClosed: (
 @Composable
 fun RadioSnapshot(state: RadioUiState, send: (RadioAction) -> Unit, modifier: Modifier = Modifier,
                   onToolsClosed: () -> Unit = {}, rejected: RejectReason? = null) {
-    HeterodyneTheme(state.settings.resolvedTheme, state.settings.palette) {
+    HeterodyneTheme(state.settings.resolvedTheme) {
         Column(modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (state.mode == ScreenMode.Efir) {

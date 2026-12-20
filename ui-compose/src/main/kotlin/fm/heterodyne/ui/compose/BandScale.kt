@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -16,16 +17,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -71,10 +76,19 @@ internal fun BandScale(
     val currentPlay by rememberUpdatedState(play)
     var preview by remember(enabled, stations, transition) { mutableStateOf<CatalogStationView?>(null) }
     var cancelled by remember(enabled, stations, transition) { mutableStateOf(false) }
+    var keyboardTarget by remember(enabled, stations, transition) { mutableStateOf<CatalogStationView?>(null) }
+    var keyboardFocused by remember { mutableStateOf(false) }
+    val orderedStations = remember(stations) { stations.sortedBy { it.frequencyKhz } }
+    fun release(candidate: CatalogStationView?, wasCancelled: Boolean) {
+        val selection = loupeRelease(candidate, wasCancelled, confirmed)
+        if (selection != null) currentSelect(selection)
+        else if (!wasCancelled && !currentPlaying && candidate != null &&
+            candidate.frequencyKhz == confirmed?.frequencyKhz) currentPlay()
+    }
     val inset = with(density) { 45.dp.toPx() }
     val frame = RoundedCornerShape(10.dp)
     val dark = colors.theme == ResolvedTheme.Dark
-    val ink = bandScaleInk(colors)
+    val ink = colors["ruler"]
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = designTextStyle("label", ink).copy(
         fontSize = (21 * (height / 145.dp).coerceAtLeast(.76f)).sp,
@@ -82,11 +96,45 @@ internal fun BandScale(
         shadow = if (dark) Shadow(ink.copy(alpha = .65f), blurRadius = with(density) { 3.dp.toPx() }) else null,
     )
     Box(modifier.zIndex(1f).fillMaxWidth().height(height).testTag("band-scale")
-        .background(colors["surface"], frame)
-        .border(3.dp, colors["edge"], frame)
+        .onFocusChanged {
+            keyboardFocused = it.isFocused
+            if (!it.isFocused) keyboardTarget = null
+        }
+        .onKeyEvent { event ->
+            if (!enabled) return@onKeyEvent false
+            when (event.key) {
+                Key.DirectionLeft, Key.DirectionRight -> {
+                    if (event.type == KeyEventType.KeyDown && preview == null) {
+                        val frequency = keyboardTarget?.frequencyKhz ?: requireNotNull(confirmed).frequencyKhz
+                        keyboardTarget = if (event.key == Key.DirectionLeft) {
+                            orderedStations.lastOrNull { it.frequencyKhz < frequency } ?: orderedStations.first()
+                        } else {
+                            orderedStations.firstOrNull { it.frequencyKhz > frequency } ?: orderedStations.last()
+                        }
+                    }
+                    true
+                }
+                Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
+                    if (event.type == KeyEventType.KeyUp && keyboardFocused && preview == null) {
+                        val candidate = keyboardTarget
+                        keyboardTarget = null
+                        release(candidate, wasCancelled = false)
+                    }
+                    true
+                }
+                Key.Escape -> {
+                    val hadTarget = keyboardTarget != null
+                    keyboardTarget = null
+                    hadTarget
+                }
+                else -> false
+            }
+        }
+        .focusable(enabled)
         .pointerInput(enabled, stations, transition, inset) {
             if (enabled) awaitEachGesture {
                 val down = awaitFirstDown()
+                keyboardTarget = null
                 fun update(x: Float, y: Float) {
                     preview = nearestLoupeStation(stations, (x - inset) / (size.width - 2 * inset).coerceAtLeast(1f))
                     cancelled = isLoupeCancelled(y, size.height.toFloat())
@@ -101,36 +149,18 @@ internal fun BandScale(
                         update(change.position.x, change.position.y)
                         change.consume()
                         if (!change.pressed) {
-                            val selection = loupeRelease(preview, cancelled, transition.confirmed)
-                            if (selection != null) currentSelect(selection)
-                            else if (!cancelled && !currentPlaying && preview?.let {
-                                it.frequencyKhz == confirmed.frequencyKhz
-                            } == true) currentPlay()
+                            release(preview, cancelled)
                             break
                         }
                     }
                 } finally { preview = null; cancelled = false }
             }
         }
-        .semantics { contentDescription = "Шкала диапазона ${if (showScale) "FM" else "—"}" }) {
-        Canvas(Modifier.matchParentSize().clip(frame)) {
-            val bottomCenter = Offset(size.width / 2, size.height)
-            val radius = size.width * .42f
-            scale(1f, size.height / radius, pivot = bottomCenter) {
-                drawRect(
-                    Brush.radialGradient(
-                        listOf(ink.copy(alpha = .18f), Color.Transparent), center = bottomCenter, radius = radius,
-                    ),
-                    topLeft = Offset(0f, size.height - radius),
-                    size = Size(size.width, radius),
-                )
-            }
-            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .54f), Color.Transparent),
-                startY = 3.dp.toPx(), endY = 13.dp.toPx()))
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, ink.copy(alpha = .18f)),
-                startY = size.height - 15.dp.toPx(), endY = size.height),
-                topLeft = Offset(0f, size.height - 15.dp.toPx()), size = Size(size.width, 15.dp.toPx()))
-        }
+        .semantics {
+            contentDescription = "Шкала диапазона ${if (showScale) "FM" else "—"}"
+            keyboardTarget?.let { stateDescription = "Цель ${frequencyText(it.frequencyKhz)} МГц. Enter для перехода" }
+        }) {
+        Spacer(Modifier.matchParentSize().glassBezelShadow(colors).clip(frame).glassDial(colors))
         preview?.let { station ->
             val count = DesignTokens.number(if (windowWidth < DesignTokens.number("breakpoint.narrowLoupeWidth"))
                 "size.loupe.stationsNarrow" else "size.loupe.stations").toInt()
@@ -153,14 +183,14 @@ internal fun BandScale(
                 IntOffset((fraction * width - markerWidth / 2).roundToInt(), top.roundToInt())
             }
             Canvas(Modifier.fillMaxSize()) {
-                val tickTop = size.height * (59f / 145f)
+                val baseline = size.height * (118f / 145f)
                 fun line(x: Float, y: Float, length: Float, stroke: Float, alpha: Float = 1f) {
                     if (dark) {
-                        drawLine(ink.copy(alpha = .13f * alpha), Offset(x, y), Offset(x, y + length), stroke + 5.dp.toPx())
-                        drawLine(ink.copy(alpha = .24f * alpha), Offset(x, y), Offset(x, y + length), stroke + 2.dp.toPx())
+                        drawLine(ink.copy(alpha = .16f * alpha), Offset(x, y), Offset(x, y + length), stroke + 2.dp.toPx())
                     }
                     drawLine(ink.copy(alpha = alpha), Offset(x, y), Offset(x, y + length), stroke)
                 }
+                drawLine(ink, Offset(0f, baseline), Offset(size.width, baseline), 1.dp.toPx())
                 for (frequency in 87500..108000 step 100) {
                     val major = frequency == 87500 || frequency % 1000 == 0
                     val length = when {
@@ -168,14 +198,14 @@ internal fun BandScale(
                         frequency % 500 == 0 -> 23f
                         else -> 12f
                     }
-                    line(bandFraction(frequency) * size.width, tickTop, size.height * length / 145f,
-                        (if (major) 2.6.dp else 1.3.dp).toPx())
+                    line(bandFraction(frequency) * size.width, baseline, -size.height * length / 145f,
+                        (if (major) 2.dp else 1.dp).toPx())
                 }
                 stations.forEach { station ->
                     if (station.frequencyKhz == confirmed?.frequencyKhz) return@forEach
                     val preset = entries.any { it.frequencyKhz == station.frequencyKhz }
                     val x = bandFraction(station.frequencyKhz) * size.width
-                    line(x, size.height * (52f / 145f), -size.height * (if (preset) 18f else 9f) / 145f,
+                    line(x, baseline, size.height * (if (preset) 10f else 5f) / 145f,
                         markWidth(station.frequencyKhz, (if (preset) 4.dp else 2.dp).toPx(), false),
                         if (preset) 1f else .78f)
                 }
@@ -190,13 +220,13 @@ internal fun BandScale(
             var previousRight = -Float.MAX_VALUE
             for ((label, left, right) in candidates.dropLast(1)) {
                 if (left < previousRight + gap || right + gap > last.second) continue
-                BasicText(label, Modifier.align(Alignment.BottomStart)
-                    .offset { IntOffset(left.roundToInt(), 0) }.padding(bottom = height * (15f / 145f)),
+                BasicText(label, Modifier.align(Alignment.TopStart)
+                    .offset { IntOffset(left.roundToInt(), (height * (53f / 145f)).roundToPx()) },
                     style = labelStyle, maxLines = 1)
                 previousRight = right
             }
-            BasicText(last.first, Modifier.align(Alignment.BottomStart)
-                .offset { IntOffset(last.second.roundToInt(), 0) }.padding(bottom = height * (15f / 145f)),
+            BasicText(last.first, Modifier.align(Alignment.TopStart)
+                .offset { IntOffset(last.second.roundToInt(), (height * (53f / 145f)).roundToPx()) },
                 style = labelStyle, maxLines = 1)
             if (cursor != null && cursorFraction != null) {
                 val cursorTarget = cursor.frequencyKhz
@@ -237,7 +267,7 @@ internal fun BandScale(
                     }
                 }
             }
-            val target = visiblePreview?.frequencyKhz ?: transition.targetKhz
+            val target = (visiblePreview ?: keyboardTarget)?.frequencyKhz ?: transition.targetKhz
             if (target != null) {
                 if (marker == ScaleMarker.Stripe) {
                     val targetWidth = markWidth(target, with(density) { tokenDp("size.scale.preview.0").toPx() }, true)
@@ -265,6 +295,10 @@ internal fun BandScale(
                         markerPosition(bandFraction(target)).testTag("band-scale-preview-target"), flagShiftPx = shift, scaleHeight = height)
                 }
             }
+        }
+        if (enabled && keyboardFocused) {
+            Spacer(Modifier.matchParentSize().padding(9.dp)
+                .border(tokenDp("line.focus"), colors["accentText"], RoundedCornerShape(6.dp)))
         }
     }
 }

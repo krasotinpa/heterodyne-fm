@@ -44,7 +44,7 @@ internal fun ParkingHeading(text: String, modifier: Modifier = Modifier) {
     BasicText(text, modifier, style = designSettingsTextStyle("settingsGroup", parkingInk(LocalAppearanceColors.current, "text")))
 }
 
-internal fun parkingInk(colors: AppearanceColors, token: String): Color = panelInk(colors, token)
+internal fun parkingInk(colors: AppearanceColors, token: String): Color = colors[token]
 
 @Composable
 internal fun ParkingBar(title: String, action: @Composable RowScope.() -> Unit = {}) {

@@ -9,16 +9,24 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
@@ -210,6 +218,75 @@ class VisualRegressionTest {
 
     @Test @Config(qualifiers = DESIGN_A)
     fun lampNightAtLargeText() = lampCards(ResolvedTheme.Dark, 1.3f)
+
+    @Test @Config(qualifiers = DESIGN_A)
+    fun travellerDayWithRestoredPalettes() = travellerWithRestoredPalettes(ResolvedTheme.Light)
+
+    @Test @Config(qualifiers = DESIGN_A)
+    fun travellerNightWithRestoredPalettes() = travellerWithRestoredPalettes(ResolvedTheme.Dark)
+
+    private fun travellerWithRestoredPalettes(theme: ResolvedTheme) {
+        val catalog = listOf(
+            97700 to "Радио Маяк", 90300 to "Авторадио", 92000 to "Москва FM", 101200 to "Орбита",
+            87500 to "Бизнес FM", 87900 to "Like FM", 88300 to "Ретро FM", 88700 to "Юмор FM",
+            89100 to "Радио Джаз", 89900 to "Рекорд", 90800 to "Relax FM", 91200 to "Спутник",
+            93400 to "Мегаполис", 95800 to "Рок FM", 99500 to "Эхо", 104500 to "Волна",
+        ).map { (khz, name) -> CatalogStationView("$khz", khz, name) }
+        val selection = listOf(97700, 90300, 92000, 104500, 87500, 88700, 90800, 101200, 89100, 88300)
+            .map { khz -> station(khz, catalog.first { it.frequencyKhz == khz }.name) }
+        val scene = sampleRadio(stationsView(selection, catalog), tuning(confirmed = selection.first()), playing = true)
+        val state = mutableStateOf(scene.settings.copy(resolvedTheme = theme))
+        compose.setContent {
+            // Simulate leaving and reopening the screen after restoring each legacy value.
+            key(state.value.palette) {
+                RadioSnapshot(scene.copy(settings = state.value), {})
+            }
+        }
+        checkReference("traveller-r2-on-air", theme) {
+            compose.onNodeWithTag("efir-frequency").assertTextEquals("97,7")
+        }
+        val reference = renderedBitmap().readPixels()
+        for (palette in Palette.entries) {
+            compose.runOnIdle { state.value = state.value.copy(palette = palette) }
+            assertTrue("$theme/$palette changed the rendered palette",
+                reference.contentEquals(renderedBitmap().readPixels()))
+        }
+    }
+
+    @Test fun keyboardFocusHasItsOwnVisibleStrokeOnWaitingAndConfirmedCards() {
+        val theme = mutableStateOf(ResolvedTheme.Light)
+        val waiting = mutableStateOf(true)
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            HeterodyneTheme(theme.value) {
+                Column {
+                    Control("Другое действие", true, {})
+                    Control("Радио Маяк", true, {}, selected = true, waiting = waiting.value,
+                        label = EfirLabel.Plate("97,7", 1, false), panelScale = 1f)
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
+        val card = compose.onNodeWithText("1 · Радио Маяк")
+        for (mode in ResolvedTheme.entries) {
+            for (pending in listOf(true, false)) {
+                compose.runOnIdle {
+                    theme.value = mode
+                    waiting.value = pending
+                }
+                compose.onNodeWithText("Другое действие").performSemanticsAction(SemanticsActions.RequestFocus)
+                val bounds = card.assertIsNotFocused().fetchSemanticsNode().boundsInRoot
+                val x = bounds.left.roundToInt() + 4
+                val y = bounds.center.y.roundToInt()
+                val ink = AppearanceColors(mode)[if (pending) "text" else "onAccent"].toArgb()
+                assertFalse(renderedBitmap().getPixel(x, y) == ink)
+                card.performSemanticsAction(SemanticsActions.RequestFocus)
+                card.assertIsFocused()
+                assertEquals(ink, renderedBitmap().getPixel(x, y))
+            }
+        }
+    }
 
     private fun lampCards(theme: ResolvedTheme, fontScale: Float) {
         // Station data and order from the approved option A, with no live receiver.
@@ -415,12 +492,7 @@ class VisualRegressionTest {
         val configuration = compose.activity.resources.configuration
         val width = configuration.screenWidthDp
         val height = configuration.screenHeightDp
-        val actual = compose.runOnIdle {
-            val view = compose.activity.findViewById<View>(android.R.id.content)
-            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
-                view.draw(Canvas(it))
-            }
-        }
+        val actual = renderedBitmap()
         val pixels = actual.readPixels()
         val name = "$scenario-${width}x$height-${theme.name.lowercase()}-${configuration.fontScale}"
         val hasRenderedUi = pixels.any { it != pixels[0] }
@@ -452,6 +524,13 @@ class VisualRegressionTest {
                 "actual: ${actual.width}x${actual.height}. Inspect $report-actual.png and $report-diff.png.",
             scenarioFailure,
         )
+    }
+
+    private fun renderedBitmap(): Bitmap = compose.runOnIdle {
+        val view = compose.activity.findViewById<View>(android.R.id.content)
+        Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+            view.draw(Canvas(it))
+        }
     }
 
     private fun pixelDiff(expected: Bitmap, actual: Bitmap): Bitmap {

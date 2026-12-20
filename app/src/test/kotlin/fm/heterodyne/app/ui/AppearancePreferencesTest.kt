@@ -30,6 +30,16 @@ class AppearancePreferencesTest {
         assertEquals(Palette.Plum, restored.palette)
     }
 
+    @Test fun themeChangePreservesEveryLegacyPaletteAndAbsentKey() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("appearance-upgrade", Context.MODE_PRIVATE)
+        for (palette in listOf(null) + Palette.entries) {
+            prefs.edit().clear().putString("palette", palette?.token).commit()
+            AppearancePreferences(prefs).selectTheme(ThemeChoice.Light)
+            assertEquals(palette?.token, prefs.getString("palette", null))
+            assertEquals(ThemeChoice.Light, AppearancePreferences(prefs).theme)
+        }
+    }
+
     @Test fun unknownSavedChoicesUseSafeDefaults() {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("appearance-invalid", Context.MODE_PRIVATE)
         prefs.edit().clear().putString("theme", "unknown").putString("palette", "unknown").commit()

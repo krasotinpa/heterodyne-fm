@@ -34,7 +34,7 @@ internal fun Loupe(stations: List<CatalogStationView>, entries: List<StationView
                     Column(Modifier.weight(if (active) DesignTokens.number("size.loupe.selectedGrow") else 1f)
                         .fillMaxHeight().zIndex(if (active) 1f else 0f)
                         .graphicsLayer {
-                            alpha = if (active) 1f else DesignTokens.number("size.loupe.neighbourAlpha")
+                            alpha = if (active) 1f else loupeNeighbourAlpha
                             this.shape = shape
                             if (active) {
                                 shadowElevation = tokenDp("size.loupe.selectedShadow").toPx()

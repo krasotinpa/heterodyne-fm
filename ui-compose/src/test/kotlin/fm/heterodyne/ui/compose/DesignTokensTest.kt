@@ -36,31 +36,65 @@ class DesignTokensTest {
         } }
     }
 
-    @Test fun efirLoupeAndPressedPlatesKeepContrastAfterBlending() {
-        val rgba = DesignTokens.values.getValue("state.pressed.overlay")
-            .removePrefix("rgba(").removeSuffix(")").split(',').map(String::toFloat)
-        val overlay = Color(rgba[0] / 255, rgba[1] / 255, rgba[2] / 255, rgba[3])
-        Palette.entries.forEach { palette -> ResolvedTheme.entries.forEach { theme ->
-            val colors = AppearanceColors(palette, theme)
-            fun check(foreground: Color, background: Color, min: Float = 4.5f) {
+    @Test fun precisionAmberMaterialsPreserveContrast() {
+        for (theme in ResolvedTheme.entries) {
+            val colors = AppearanceColors(theme)
+            fun check(name: String, foreground: Color, background: Color, min: Float = 4.5f) {
                 val a = foreground.luminance()
                 val b = background.luminance()
                 val ratio = (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
-                assertTrue("$palette/$theme $ratio < $min", ratio >= min)
+                println("$theme $name $ratio")
+                assertTrue("$theme $name $ratio < $min", ratio >= min)
             }
-            val surface = colors["surface"]
-            check(colors["text"].copy(alpha = DesignTokens.number("size.loupe.neighbourAlpha"))
-                .compositeOver(surface), surface)
-            check(colors["accentText"], colors["accentSoft"])
-            val illuminated = colors["accent"].copy(alpha = .14f).compositeOver(surface)
-            check(colors["muted"], illuminated)
-            check(colors["mark"], illuminated, 3f)
-            check(colors["edge"], illuminated, 3f)
-            check(colors["text"], overlay.compositeOver(colors["surface2"]))
-            check(colors["text"], overlay.compositeOver(colors["accentSoft"]))
-            check(colors["accentText"], overlay.compositeOver(colors["accentSoft"]), 3f)
-            check(colors["onAccent"], overlay.compositeOver(colors["accent"]))
-        } }
+            val key = colors["surface2"]
+            val glass = colors["surface"]
+            val chosen = colors["accent"]
+            val duplicate = colors["duplicate"]
+            val text = colors["text"]
+            val pressed = pressedCeramic(colors)
+            val day = theme == ResolvedTheme.Light
+            val shadowedGlass = glassTopShade(colors).compositeOver(glass)
+            val shadedGlass = androidx.compose.ui.graphics.lerp(glass,
+                if (day) Color(0xFF9A6930) else colors["lamp"], if (day) .25f else .10f)
+            val brightestGlass = Color.White.copy(alpha = .20f).compositeOver(shadedGlass)
+            check("текст на корпусе", colors["readout"], colors["bg"])
+            check("подпись на корпусе", colors["muted"], colors["bg"])
+            check("ошибка на корпусе", colors["danger"], colors["bg"])
+            check("покой", text, ceramicShade(colors))
+            check("граница клавиши", colors["edge"], if (day) ceramicShade(colors) else key, 3f)
+            check("граница на корпусе", colors["edge"], colors["bg"], 3f)
+            check("нажатие", text, pressed.compositeOver(key))
+            check("ожидание", text, key)
+            check("выбор", colors["onAccent"], chosen)
+            check("край выбранной", colors["onAccent"], selectedCeramicShade(colors))
+            val ribbonOverlay = ribbonShadow.copy(alpha = ribbonTextShade)
+            check("выбор у края ленты", ribbonOverlay.compositeOver(colors["onAccent"]),
+                ribbonOverlay.compositeOver(selectedCeramicShade(colors)))
+            check("нажатие на выбранной", colors["onAccent"], pressed.compositeOver(chosen))
+            check("слабая заливка дубля", text, duplicate)
+            check("недоступная клавиша", colors["disabledText"], glass)
+            check("кольцо фокуса", text, key, 3f)
+            check("кольцо фокуса на выбранной", colors["onAccent"], chosen, 3f)
+            check("текст шкалы", colors["ruler"], if (day) shadedGlass else brightestGlass)
+            check("цель шкалы", colors["accentText"], if (day) shadowedGlass else brightestGlass, 3f)
+            check("соседние станции в Лупе", text.copy(alpha = loupeNeighbourAlpha).compositeOver(glass), glass)
+            check("отмена Лупы", text, glass)
+            check("граница Лупы", colors["accent"], glass, 3f)
+            check("граница отмены Лупы", colors["edge"], glass, 3f)
+        }
+    }
+
+    @Test fun colourRolesMatchTheApprovedPrecisionAmberSwatches() {
+        val light = AppearanceColors(ResolvedTheme.Light)
+        val dark = AppearanceColors(ResolvedTheme.Dark)
+        assertEquals(Color(0xFFCDC2AD), light["bg"])
+        assertEquals(Color(0xFFF0E7D6), light["surface2"])
+        assertEquals(Color(0xFFF6E8C7), light["surface"])
+        assertEquals(Color(0xFF29251F), light["readout"])
+        assertEquals(Color(0xFF2D2924), dark["bg"])
+        assertEquals(Color(0xFF39352E), dark["surface2"])
+        assertEquals(Color(0xFF1A1A16), dark["surface"])
+        assertEquals(Color(0xFFFFCE83), dark["readout"])
     }
 
     @Test fun allDocumentedContrastPairsMeetWcagInEveryPaletteAndTheme() {

@@ -96,7 +96,7 @@ class EfirScreenTest {
         }
         compose.onNodeWithTag("efir-frequency").assertTextEquals("87,5")
         compose.onNodeWithTag("efir-name").assertTextEquals("Первая")
-        assertTextColor("efir-frequency", AppearanceColors(Palette.Coral, ResolvedTheme.Dark)["accentText"])
+        assertTextColor("efir-frequency", AppearanceColors(ResolvedTheme.Dark)["readout"])
         assertTextColor("efir-name", normal)
         assertTrue(sent.isEmpty())
     }
@@ -724,7 +724,7 @@ class EfirScreenTest {
         val entry = station(90300, "Одинаковое имя")
         val data = stationsView(listOf(entry), listOf(CatalogStationView("confirmed", 90300, "Одинаковое имя"),
             CatalogStationView("other", 90500, "Одинаковое имя")))
-        val colors = AppearanceColors(Palette.Coral, ResolvedTheme.Dark)
+        val colors = AppearanceColors(ResolvedTheme.Dark)
         compose.setContent { EfirScreen(sampleRadio(data, tuning(confirmed = entry)), {}) }
 
         compose.onNodeWithText("1 · Одинаковое имя").assertIsSelected()
@@ -732,7 +732,7 @@ class EfirScreenTest {
         compose.onNode(hasText("90,5") and hasAnyAncestor(hasTestTag("catalog-grid"))).assertIsNotSelected()
         for ((tag, text, expected) in listOf(
             Triple("station-ribbon", "01 · 90,3", colors["onAccent"]),
-            Triple("catalog-grid", "90,3", colors["accentText"])
+            Triple("catalog-grid", "90,3", colors["text"])
         )) {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)) and
@@ -753,7 +753,7 @@ class EfirScreenTest {
             val layouts = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             label.performTouchInput { cancel() }
-            assertEquals(AppearanceColors(Palette.Coral, ResolvedTheme.Dark)["text"], layouts.single().layoutInput.style.color)
+            assertEquals(AppearanceColors(ResolvedTheme.Dark)["text"], layouts.single().layoutInput.style.color)
         }
     }
 
