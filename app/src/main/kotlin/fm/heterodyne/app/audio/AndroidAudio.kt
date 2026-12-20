@@ -5,6 +5,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 
@@ -33,6 +34,12 @@ class AudioTrackSink : AudioSink {
     private var writtenFrames = 0L
     private var headWraps = 0L
     private var lastHead = 0L
+    private var trackSizeAtOpen = 0
+    private var requestedFrames = 0
+    private var acceptedFrames = 0
+    private var writeCalls = 0
+    private var maxWriteCallUs = 0L
+    private var writeCpuUs = -1L
     override fun open(channels: Int) {
         val mask = when (channels) {
             1 -> AudioFormat.CHANNEL_OUT_MONO
@@ -45,6 +52,7 @@ class AudioTrackSink : AudioSink {
         writtenFrames = 0
         headWraps = 0
         lastHead = 0
+        writeCalls = 0
         track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -52,18 +60,40 @@ class AudioTrackSink : AudioSink {
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(mask).build())
             .setBufferSizeInBytes(maxOf(minBuffer, AudioTest.RATE * bytesPerFrame)) // 1 s
             .setTransferMode(AudioTrack.MODE_STREAM).build()
-        checkNotNull(track).setVolume(volume)
+        val output = checkNotNull(track)
+        if (channels == 1) trackSizeAtOpen = output.bufferSizeInFrames
+        output.setVolume(volume)
     }
     override fun setVolume(volume: Float) { this.volume = volume; track?.setVolume(volume) }
     override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        val measure = bytesPerFrame == 2
+        val cpuStart = if (measure) Debug.threadCpuTimeNanos() else -1
         var sent = 0
+        var calls = 0
+        var maxCallNs = 0L
         while (sent < length) {
-            val count = checkNotNull(track).write(bytes, offset + sent, length - sent)
+            val output = checkNotNull(track)
+            val callStart = if (measure) System.nanoTime() else 0
+            val count = output.write(bytes, offset + sent, length - sent)
+            if (measure) {
+                maxCallNs = maxOf(maxCallNs, System.nanoTime() - callStart)
+                calls++
+            }
             check(count > 0) { "AudioTrack write failed" }
             sent += count
             writtenFrames += count / bytesPerFrame
         }
+        if (measure) {
+            val cpuEnd = Debug.threadCpuTimeNanos()
+            requestedFrames = length / bytesPerFrame
+            acceptedFrames = sent / bytesPerFrame
+            writeCalls = calls
+            maxWriteCallUs = maxCallNs / 1_000
+            writeCpuUs = if (cpuStart >= 0 && cpuEnd >= cpuStart) (cpuEnd - cpuStart) / 1_000 else -1
+        }
     }
+    override fun lastWriteTiming(): AudioWriteTiming? = if (writeCalls == 0) null
+        else AudioWriteTiming(trackSizeAtOpen, requestedFrames, acceptedFrames, writeCalls, maxWriteCallUs, writeCpuUs)
     override fun play() { checkNotNull(track).play() }
     override fun bufferedFrames(): Long {
         val head = checkNotNull(track).playbackHeadPosition.toLong() and 0xffffffffL

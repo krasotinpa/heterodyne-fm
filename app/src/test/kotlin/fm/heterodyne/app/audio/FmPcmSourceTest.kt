@@ -36,6 +36,80 @@ class FmPcmSourceTest {
         assertEquals(1, input.stops)
     }
 
+    @Test fun writerReturnTimingWithFullSdrOutputAndReadyPcm() {
+        for (writerReturnFrames in listOf(0, 24_000)) {
+            val delayed = writerReturnFrames > 0
+            val input = Input()
+            val source = FmPcmSource(input)
+            val log = DiagnosticLog(temporary.newFolder())
+            var elapsedFrames = 0L
+            var onWait: (Int) -> Unit = {}
+            val sink = object : AudioSink {
+                private var buffered = 0L
+                var requestedFrames = 0
+                override fun setVolume(volume: Float) {}
+                override fun open(channels: Int) { assertEquals(1, channels) }
+                override fun play() {}
+                override fun release() {}
+                override fun bufferedFrames() = buffered
+                override fun underruns() = 0
+                override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                    requestedFrames = length / 2
+                    val framesNeeded = (buffered + requestedFrames - 48_000).coerceAtLeast(0)
+                    if (framesNeeded > 0) {
+                        // Model steady drain, with optional delay before the writer can return.
+                        val waitFrames = maxOf(framesNeeded, writerReturnFrames.toLong())
+                        check(waitFrames <= buffered)
+                        elapsedFrames += waitFrames
+                        buffered -= waitFrames
+                        onWait(waitFrames.toInt())
+                    }
+                    buffered += requestedFrames
+                }
+            }
+            fun produce(frames: Int) {
+                val iq = ByteArray(frames * 10) { 128.toByte() }
+                input.deliver(iq, iq.size)
+            }
+            val playback = AudioPlayback({ true }, source, sink, null, log,
+                nanoTime = { elapsedFrames * 1_000_000_000 / AudioTest.RATE })
+            assertTrue(playback.play())
+            try {
+                repeat(40) {
+                    produce(1_200)
+                    playback.receive()
+                }
+                assertEquals(AudioState.Playing, playback.snapshot.state)
+                assertEquals(48_000L, sink.bufferedFrames())
+                produce(2_448)
+                var producedWhileWriting = 0
+                onWait = { frames ->
+                    producedWhileWriting = frames
+                    produce(frames)
+                }
+                playback.receive()
+                assertEquals(1_248, sink.requestedFrames)
+                assertEquals(if (delayed) 24_000 else 1_248, producedWhileWriting)
+                onWait = {}
+                playback.receive()
+                val queuedAfterWrite = sink.requestedFrames + source.read(ByteArray(48_000)) / 2
+                assertEquals(if (delayed) 24_000 else 2_448, queuedAfterWrite)
+                assertEquals(if (delayed) 1_200 else 0, 1_200 + producedWhileWriting - queuedAfterWrite)
+                assertEquals(if (delayed) 500L else 26L, playback.snapshot.maxReadGapMs)
+                assertEquals(if (delayed) 1 else 0, playback.snapshot.longPauses)
+                assertEquals(0, playback.snapshot.underruns)
+                if (delayed) {
+                    val event = log.readTail(32768).lineSequence().single { "audio pause:" in it }
+                    assertTrue(event, "audio pause: 500 мс" in event)
+                    assertTrue(event, "чтение=0 мкс, запись=500000 мкс, остаток=0 мкс" in event)
+                    assertTrue(event, "перед записью=48000 кадров, underrun=0" in event)
+                    assertTrue(event, "SDR6 trackAfter=25248" in event)
+                    assertTrue(event, "pcmAfterRead=1200 pcmQueued=24000 pcmDropped=1200 iqBlocks=42 iqBytes=744480" in event)
+                }
+            } finally { playback.stop() }
+        }
+    }
+
     private class Input : FmIqInput {
         lateinit var deliver: (ByteArray, Int) -> Unit
         lateinit var fail: () -> Unit

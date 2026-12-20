@@ -24,6 +24,14 @@ interface TunedFmIqInput : FmIqInput {
         startTunedIq(sampleRate, { _, iq, length -> samples(iq, length) }, failed)
 }
 
+internal data class FmPcmDiagnostics(
+    val afterRead: Long,
+    val queued: Long,
+    val dropped: Long,
+    val iqBlocks: Long,
+    val iqBytes: Long,
+)
+
 /** The sample worker demodulates; the AudioTrack thread only consumes completed mono frames. */
 internal class FmPcmSource(private val input: FmIqInput, private val capacityFrames: Int = 24_000,
                             private val millis: () -> Long = { System.nanoTime() / 1_000_000 }) : AudioSource {
@@ -50,6 +58,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
 
     override fun read(out: ByteArray) = checkNotNull(stream).read(out)
     override fun badPackets() = 0L
+    fun diagnostics() = stream?.diagnostics()
     override fun close() {
         val previous = stream ?: return
         previous.end()
@@ -84,6 +93,14 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         @Volatile private var written = 0L
         @Volatile private var consumed = 0L
         @Volatile private var ended = false
+        @Volatile private var dropped = 0L
+        @Volatile private var iqBlocks = 0L
+        @Volatile private var iqBytes = 0L
+        private var queuedAfterRead = 0L
+
+        // The audio thread owns consumed and queuedAfterRead. The producer may progress
+        // while the snapshot reads its counters.
+        fun diagnostics() = FmPcmDiagnostics(queuedAfterRead, written - consumed, dropped, iqBlocks, iqBytes)
 
         fun accept(iq: ByteArray, length: Int) {
             if (ended) return
@@ -93,7 +110,11 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
             val count = demodulator.process(iq, length, scratch)
             val free = ring.size - (written - consumed).toInt()
             val keep = minOf(count, free)
-            if (keep == 0 || ended) return
+            if (ended) return
+            iqBlocks++
+            iqBytes += length
+            dropped += count - keep
+            if (keep == 0) return
             val tail = (written % ring.size).toInt()
             val first = minOf(keep, ring.size - tail)
             scratch.copyInto(ring, tail, 0, first)
@@ -115,6 +136,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
                 if (++head == ring.size) head = 0
             }
             consumed += count
+            queuedAfterRead = written - consumed
             return count * 2
         }
 
