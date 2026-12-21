@@ -59,9 +59,9 @@ internal fun EdgeControls(
         val step = stepHeight.coerceAtMost((heightAfterGaps - minimumTarget).coerceAtLeast(minimumTarget))
         val reserve = engravingHeight.coerceAtMost((heightAfterGaps - step - minimumTarget).coerceAtLeast(0.dp))
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-            EdgeKey("Станция", direction, Control.MoveInSelection in enabled,
+            EdgeKey(EdgeKeyKind.Station, direction, Control.MoveInSelection in enabled,
                 { send(RadioAction.MoveInSelection(direction)) }, Modifier.fillMaxWidth().weight(1f), compact, largeText, scale)
-            EdgeKey("Шаг", direction, Control.Step in enabled,
+            EdgeKey(EdgeKeyKind.Step, direction, Control.Step in enabled,
                 { send(RadioAction.Step(direction)) }, Modifier.fillMaxWidth().height(step), compact, largeText, scale)
             Box(Modifier.fillMaxWidth().height(reserve), contentAlignment = Alignment.Center) {
                 if (engraving != null) EdgeEngraving(engraving, direction == Direction.Down,
@@ -71,9 +71,14 @@ internal fun EdgeControls(
     }
 }
 
+private enum class EdgeKeyKind(val label: String, val downName: String, val upName: String) {
+    Station("Станция", "Предыдущая станция", "Следующая станция"),
+    Step("Шаг", "Шаг вниз", "Шаг вверх"),
+}
+
 @Composable
 private fun EdgeKey(
-    label: String,
+    kind: EdgeKeyKind,
     direction: Direction,
     enabled: Boolean,
     action: () -> Unit,
@@ -85,9 +90,8 @@ private fun EdgeKey(
     val colors = LocalAppearanceColors.current
     val color = colors[if (enabled) "text" else "muted"]
     val shape = RoundedCornerShape((9 * scale).dp)
-    val station = label == "Станция"
+    val station = kind == EdgeKeyKind.Station
     val down = direction == Direction.Down
-    val arrow = if (down) "◀" else "▶"
     val specular = if (colors.theme == ResolvedTheme.Light) Color(0xCCFFF9EA) else Color(0x33FFF7D5)
     val labelSize = if (compact) { if (largeText) 19 else 16 } else { if (largeText) 22 else 19 }
     val font = with(LocalDensity.current) { (labelSize * scale).dp.toSp() }
@@ -98,7 +102,7 @@ private fun EdgeKey(
         .keyFace(colors, shape, enabled, scale)
         .then(if (enabled) Modifier.innerShadow(shape, SurfaceShadow(3.dp, colors["shadow"],
             offset = DpOffset((-2).dp, (-3).dp))) else Modifier)
-        .semantics { text = AnnotatedString("$label $arrow") },
+        .semantics { text = AnnotatedString(if (down) kind.downName else kind.upName) },
         contentAlignment = Alignment.Center) {
         Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy((8 * scale).dp)) {
@@ -121,7 +125,7 @@ private fun EdgeKey(
                         (size.height - size.width) / 2), Size(stroke, size.width))
                 }
             }
-            BasicText(label, style = designTextStyle("edgeLabel", color).copy(
+            BasicText(kind.label, style = designTextStyle("edgeLabel", color).copy(
                 fontSize = font, lineHeight = font * 1.12f, letterSpacing = (-.03f).em), maxLines = 1)
         }
     }

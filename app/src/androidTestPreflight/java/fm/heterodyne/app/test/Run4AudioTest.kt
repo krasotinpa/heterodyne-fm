@@ -166,9 +166,9 @@ class Run4AudioTest {
 
     @Test fun screenControlsAndSignals() {
         seededSelection("Экран E")
-        compose.onNodeWithText("Станция ▶").performClick()
+        compose.onNodeWithText("Следующая станция").performClick()
         confirm(99100)
-        compose.onNodeWithText("Станция ◀").performClick()
+        compose.onNodeWithText("Предыдущая станция").performClick()
         confirm(97700)
         for ((index, label) in listOf("Тон", "Тишина", "Звук клавиши", "Выключено").withIndex()) {
             signal(label)
@@ -182,7 +182,7 @@ class Run4AudioTest {
                 waitForSignal(before, label)
                 if (label == "Тон") {
                     val beforeStep = checkpoint()
-                    compose.onNodeWithText("Шаг ▶").performClick()
+                    compose.onNodeWithText("Шаг вверх").performClick()
                     confirm(target + 100)
                     noSignal(beforeStep)
                     val beforeSeek = checkpoint()
@@ -221,8 +221,8 @@ class Run4AudioTest {
         compose.waitUntil(15000) { module.moduleState == ConnectionState.Disconnected }
         compose.onNodeWithTag("efir-status").assertIsDisplayed()
         val before = checkpoint()
-        compose.onNodeWithText("Станция ▶").assertIsNotEnabled().performTouchInput { click() }
-        compose.onNodeWithText("Шаг ▶").assertIsNotEnabled().performTouchInput { click() }
+        compose.onNodeWithText("Следующая станция").assertIsNotEnabled().performTouchInput { click() }
+        compose.onNodeWithText("Шаг вверх").assertIsNotEnabled().performTouchInput { click() }
         compose.onNodeWithContentDescription("Поиск ▶").assertIsNotEnabled().performTouchInput { click() }
         SystemClock.sleep(700)
         assertTrue("disabled controls sent TX", " TX " !in since(before))

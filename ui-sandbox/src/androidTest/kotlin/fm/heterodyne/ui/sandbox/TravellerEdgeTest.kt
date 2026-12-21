@@ -45,7 +45,7 @@ class TravellerEdgeTest {
         assertEquals(if (large) 1.3f else 1f, ui.activity.resources.configuration.fontScale, .01f)
         fun text(value: String) = ui.onNodeWithText(value)
         fun next() = ui.onNodeWithTag("next-cue").performScrollTo().performClick()
-        fun bounds() = listOf("Станция ◀", "Шаг ◀", "Станция ▶", "Шаг ▶")
+        fun bounds() = listOf("Предыдущая станция", "Шаг вниз", "Следующая станция", "Шаг вверх")
             .map { text(it).getUnclippedBoundsInRoot() }
 
         text("Сценарии").performClick()
@@ -113,7 +113,7 @@ class TravellerEdgeTest {
         val current = ScriptedRadioUi(Scenario.TravelStickers).state.value
         val snapshot = current.copy(enabled = current.enabled + setOf(Control.MoveInSelection, Control.Step))
         ui.runOnUiThread { ui.activity.setContent { RadioSnapshot(snapshot, { actions.add(it) }) } }
-        listOf("Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶").forEach { label ->
+        listOf("Предыдущая станция", "Следующая станция", "Шаг вниз", "Шаг вверх").forEach { label ->
             ui.onNodeWithText(label).performTouchInput { longClick(durationMillis = 1400) }
         }
         ui.runOnIdle {

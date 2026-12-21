@@ -192,7 +192,7 @@ class VisualRegressionTest {
             for (tag in listOf("seek-group", "band-scale")) {
                 assertFalse(badge.overlaps(compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot))
             }
-            assertFalse(badge.overlaps(compose.onNodeWithText("Шаг ▶").fetchSemanticsNode().boundsInRoot))
+            assertFalse(badge.overlaps(compose.onNodeWithText("Шаг вверх").fetchSemanticsNode().boundsInRoot))
         }
     }
 
