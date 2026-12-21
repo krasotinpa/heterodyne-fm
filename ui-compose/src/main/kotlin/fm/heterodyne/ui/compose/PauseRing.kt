@@ -2,6 +2,15 @@ package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -44,25 +53,33 @@ internal fun SeekControl(direction: Direction, transition: TuningView, connected
     }
     val remaining = remember(timer, elapsed) { timer?.remainingMillis() ?: 0 }
     val fraction = if (seeking) .28f else timer?.fraction() ?: 0f
-    val color = LocalAppearanceColors.current["accent"]
+    val color = LocalAppearanceColors.current["accentText"]
     val description = if (ring && !seeking && remaining > 0) timer!!.description()
         else "Поиск ${direction.arrow()}"
-    Control(direction.arrow(), enabled,
-        onClick, modifier.then(if (ring) Modifier.testTag("pause-ring-$direction").pauseRing(fraction, if (seeking) (elapsed % 1000) / 1000f else 0f, color, keyScale) else Modifier),
-        description = description, panelScale = keyScale)
+    val radius = (9 * keyScale).dp
+    val shape = if (direction == Direction.Down) RoundedCornerShape(topStart = radius, bottomStart = radius)
+        else RoundedCornerShape(topEnd = radius, bottomEnd = radius)
+    Box(modifier.topRowAction(enabled, onClick, shape).semantics { contentDescription = description }) {
+        Box(Modifier.fillMaxSize().padding(top = (32 * keyScale).dp)
+            .then(if (ring) Modifier.testTag("pause-ring-$direction")
+                .pauseRing(fraction, if (seeking) (elapsed % 1000) / 1000f else 0f, color, keyScale)
+                else Modifier), contentAlignment = Alignment.Center) {
+            SearchArrow(direction, enabled, keyScale)
+        }
+    }
 }
 
 /** Stroke follows the rounded button perimeter; a wrapped segment keeps the seeking arc continuous. */
 private fun Modifier.pauseRing(fraction: Float, rotation: Float, color: Color, keyScale: Float) = drawWithContent {
     drawContent()
-    val stroke = tokenDp("line.focus").toPx()
-    val inset = stroke / 2
-    val path = Path().apply { addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), CornerRadius(((tokenDp("radius.m") * keyScale).toPx() - inset).coerceAtLeast(0f)))) }
+    val stroke = (3.5 * keyScale).dp.toPx()
+    val inset = (3 * keyScale).dp.toPx()
+    val path = Path().apply { addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), CornerRadius((5 * keyScale).dp.toPx()))) }
     val measure = PathMeasure().apply { setPath(path, false) }
     val start = rotation * measure.length
     val end = start + fraction.coerceIn(0f, 1f) * measure.length
     val segment = Path()
     measure.getSegment(start, minOf(end, measure.length), segment)
     if (end > measure.length) measure.getSegment(0f, end - measure.length, segment)
-    drawPath(segment, color, style = Stroke(stroke))
+    drawPath(segment, color, style = Stroke(stroke, cap = StrokeCap.Round))
 }

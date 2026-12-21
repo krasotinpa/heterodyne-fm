@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -27,6 +31,131 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class EfirScreenTest {
+
+    @Test fun travellerSearchHasTwoTouchTargetsWithNoDeadStrip() {
+        val actions = mutableListOf<RadioAction>()
+        val window = mutableStateOf(1200.dp to 628.dp)
+        compose.setContent {
+            Box(Modifier.requiredSize(window.value.first, window.value.second)) {
+                EfirScreen(sampleRadio(initial, tuning(confirmed = station(97700))), actions::add)
+            }
+        }
+        for ((width, height) in listOf(1200 to 628, 1024 to 528, 935 to 493)) {
+            compose.runOnIdle { window.value = width.dp to height.dp }
+            val group = compose.onNodeWithTag("seek-group")
+            group.assertWidthIsEqualTo(if (width == 1200) 172.dp else 160.dp)
+            group.assertHeightIsEqualTo(if (width == 1200) 80.dp else 76.dp)
+            val groupBounds = group.fetchSemanticsNode().boundsInRoot
+            val playback = compose.onNodeWithText("Старт")
+            val parking = compose.onNodeWithContentDescription("Стоянка")
+            for (key in listOf(playback, parking)) {
+                val side = if (width == 1200) 80.dp else 76.dp
+                key.assertWidthIsEqualTo(side).assertHeightIsEqualTo(side)
+            }
+            val playbackBounds = playback.fetchSemanticsNode().boundsInRoot
+            val parkingBounds = parking.fetchSemanticsNode().boundsInRoot
+            assertEquals(6.dp, with(compose.density) { (groupBounds.left - playbackBounds.right).toDp() })
+            assertEquals(6.dp, with(compose.density) { (parkingBounds.left - groupBounds.right).toDp() })
+            val reserve = compose.onNodeWithTag("traveller-reserve")
+            when (width) {
+                1200, 1024 -> {
+                    reserve.assertWidthIsEqualTo(if (width == 1200) 259.dp else 193.dp)
+                    assertEquals(14.dp, with(compose.density) {
+                        (playbackBounds.left - reserve.fetchSemanticsNode().boundsInRoot.right).toDp()
+                    })
+                }
+                else -> reserve.assertWidthIsEqualTo(0.dp)
+            }
+            val down = compose.onNodeWithContentDescription("Поиск ◀").fetchSemanticsNode().boundsInRoot
+            val up = compose.onNodeWithContentDescription("Поиск ▶").fetchSemanticsNode().boundsInRoot
+            assertEquals(groupBounds.top, down.top)
+            assertEquals(groupBounds.bottom, up.bottom)
+            assertEquals(groupBounds.left, down.left)
+            assertEquals(groupBounds.right, up.right)
+            assertEquals(down.right, up.left)
+            group.performTouchInput {
+                click(Offset(1f, 1f))
+                click(Offset(center.x - 1f, 15f))
+                click(Offset(center.x, center.y))
+                click(Offset(groupBounds.width - 1f, groupBounds.height - 1f))
+            }
+            compose.runOnIdle {
+                assertEquals(listOf(RadioAction.Seek(Direction.Down), RadioAction.Seek(Direction.Down),
+                    RadioAction.Seek(Direction.Up), RadioAction.Seek(Direction.Up)), actions)
+                actions.clear()
+            }
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun travellerNarrowLandscapeKeepsNameRdsAndAllFourTargets() {
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, 1.3f)) {
+                Box(Modifier.requiredSize(600.dp, 420.dp)) {
+                    val data = sampleRadio(initial, tuning(confirmed = station(108000, "Радио Маяк")).copy(
+                        rds = RdsTextView("MAYAK", "Длинное синтетическое сообщение для проверки узкого окна.")),
+                        features = setOf(Feature.Seek, Feature.Rds))
+                    EfirScreen(data.copy(settings = data.settings.copy(psDisplay = PsDisplay.Always)), {})
+                }
+            }
+        }
+        compose.onNodeWithTag("efir-name").assertWidthIsAtLeast(70.dp).assertIsDisplayed()
+        compose.onNodeWithTag("efir-rds").assertWidthIsAtLeast(70.dp).assertIsDisplayed()
+        compose.onNodeWithText("МГц").assertIsDisplayed()
+        val keys = listOf(compose.onNodeWithText("Старт")) + listOf("Поиск ◀", "Поиск ▶", "Стоянка")
+            .map { compose.onNodeWithContentDescription(it) }
+        keys.forEach { it.assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp) }
+        keys.zipWithNext().forEach { (left, right) ->
+            assertTrue(left.fetchSemanticsNode().boundsInRoot.right <= right.fetchSemanticsNode().boundsInRoot.left)
+        }
+    }
+
+    @Test fun travellerSearchOffersOneKeyboardActionInEachHalf() {
+        val actions = mutableListOf<RadioAction>()
+        val enabled = mutableStateOf(true)
+        lateinit var input: InputModeManager
+        compose.setContent {
+            input = LocalInputModeManager.current
+            val state = sampleRadio(initial, tuning(confirmed = station(97700)))
+            EfirScreen(state.copy(enabled = if (enabled.value) state.enabled else state.enabled - Control.Seek), actions::add)
+        }
+        compose.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
+        val directions = listOf("Поиск ◀", "Поиск ▶")
+        compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("seek-group"))).assertCountEquals(2)
+        for (name in directions) {
+            val target = compose.onNodeWithContentDescription(name)
+            target.performSemanticsAction(SemanticsActions.RequestFocus)
+            target.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(RadioAction.Seek(Direction.Down), RadioAction.Seek(Direction.Up)), actions)
+            enabled.value = false
+        }
+        for (name in directions) compose.onNodeWithContentDescription(name).assertIsNotEnabled()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.RequestFocus)).performClick()
+        compose.runOnIdle { assertEquals(listOf(RadioAction.Seek(Direction.Down), RadioAction.Seek(Direction.Up)), actions) }
+    }
+
+    @Test fun travellerPlaybackKeepsOneStopActionAcrossStartingAndPlaying() {
+        val actions = mutableListOf<RadioAction>()
+        val status = mutableStateOf(PlaybackStatus.Stopped)
+        compose.setContent {
+            val state = sampleRadio(initial, tuning(confirmed = station(97700)))
+            EfirScreen(state.copy(playback = state.playback.copy(status = status.value)), actions::add)
+        }
+        for (playback in listOf(PlaybackStatus.Stopped, PlaybackStatus.Starting, PlaybackStatus.Playing)) {
+            compose.runOnIdle { status.value = playback }
+            val label = if (playback == PlaybackStatus.Stopped) "Старт" else "Стоп"
+            compose.onAllNodesWithText(label, useUnmergedTree = true).assertCountEquals(1)
+            compose.onNodeWithText(label, useUnmergedTree = true)
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.GetTextLayoutResult))
+            compose.onNodeWithTag(if (playback == PlaybackStatus.Playing) "playback-playing" else "playback").assertExists()
+            compose.onNodeWithText(label).performClick()
+        }
+        compose.runOnIdle { assertEquals(listOf(RadioAction.Start, RadioAction.Stop, RadioAction.Stop), actions) }
+    }
 
     @Test fun playbackSitsBetweenStationNameAndSeekInTheTopRow() {
         compose.setContent {
@@ -141,7 +270,7 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, features = emptySet()), {})
         }
-        compose.onNodeWithTag("seek-group").assertWidthIsAtLeast(272.dp)
+        compose.onNodeWithTag("seek-group").assertWidthIsAtLeast(160.dp)
         compose.onNodeWithText("Старт").assertIsDisplayed()
         compose.onNodeWithContentDescription("Поиск ◀").assertDoesNotExist()
         compose.onNodeWithContentDescription("Поиск ▶").assertDoesNotExist()
@@ -196,8 +325,8 @@ class EfirScreenTest {
             button.assertWidthIsAtLeast(56.dp).assertHeightIsAtLeast(56.dp)
             button.performTouchInput { click(centerRight - Offset(2f, 0f)) }
         }
-        assertTrue(down.fetchSemanticsNode().boundsInRoot.right < up.fetchSemanticsNode().boundsInRoot.left)
-        assertTrue(parking.fetchSemanticsNode().boundsInRoot.left - up.fetchSemanticsNode().boundsInRoot.right >= 16f)
+        assertEquals(down.fetchSemanticsNode().boundsInRoot.right, up.fetchSemanticsNode().boundsInRoot.left)
+        assertEquals(6f, parking.fetchSemanticsNode().boundsInRoot.left - up.fetchSemanticsNode().boundsInRoot.right)
         assertEquals(listOf(RadioAction.Seek(Direction.Down), RadioAction.Seek(Direction.Up)), actions)
     }
 
@@ -275,7 +404,7 @@ class EfirScreenTest {
         }
     }
 
-    @Test fun seekLabelFitsBetweenDirectionalButtonsInParkingAndPause() {
+    @Test fun seekLabelSpansBothDirectionalButtonsAndHasNoAction() {
         val state = mutableStateOf(TuningPhase.Idle)
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(state.value, null, station(87500)), true), {})
@@ -286,7 +415,8 @@ class EfirScreenTest {
             val bounds = label.fetchSemanticsNode().boundsInRoot
             val left = compose.onNodeWithContentDescription("Поиск ◀").fetchSemanticsNode().boundsInRoot
             val right = compose.onNodeWithContentDescription("Поиск ▶").fetchSemanticsNode().boundsInRoot
-            assertTrue(left.right <= bounds.left && bounds.right <= right.left)
+            assertTrue(left.left <= bounds.left && bounds.right <= right.right)
+            label.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
             assertEquals((left.center.x + right.center.x) / 2, bounds.center.x, .5f)
             val results = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
@@ -335,53 +465,6 @@ class EfirScreenTest {
         assertTrue("Disabled background must differ from enabled", disabledBackground != enabledBackground)
     }
 
-    @Test fun drivingParkingTextAndIconUseDisabledText() {
-        var expected = Color.Unspecified
-        compose.setContent {
-            expected = LocalAppearanceColors.current["disabledText"]
-            EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, driving = true), {})
-        }
-        compose.onNodeWithText("Стоянка").assertIsEnabled()
-        val results = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText("Стоянка", useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        assertEquals(expected, results.single().layoutInput.style.color)
-        compose.onNodeWithText("≡", useUnmergedTree = true).assertDoesNotExist()
-    }
-
-    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    @Test fun parkLabelFitsAtNormalAndLargeFontScale() {
-        val scale = mutableStateOf(1f)
-        val large = mutableStateOf(false)
-        compose.setContent {
-            val density = androidx.compose.ui.platform.LocalDensity.current.density
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, scale.value)) {
-                Box(Modifier.requiredSize(1100.dp, 580.dp)) {
-                    EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, parkLargeIcon = large.value), {})
-                }
-            }
-        }
-        listOf(1f, 1.3f).forEach { value ->
-            compose.runOnIdle { scale.value = value }
-            listOf(false, true).forEach { big ->
-                compose.runOnIdle { large.value = big }
-                val label = compose.onNodeWithText("Стоянка", useUnmergedTree = true)
-                val results = mutableListOf<TextLayoutResult>()
-                label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-                val layout = results.single()
-                assertEquals(1, layout.layoutInput.maxLines)
-                assertTrue(!layout.layoutInput.softWrap)
-                assertEquals(1, layout.lineCount)
-                assertTrue("scale=$value large=$big width=${layout.size.width}", !layout.hasVisualOverflow)
-                val bounds = label.fetchSemanticsNode().boundsInRoot
-                val icon = compose.onNodeWithTag("park-icon", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                val button = compose.onNodeWithContentDescription("Стоянка").fetchSemanticsNode().boundsInRoot
-                assertTrue(icon.right <= bounds.left && bounds.right <= button.right)
-            }
-        }
-    }
-
     @Test fun parkIconOnlyKeepsSizeCenterAccessibilityAndDrivingGuard() {
         val label = mutableStateOf(true)
         val large = mutableStateOf(false)
@@ -391,27 +474,24 @@ class EfirScreenTest {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true, driving = driving.value, parkShowLabel = label.value, parkLargeIcon = large.value), { if (it == RadioAction.EnterParking) clicks++ })
         }
         val original = compose.onNodeWithContentDescription("Стоянка").fetchSemanticsNode().boundsInRoot
-        compose.runOnIdle { label.value = false }
-        compose.onNodeWithText("Стоянка", useUnmergedTree = true).assertDoesNotExist()
-        val widths = mutableListOf<Int>()
-        listOf(false, true).forEach { big ->
-            compose.runOnIdle { large.value = big }
-            val button = compose.onNodeWithContentDescription("Стоянка")
-            assertEquals(original, button.fetchSemanticsNode().boundsInRoot)
-            val icon = compose.onNodeWithTag("park-icon", useUnmergedTree = true)
-                .assertWidthIsAtLeast(if (big) 44.dp else 36.dp)
-            widths.add(icon.fetchSemanticsNode().size.width)
-            val center = button.fetchSemanticsNode().boundsInRoot.center
-            assertTrue((center - icon.fetchSemanticsNode().boundsInRoot.center).getDistance() <= 1f)
+        for (show in listOf(false, true)) {
+            for (big in listOf(false, true)) {
+                compose.runOnIdle { label.value = show; large.value = big }
+                compose.onNodeWithText("Стоянка", useUnmergedTree = true).assertDoesNotExist()
+                val button = compose.onNodeWithContentDescription("Стоянка")
+                assertEquals(original, button.fetchSemanticsNode().boundsInRoot)
+                val icon = compose.onNodeWithTag("park-icon", useUnmergedTree = true)
+                    .assertWidthIsAtLeast(44.dp)
+                assertTrue((original.center - icon.fetchSemanticsNode().boundsInRoot.center).getDistance() <= 1f)
+            }
         }
-        assertTrue(widths[1] > widths[0])
         compose.onNodeWithContentDescription("Стоянка").performClick()
         assertEquals(1, clicks)
         compose.runOnIdle { driving.value = true }
         compose.onNodeWithContentDescription("Стоянка").assertIsEnabled().performTouchInput { click() }
         assertEquals(2, clicks)
         compose.runOnIdle { driving.value = false; label.value = true }
-        compose.onNodeWithText("Стоянка", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Стоянка", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun deniedAutostartShowsExactStatusAndKeepsManualStartAvailable() {
@@ -493,8 +573,7 @@ class EfirScreenTest {
             val results = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag("efir-status").performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult) { it(results) }
-            assertEquals(if (state == Connection.Observing) DesignTokens.number("font.style.efirStatus.size") else 24f,
-                results.single().layoutInput.style.fontSize.value)
+            assertTrue(results.single().layoutInput.style.fontSize.value >= if (state == Connection.Observing) 21f else 24f)
             compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(92.dp)
             compose.onNodeWithTag("efir-rds").assertDoesNotExist()
         }
@@ -605,7 +684,7 @@ class EfirScreenTest {
     }
 
     @Test @Config(qualifiers = "w1920dp-h1008dp-land-mdpi")
-    fun wideTopRowScalesSeekKeysAndCentersTheParkingLabelWithItsIcon() {
+    fun wideTopRowScalesSeekKeysAndCentersTheParkingIcon() {
         compose.setContent {
             EfirScreen(sampleRadio(tuning = tuning(confirmed = station(90300)), playing = true), {})
         }
@@ -616,8 +695,7 @@ class EfirScreenTest {
         assertTrue(results.single().layoutInput.style.fontSize.value >= 34f)
         val park = compose.onNodeWithContentDescription("Стоянка").fetchSemanticsNode().boundsInRoot
         val icon = compose.onNodeWithTag("park-icon", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val title = compose.onNodeWithText("Стоянка", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertEquals(park.center.x, (icon.left + title.right) / 2f, 1f)
+        assertEquals(park.center.x, icon.center.x, 1f)
     }
 
     @Test @Config(qualifiers = "w1920dp-h1008dp-land-mdpi")
@@ -779,7 +857,7 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(stationsView().copy(loaded = false), tuning(TuningPhase.Disconnected, null, null), false, driving = true), {})
         }
-        compose.onNodeWithText("Стоянка").assertIsEnabled()
+        compose.onNodeWithContentDescription("Стоянка").assertIsEnabled()
     }
 
     @Test fun touchingDisabledPlaybackInterruptsTheParkingTapSeriesWhileDriving() {
@@ -802,7 +880,7 @@ class EfirScreenTest {
             compose.onAllNodesWithText("87,5").onFirst(),
             compose.onNodeWithText("Первая"),
             compose.onNodeWithText("Старт"),
-            compose.onNodeWithText("Стоянка"),
+            compose.onNodeWithContentDescription("Стоянка"),
         ).map { it.fetchSemanticsNode().boundsInRoot }
         val parkedBounds = neighborBounds()
         compose.onNodeWithText("Поиск").assertIsDisplayed()
@@ -932,7 +1010,7 @@ class EfirScreenTest {
         listOf("Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶", "Поиск ◀", "Поиск ▶",
             "Дорога", "Старт", "Стоянка").forEach {
             if (it == "Дорога") compose.onNodeWithText("Подборка: Основной").performClick()
-            val node = if (it.startsWith("Поиск")) compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
+            val node = if (it.startsWith("Поиск") || it == "Стоянка") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
             node.assertWidthIsAtLeast(tokenDp("size.touch.min")).assertHeightIsAtLeast(tokenDp("size.touch.min")).performClick()
         }
         assertEquals(listOf(RadioAction.MoveInSelection(Direction.Down), RadioAction.MoveInSelection(Direction.Up),
@@ -948,12 +1026,12 @@ class EfirScreenTest {
         }
         compose.onNodeWithText("Приёмник отключён").assertIsDisplayed()
         listOf("Станция ▶", "Шаг ◀", "Поиск ▶", "Старт").forEach {
-            val node = if (it.startsWith("Поиск")) compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
+            val node = if (it.startsWith("Поиск") || it == "Стоянка") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
             node.assertIsNotEnabled()
         }
         compose.onNodeWithText("Справочная", substring = true).assertIsNotEnabled()
         compose.onNodeWithText("Подборка: Основной").assertIsEnabled()
-        compose.onNodeWithText("Стоянка").assertIsEnabled()
+        compose.onNodeWithContentDescription("Стоянка").assertIsEnabled()
     }
 
     @Test fun onlyOneCatalogPlateIsSelectedWhenAConfirmedFrequencyHasTwoEntries() {

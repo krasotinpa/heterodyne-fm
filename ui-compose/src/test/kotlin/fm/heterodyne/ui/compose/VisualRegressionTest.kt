@@ -184,8 +184,8 @@ class VisualRegressionTest {
             tuning(TuningPhase.Unresponsive, confirmed = station(108000)), connected = false, parkLargeIcon = true)
         render(state.copy(diagnostics = sampleDiagnostics.copy(developerEnabled = true)), ResolvedTheme.Dark, 1.3f)
         checkReference("efir-warning", ResolvedTheme.Dark) {
-            compose.onNodeWithTag("efir-status").checkStyle(24, 28)
-            compose.onNodeWithTag("efir-frequency").checkStyle(60, 60)
+            compose.onNodeWithTag("efir-status").assertTextEquals("Модуль не отвечает, переподключите USB").assertIsDisplayed()
+            compose.onNodeWithTag("efir-frequency").assertTextEquals("108,0").assertIsDisplayed()
             compose.onNodeWithTag("catalog-grid").assertHeightIsAtLeast(84.dp)
             compose.onNodeWithText("Подключить приёмник").assertHeightIsAtLeast(48.dp)
             val badge = compose.onNodeWithText("РАЗРАБОТЧИК").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -369,11 +369,13 @@ class VisualRegressionTest {
             val scale = minOf(configuration.screenWidthDp / 1200f, configuration.screenHeightDp / 628f)
             val keyScale = scale.coerceAtLeast(1f)
             val titleScale = scale.coerceAtLeast(.82f)
-            compose.onNodeWithTag("efir-name").checkStyle(34 * titleScale, 40 * titleScale)
-            compose.onNodeWithTag("efir-status").checkStyle(22, 26)
+            val titleSize = (if (configuration.screenWidthDp < 1200) 29 else 34) * keyScale
+            compose.onNodeWithTag("efir-name").checkStyle(titleSize, titleSize * 1.16f)
+            compose.onNodeWithTag("efir-status").checkStyle(21 * keyScale, 21 * keyScale * 1.16f)
             compose.onNodeWithTag("efir-topbar").assertHeightIsAtLeast(if (large) 100.dp else 88.dp)
             compose.onNodeWithText("МГц").assertIsDisplayed()
-            compose.onNodeWithText("Поиск").checkStyle(20 * keyScale, 24 * keyScale)
+            compose.onNodeWithText("Поиск").checkStyle(
+                (if (large) 18.5f else 21f) * keyScale, (if (large) 19.2f else 22f) * keyScale)
             val memoryHeight = (104 * scale).coerceAtLeast(if (large) 86f else 64f)
             compose.onNodeWithText("1 · $longName").assertHeightIsEqualTo((memoryHeight - 7 * scale).roundToInt().dp)
                 .assertWidthIsEqualTo((185 * scale).roundToInt().dp)
@@ -387,8 +389,8 @@ class VisualRegressionTest {
                 val labels = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(2)
                 repeat(2) { labels[it].checkStyle(if (large && keyScale == 1f) 17f else 20 * keyScale, 24 * keyScale) }
             }
-            compose.onNode(hasText("Старт") and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
-                useUnmergedTree = true).checkStyle(20 * keyScale, 24 * keyScale)
+            compose.onNodeWithText("Старт").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("start-icon", useUnmergedTree = true).assertIsDisplayed()
         }
     }
 

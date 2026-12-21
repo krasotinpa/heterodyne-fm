@@ -410,8 +410,6 @@ class SettingsScreenTest {
         compose.onNode(hasText("Вид") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         row(ThemeChoice.entries.map { it.title })
         row(ScaleMarker.entries.map { it.title })
-        row(listOf("Вкл", "Выкл"))
-        row(listOf("Обычный", "Крупный"))
     }
 
     @Test @Config(sdk = [30, 35]) fun largeMenuKeepsLongDeveloperLabelAndBackButton() {
@@ -458,7 +456,7 @@ class SettingsScreenTest {
             (10..60 step 5).map { "$it с" })
         compose.onNode(hasText("Вид") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         labelsFit(ScaleMarker.entries.map { it.title } +
-            ThemeChoice.entries.map { it.title } + listOf("Вкл", "Выкл", "Обычный", "Крупный"))
+            ThemeChoice.entries.map { it.title })
     }
 
     @Test fun obsoleteRegionDeletionRequiresConfirmationAndClosesOnExit() {

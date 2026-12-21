@@ -308,15 +308,6 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 phase = TuningPhase.Idle, pause = null, wheelSeekHintSeconds = null),
                                 modifier = Modifier.clearAndSetSemantics {}, marker = settings.scaleMarker)
                         }
-                        SettingsRow("Кнопка «Стоянка»") {
-                            ParkingText("Подпись")
-                            SettingsOptions(listOf(true, false), { if (it) "Вкл" else "Выкл" },
-                                { it == settings.parkShowLabel }, { setting(SettingChange.ParkLabel(it)) }, enabled = canSet)
-                        }
-                        SettingsRow("Размер пиктограммы") {
-                            SettingsOptions(listOf(false, true), { if (it) "Крупный" else "Обычный" },
-                                { it == settings.parkLargeIcon }, { setting(SettingChange.ParkIcon(it)) }, enabled = canSet)
-                        }
                 }
                 "Доступ" -> Column(Modifier.fillMaxWidth().verticalScroll(settingsScroll), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     ParkingBar("Доступ на Стоянку")
