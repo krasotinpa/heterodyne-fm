@@ -41,20 +41,21 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fm.heterodyne.ui.contract.Direction
+import fm.heterodyne.ui.contract.PlaybackStatus
 import fm.heterodyne.ui.contract.ResolvedTheme
 
 @Composable
 internal fun PlaybackKey(
-    stopping: Boolean,
-    playing: Boolean,
+    status: PlaybackStatus,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
     scale: Float,
 ) {
+    val stopping = status == PlaybackStatus.Starting || status == PlaybackStatus.Playing
     val name = if (stopping) "Стоп" else "Старт"
     val colors = LocalAppearanceColors.current
-    val lit = playing && enabled
+    val lit = status == PlaybackStatus.Playing && enabled
     val shape = RoundedCornerShape((9 * scale).dp)
     val color = colors[if (enabled) "text" else "muted"]
     Box(modifier

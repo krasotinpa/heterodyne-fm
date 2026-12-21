@@ -1,6 +1,6 @@
 # Traveller R2 · верхний ряд
 
-[#514](https://github.com/krasotinpa/heterodyne-fm/issues/514) переносит верхний ряд [принятого макета v4](https://github.com/krasotinpa/heterodyne-fm/issues/511#issuecomment-7893886530). Сопоставление вариантов описано в [Traveller R2](../design/v2/traveller-r2.md). Шифр исходной ревизии для сравнения с A — `76bfa6ecc140319bc2db31427b836b50e2dff634`. SHA-256 HTML — `dec0b60031f792bcc3a677aa14b5028f81b3646011ec6f53477c5e4879c04b07`.
+[#514](https://github.com/krasotinpa/heterodyne-fm/issues/514) переносит верхний ряд [принятого макета v4](https://github.com/krasotinpa/heterodyne-fm/issues/511#issuecomment-7893886530). Сопоставление вариантов описано в [Traveller R2](../design/v2/traveller-r2.md). SHA исходной ревизии для сравнения с A — `76bfa6ecc140319bc2db31427b836b50e2dff634`. SHA-256 HTML — `dec0b60031f792bcc3a677aa14b5028f81b3646011ec6f53477c5e4879c04b07`.
 
 Экран Android проверен при 160 dpi на API 30. Координаты ниже отсчитаны от начала доступного окна Compose. Каждая запись задаёт левый верхний и правый нижний углы прямоугольника. В #511 половина пикселя по вертикали базового окна округляется в Android до целого.
 
@@ -23,5 +23,7 @@
 | Стоянка | «Стоянка», `EnterParking` | Шестерёнка 44 × 44 по центру цели. Старые параметры подписи и размера не влияют на показ. Блокировка GPS регулирует допуск и серию касаний по действующей модели |
 
 `EfirScreenTest` проверяет фактические границы, касания, обе клавиатурные цели, Starting и Playing, скрытый Поиск, длинную Причину и старые значения вида Стоянки. `ParkingScreenTest` сверяет состав обоих деревьев семантики «Вида». `VisualRegressionTest` и Sandbox фиксируют фактический вывод Compose. В отдельной копии снятие проверки `!blocked` привело к ожидаемому отказу теста `drivingHidesSeekWithoutMovingNeighborsAndParkingRestoresActions`: скрытая цель появилась в дереве.
+
+На ревью Spec выявлено сжатие целей и текста при ширине 600 dp и масштабе 1,3. В узком окне уменьшены область частоты и квадраты управления. Тест `travellerNarrowLandscapeKeepsNameRdsAndAllFourTargets` проверяет видимые частоту, имя, RadioText и четыре отдельные цели не меньше 48 dp. Все визуальные эталоны трёх профилей после исправления проходят прежнее сравнение.
 
 Синтетические проверки действия, статусов, GPS и таймера выполнялись без Приёмника. Резерв под наклейку отведён для [#515](https://github.com/krasotinpa/heterodyne-fm/issues/515). Проверка в автомобиле и оценка попаданий с места водителя входят в [#518](https://github.com/krasotinpa/heterodyne-fm/issues/518).

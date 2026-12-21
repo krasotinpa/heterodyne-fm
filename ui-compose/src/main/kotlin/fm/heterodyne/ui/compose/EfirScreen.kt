@@ -154,22 +154,29 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val short = maxWidth < 1024.dp
         val minimumTarget = maxOf(48.dp, with(density) { 48.toDp() })
         val keyHeight = (if (compact) 76.dp else panelDp(80)).coerceAtLeast(maxOf(76.dp, minimumTarget))
-        val keyWidth = if (maxWidth < 600.dp) minimumTarget else keyHeight
+        val narrow = maxWidth < 800.dp
+        val keyWidth = if (narrow) (maxWidth / 10).coerceIn(minimumTarget, keyHeight) else keyHeight
         val seekWidth = when {
-            maxWidth < 600.dp -> minimumTarget * 2
+            narrow -> keyWidth * 2
             compact -> 160.dp
             else -> 172.dp * wideScale
         }.coerceAtLeast(minimumTarget * 2)
         val keyGap = 6.dp * wideScale
-        val titleGap = 14.dp * wideScale
+        val titleGap = (if (narrow) 8.dp else 14.dp) * wideScale
+        val titleInset = (if (narrow) 8.dp else 12.dp) * wideScale
+        val headerSidePadding = (if (narrow) 4.dp else 6.dp) * wideScale
+        val textWidth = maxWidth - (inset + headerSidePadding + keyWidth + keyGap) * 2 -
+            seekWidth - titleGap * 3 - titleInset - 2.dp
         val keyScale = wideScale
         val readoutWidth = when {
             displayed == null -> 100.dp
-            maxWidth < 600.dp -> 130.dp
             compact && large -> 294.dp
             compact -> 226.dp
             large -> 354.dp * wideScale
             else -> 268.dp * wideScale
+        }.let { preferred ->
+            // In a narrow window allow a smaller readout before taking space from the title or the keys.
+            if (narrow) minOf(preferred, maxWidth / 4, (textWidth - 48.dp).coerceAtLeast(0.dp)) else preferred
         }
         val textMeasurer = rememberTextMeasurer()
         val titleSize = (if (short && large && reason != null) 35 else if (compact) 29 else 34) * wideScale
@@ -187,10 +194,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             transition.phase == TuningPhase.Waiting || transition.phase == TuningPhase.Seeking -> Accent
             else -> Muted
         }).copy(fontSize = statusSize.sp, lineHeight = (statusSize * 1.16f).sp)
-        val titleInset = 12.dp * wideScale
-        val headerSidePadding = 6.dp * wideScale
-        val free = maxWidth - (inset + headerSidePadding) * 2 - readoutWidth -
-            (keyWidth + keyGap + titleGap) * 2 - seekWidth - titleInset - 2.dp
+        val free = textWidth - readoutWidth
         val preferredReserve = when {
             short -> 0.dp
             compact -> 193.dp
@@ -253,7 +257,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                 Row(Modifier.fillMaxSize().padding(horizontal = headerSidePadding),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(titleGap)) {
                     val frequencySize = (when {
-                        windowWidth < 600f -> 40f
+                        narrow -> (windowWidth * .065f).coerceIn(26f, 52f)
                         large && separateStatus -> if (compact) 66f else 82f
                         compact -> 62f
                         else -> 76f
@@ -273,7 +277,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             BasicText("МГц", Modifier.alignByBaseline(), maxLines = 1,
                                 style = designTextStyle("efirStatus",
                                     frequencyInk)
-                                    .copy(fontSize = ((if (windowWidth < 600f) 15f else if (compact) 19f else 23f) * wideScale).sp,
+                                    .copy(fontSize = ((if (narrow) 15f else if (compact) 19f else 23f) * wideScale).sp,
                                         lineHeight = (26f * wideScale).sp, fontWeight = FontWeight.SemiBold,
                                         letterSpacing = (-.04f).em))
                         }
@@ -314,7 +318,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     }
                     Spacer(Modifier.size(reserve, 1.dp).testTag("traveller-reserve"))
                     Row(horizontalArrangement = Arrangement.spacedBy(keyGap), verticalAlignment = Alignment.CenterVertically) {
-                        PlaybackKey(playing, state.playback.status == PlaybackStatus.Playing, canPlay,
+                        PlaybackKey(state.playback.status, canPlay,
                             { send(playAction) }, Modifier.size(keyWidth, keyHeight).then(interrupt), wideScale)
                         Box(Modifier.size(seekWidth, keyHeight).testTag("seek-group")) {
                             DeveloperBadge(state.diagnostics.developerEnabled,

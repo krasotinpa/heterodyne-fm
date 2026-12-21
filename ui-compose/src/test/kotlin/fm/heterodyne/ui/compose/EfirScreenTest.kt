@@ -87,6 +87,31 @@ class EfirScreenTest {
         }
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun travellerNarrowLandscapeKeepsNameRdsAndAllFourTargets() {
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, 1.3f)) {
+                Box(Modifier.requiredSize(600.dp, 420.dp)) {
+                    val data = sampleRadio(initial, tuning(confirmed = station(108000, "Радио Маяк")).copy(
+                        rds = RdsTextView("MAYAK", "Длинное синтетическое сообщение для проверки узкого окна.")),
+                        features = setOf(Feature.Seek, Feature.Rds))
+                    EfirScreen(data.copy(settings = data.settings.copy(psDisplay = PsDisplay.Always)), {})
+                }
+            }
+        }
+        compose.onNodeWithTag("efir-name").assertWidthIsAtLeast(70.dp).assertIsDisplayed()
+        compose.onNodeWithTag("efir-rds").assertWidthIsAtLeast(70.dp).assertIsDisplayed()
+        compose.onNodeWithText("МГц").assertIsDisplayed()
+        val keys = listOf(compose.onNodeWithText("Старт")) + listOf("Поиск ◀", "Поиск ▶", "Стоянка")
+            .map { compose.onNodeWithContentDescription(it) }
+        keys.forEach { it.assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp) }
+        keys.zipWithNext().forEach { (left, right) ->
+            assertTrue(left.fetchSemanticsNode().boundsInRoot.right <= right.fetchSemanticsNode().boundsInRoot.left)
+        }
+    }
+
     @Test fun travellerSearchOffersOneKeyboardActionInEachHalf() {
         val actions = mutableListOf<RadioAction>()
         val enabled = mutableStateOf(true)
