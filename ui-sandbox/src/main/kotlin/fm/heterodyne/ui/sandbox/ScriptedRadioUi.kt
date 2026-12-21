@@ -1,5 +1,8 @@
 package fm.heterodyne.ui.sandbox
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import fm.heterodyne.ui.contract.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +32,8 @@ internal class ScriptedRadioUi(
     private val snapshots = MutableStateFlow(initialSnapshot(scenario))
     override val state = snapshots.asStateFlow()
     private val current get() = snapshots.value
+
+    var sticker by mutableStateOf(StickerContent.Empty)
 
     init {
         publish(current)
@@ -113,6 +118,8 @@ internal class ScriptedRadioUi(
         }
         publish(current.copy(tuning = next))
     }
+
+    fun simulateNoReply() = publish(current.copy(tuning = current.tuning.copy(phase = TuningPhase.Unresponsive)))
 
     fun detach() = disconnect(current.receiver.copy(connection = Connection.Disconnected))
 
