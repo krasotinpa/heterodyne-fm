@@ -331,37 +331,68 @@ class EfirScreenTest {
     }
 
     @Test @Config(qualifiers = "w935dp-h493dp-land-mdpi")
-    fun ribbonDragAndCancelKeepPlaybackAndOnlyATapSelects() {
+    fun independentStationListsKeepPlaybackAndOnlyATapSelects() {
         val entries = List(12) { station(88000 + it * 100, "Длинное имя станции $it") }
         val stations = stationsView(entries, List(20) { CatalogStationView("$it", 90000 + it * 100, "Ряд $it") })
         val state = sampleRadio(stations, tuning(confirmed = entries.first()), playing = true)
         val actions = mutableListOf<RadioAction>()
         compose.setContent { EfirScreen(state, actions::add) }
         val ribbon = compose.onNodeWithTag("station-ribbon")
-        val switcher = compose.onNodeWithText("Подборка: Основной")
-        val switcherBounds = switcher.fetchSemanticsNode().boundsInRoot
-        val first = compose.onNodeWithText("1 · Длинное имя станции 0")
-        val firstBounds = first.fetchSemanticsNode().boundsInRoot
+        val grid = compose.onNodeWithTag("catalog-grid")
+        val fixedControls = listOf("efir-topbar", "band-scale").map { compose.onNodeWithTag(it) } +
+            listOf("Подборка: Основной", "Шаг вниз", "Шаг вверх").map { compose.onNodeWithText(it) }
+        val firstRibbon = compose.onNodeWithText("1 · Длинное имя станции 0")
+        val lastRibbon = compose.onNodeWithText("12 · Длинное имя станции 11")
+        val firstCatalog = compose.onNodeWithText("Ряд 0")
+        val lastCatalog = compose.onNodeWithText("Ряд 19")
+        fun bounds(nodes: List<SemanticsNodeInteraction>) = nodes.map { it.fetchSemanticsNode().boundsInRoot }
+        fun assertStillPlaying() {
+            compose.onNodeWithTag("efir-frequency").assertTextEquals("88,0")
+            compose.onAllNodesWithText("Стоп").onFirst().assertIsDisplayed()
+        }
+        val beforeRibbon = bounds(fixedControls + firstCatalog)
+        val firstRibbonBounds = bounds(listOf(firstRibbon))
         ribbon.performTouchInput { swipeLeft() }
-        assertTrue(!first.isDisplayed() || first.fetchSemanticsNode().boundsInRoot != firstBounds)
+        assertTrue(!firstRibbon.isDisplayed() || bounds(listOf(firstRibbon)) != firstRibbonBounds)
         ribbon.performTouchInput {
             down(center)
             moveBy(Offset(-100f, 0f))
             cancel()
         }
-        assertTrue(actions.isEmpty())
-        compose.onNodeWithTag("efir-frequency").assertTextEquals("88,0")
-        compose.onAllNodesWithText("Стоп").onFirst().assertIsDisplayed()
         repeat(entries.size) { ribbon.performTouchInput { swipeLeft() } }
+        assertEquals(beforeRibbon, bounds(fixedControls + firstCatalog))
         assertTrue(actions.isEmpty())
-        compose.onNodeWithText("12 · Длинное имя станции 11").performTouchInput { click() }
-        assertEquals(listOf(RadioAction.SelectStation("moskva", StationRef.Selection("Основной", entries.last().frequencyKhz))), actions)
-        compose.onNodeWithTag("catalog-grid").performScrollToIndex(19)
-        compose.onNodeWithText("12 · Длинное имя станции 11").assertIsDisplayed()
+        assertStillPlaying()
+        lastRibbon.performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(listOf(RadioAction.SelectStation("moskva", StationRef.Selection("Основной",
+                entries.last().frequencyKhz))), actions)
+            actions.clear()
+        }
+
+        val beforeCatalog = bounds(fixedControls + lastRibbon)
+        val firstCatalogBounds = bounds(listOf(firstCatalog))
+        grid.performTouchInput { swipeUp() }
+        assertTrue(!firstCatalog.isDisplayed() || bounds(listOf(firstCatalog)) != firstCatalogBounds)
+        grid.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height / 2f))
+            cancel()
+        }
+        repeat(stations.catalog.size) { grid.performTouchInput { swipeUp() } }
+        assertEquals(beforeCatalog, bounds(fixedControls + lastRibbon))
+        assertTrue(actions.isEmpty())
+        assertStillPlaying()
+        lastCatalog.performTouchInput { click() }
+        assertEquals(listOf(RadioAction.SelectStation("moskva", StationRef.Catalog("19"))), actions)
+        repeat(stations.catalog.size) { grid.performTouchInput { swipeDown() } }
+        assertEquals(firstCatalogBounds, bounds(listOf(firstCatalog)))
+        assertEquals(beforeCatalog, bounds(fixedControls + lastRibbon))
         repeat(entries.size) { ribbon.performTouchInput { swipeRight() } }
-        first.assertIsDisplayed()
-        assertEquals(firstBounds, first.fetchSemanticsNode().boundsInRoot)
-        assertEquals(switcherBounds, switcher.fetchSemanticsNode().boundsInRoot)
+        assertEquals(firstRibbonBounds, bounds(listOf(firstRibbon)))
+        assertEquals(beforeRibbon, bounds(fixedControls + firstCatalog))
+        assertEquals(1, actions.size)
+        assertStillPlaying()
     }
 
     @Test @Config(qualifiers = "w935dp-h493dp-land-mdpi")
