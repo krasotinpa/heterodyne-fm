@@ -59,6 +59,7 @@ class DesignTokensTest {
             val brightestGlass = Color.White.copy(alpha = .20f).compositeOver(shadedGlass)
             check("текст на корпусе", colors["readout"], colors["bg"])
             check("подпись на корпусе", colors["muted"], colors["bg"])
+            check("гравировка на корпусе", colors["engraving"], colors["bg"])
             check("ошибка на корпусе", colors["danger"], colors["bg"])
             check("покой", text, ceramicShade(colors))
             check("граница клавиши", colors["edge"], if (day) ceramicShade(colors) else key, 3f)

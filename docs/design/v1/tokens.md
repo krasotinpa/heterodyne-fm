@@ -95,7 +95,10 @@
 | `font.style.efirReason` | 24 | 28 | 600 | ui | Причина выключения |
 | `font.style.efirStation` | 30 | 35 | 600 | ui | Имя на плашке Эфира |
 | `font.style.efirFrequency` | 22 | 25 | 600 | ui | Номер и частота на плашке Эфира |
-| `font.style.efirLabel` | 20 | 24 | 700 | ui | Боковые кнопки, Поиск и списки Эфира |
+| `font.style.efirLabel` | 20 | 24 | 700 | ui | Поиск и списки Эфира |
+| `font.style.edgeLabel` | 19 | 21,28 | 540 | ui | Клавиши Станция и Шаг |
+| `font.style.engravedVersion` | 14 | 16,52 | 540 | ui | Имя и версия приложения на лицевой панели |
+| `font.style.engravedEdition` | 22 | 25,96 | 630 | ui | Редакция на лицевой панели |
 | `font.style.efirSelection` | 19 | 24 | 700 | ui | Переключатель Подборок |
 | `font.style.band` | 32 | 32 | 800 | ui | Не используется: кнопки нет (ADR 0008) |
 | `font.style.bandBack` | 16 | 16 | 800 | ui | Не используется: кнопки нет (ADR 0008) |

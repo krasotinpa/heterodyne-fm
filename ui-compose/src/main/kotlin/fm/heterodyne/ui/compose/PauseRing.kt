@@ -59,7 +59,7 @@ internal fun SeekControl(direction: Direction, transition: TuningView, connected
     val radius = (9 * keyScale).dp
     val shape = if (direction == Direction.Down) RoundedCornerShape(topStart = radius, bottomStart = radius)
         else RoundedCornerShape(topEnd = radius, bottomEnd = radius)
-    Box(modifier.topRowAction(enabled, onClick, shape).semantics { contentDescription = description }) {
+    Box(modifier.ceramicKeyAction(enabled, onClick, shape).semantics { contentDescription = description }) {
         Box(Modifier.fillMaxSize().padding(top = (32 * keyScale).dp)
             .then(if (ring) Modifier.testTag("pause-ring-$direction")
                 .pauseRing(fraction, if (seeking) (elapsed % 1000) / 1000f else 0f, color, keyScale)

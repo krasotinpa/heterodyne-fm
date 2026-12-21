@@ -138,6 +138,9 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val menuHeight = maxHeight / 2
         val switcherWidth = panelDp(150).coerceAtLeast(if (large) 148.dp else 114.dp)
         val sideWidth = panelDp(112).coerceAtLeast(92.dp)
+        val sideKeyWidth = if (maxWidth >= 1024.dp && maxWidth < 1200.dp) sideWidth.coerceAtLeast(94.dp) else sideWidth
+        // At 1024 dp the reference widens the keys by borrowing from their gutter.
+        val bodyGap = gap + sideWidth - sideKeyWidth
         val plateGap = panelDp(8).coerceAtLeast(6.dp)
         val centerWidth = maxWidth - (inset + sideWidth + gap) * 2
         val catalogColumns = ((centerWidth + plateGap) / (214.dp + plateGap)).toInt().coerceIn(1, 4)
@@ -170,7 +173,12 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val headerSidePadding = (if (narrow) 4.dp else 6.dp) * wideScale
         val textWidth = maxWidth - (inset + headerSidePadding + keyWidth + keyGap) * 2 -
             seekWidth - titleGap * 3 - titleInset - 2.dp
-        val keyScale = wideScale
+        val edgeStepHeight = when {
+            short -> 89.dp
+            compact -> 92.dp
+            else -> 110.dp * wideScale
+        }
+        val engravingHeight = if (large) 68.dp else 56.dp
         val readoutWidth = when {
             displayed == null -> 100.dp
             compact && large -> 294.dp
@@ -224,6 +232,13 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val gaps = if (showActions) 4 else 3
         val scaleHeight = panelDp(145).coerceIn(72.dp, (available - rows - gaps.dp).coerceAtLeast(72.dp))
         val spacing = gap.coerceAtMost(((available - scaleHeight - rows) / gaps).coerceAtLeast(1.dp))
+        val edgeTop = when {
+            short -> 125.dp
+            compact -> 129.dp
+            else -> panelDp(153)
+        }
+        val edgeInset = (edgeTop - verticalInset - topHeight - spacing).coerceAtLeast(0.dp)
+        val edgeModifier = Modifier.fillMaxHeight().width(sideKeyWidth).padding(top = edgeInset)
         @Composable fun Status(modifier: Modifier = Modifier) {
             BoxWithConstraints(modifier) {
                 val text = if (reason == null && operation == null && regionName != null &&
@@ -346,8 +361,9 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                 }
                 if (separateStatus) Status(Modifier.align(Alignment.BottomStart).padding(horizontal = headerSidePadding))
             }
-            Row(Modifier.weight(1f).testTag("efir-body").then(interrupt), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                EdgeControls(Direction.Down, state.enabled, send, Modifier.fillMaxHeight().width(sideWidth), gap, keyScale)
+            Row(Modifier.weight(1f).testTag("efir-body").then(interrupt), horizontalArrangement = Arrangement.spacedBy(bodyGap)) {
+                EdgeControls(Direction.Down, state.enabled, send, state.diagnostics.buildVersion,
+                    edgeModifier, edgeStepHeight, engravingHeight, compact, large, wideScale)
                 Column(Modifier.weight(1f).fillMaxHeight().testTag("efir-center"),
                     verticalArrangement = Arrangement.spacedBy(spacing)) {
                     Box(Modifier.fillMaxWidth().height(scaleHeight).zIndex(1f)) {
@@ -420,7 +436,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         }
                     }
                 }
-                EdgeControls(Direction.Up, state.enabled, send, Modifier.fillMaxHeight().width(sideWidth), gap, keyScale)
+                EdgeControls(Direction.Up, state.enabled, send, LocalEditionPreview.current?.name,
+                    edgeModifier, edgeStepHeight, engravingHeight, compact, large, wideScale)
             }
             if (showActions) {
                 // Keep messages beside the actions so the compact catalog retains a full plate row.
@@ -465,18 +482,6 @@ private fun androidx.compose.ui.text.TextStyle.scaled(scale: Float) =
     copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
 
 internal fun tokenDp(path: String) = DesignTokens.number(path).dp
-
-@Composable
-private fun EdgeControls(direction: Direction, enabled: Set<Control>, send: (RadioAction) -> Unit,
-                         modifier: Modifier, gap: Dp, keyScale: Float) {
-    val arrow = direction.arrow()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
-        Control("Станция $arrow", Control.MoveInSelection in enabled, { send(RadioAction.MoveInSelection(direction)) },
-            Modifier.fillMaxWidth().weight(1f), edge = true, panelScale = keyScale)
-        Control("Шаг $arrow", Control.Step in enabled,
-            { send(RadioAction.Step(direction)) }, Modifier.fillMaxWidth().weight(1f), edge = true, panelScale = keyScale)
-    }
-}
 
 @Composable
 private fun StationCatalog(stations: List<CatalogStationView>, entries: List<StationView>, transition: TuningView,
@@ -604,13 +609,12 @@ internal sealed interface EfirLabel {
 internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
                      selected: Boolean = false, description: String? = null, radius: String = "m",
                      waiting: Boolean = false, label: EfirLabel? = null, outlined: Boolean = false,
-                     edge: Boolean = false, faded: Boolean = false,
+                     faded: Boolean = false,
                      settings: Boolean = false, recovery: Boolean = false, panelScale: Float? = null,
                      settingsContent: (@Composable (Color) -> Unit)? = null) {
     val colors = LocalAppearanceColors.current
     val panelKey = panelScale != null || settings
     val keyScale = panelScale ?: 1f
-    val stationButton = edge && text.startsWith("Станция")
     val tokens = controlColorTokens(enabled && !faded, selected)
     val cardRadius = (if (panelKey) 8.dp else tokenDp("radius.$radius")) * keyScale
     val shape = RoundedCornerShape(cardRadius)
@@ -701,7 +705,6 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
             if (description != null) contentDescription = description
             if (switcher) this.text = AnnotatedString(text)
-            if (edge) this.text = AnnotatedString(text)
         }
         .pointerInput(enabled) {
             if (enabled) awaitEachGesture {
@@ -718,20 +721,11 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
         }
         .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(start = if (plate != null) 15.dp * keyScale else if (stationButton) 0.dp else tokenDp("space.plateGap"),
-            end = if (catalogPlate) 11.dp * keyScale else if (stationButton) 0.dp else tokenDp("space.plateGap")),
+        .padding(start = if (plate != null) 15.dp * keyScale else tokenDp("space.plateGap"),
+            end = if (catalogPlate) 11.dp * keyScale else tokenDp("space.plateGap")),
         contentAlignment = Alignment.Center) {
         if (settingsContent != null) settingsContent(foreground)
-        else if (edge) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
-            val left = text.contains("◀")
-            val icon = if (stationButton) if (left) "◀" else "▶" else if (left) "−" else "+"
-            val iconSize = (DesignTokens.number("size.icon.xl") * keyScale).sp
-            BasicText(icon, style = designTextStyle("band", foreground)
-                .copy(fontSize = iconSize, lineHeight = iconSize))
-            val labelStyle = designTextStyle("efirLabel", foreground)
-            val fittedLabel = if (LocalDensity.current.fontScale > 1f && keyScale == 1f) labelStyle.copy(fontSize = 17.sp) else labelStyle
-            BasicText(text.substringBefore(' '), style = fittedLabel.scaled(keyScale), maxLines = 1)
-        } else if (switcher) {
+        else if (switcher) {
             Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
                 BasicText("Подборка ▾", style = cardTextStyle(17, 550,

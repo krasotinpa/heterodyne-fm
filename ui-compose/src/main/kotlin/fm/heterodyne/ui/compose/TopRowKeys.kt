@@ -60,7 +60,7 @@ internal fun PlaybackKey(
     val color = colors[if (enabled) "text" else "muted"]
     Box(modifier
         .testTag(if (lit) "playback-playing" else "playback")
-        .topRowAction(enabled, onClick, shape)
+        .ceramicKeyAction(enabled, onClick, shape)
         .then(if (lit) Modifier.playingGlow(colors, scale, shape) else Modifier)
         .keyFace(colors, shape, enabled, scale)
         .then(if (lit) Modifier.innerShadow(shape, Shadow((12 * scale).dp, Color(0xCCFA9606))) else Modifier)
@@ -93,7 +93,7 @@ internal fun ParkingKey(enabled: Boolean, blocked: Boolean, onClick: () -> Unit,
             "M20 2h8l1.5 5.7 3.1 1.4 5-3 5.3 5.5-3 4.9 1.3 3.1L47 21v7l-6 1.6-1.3 3 3 5-5.3 5.3-5-3-3.1 1.3L28 47h-8l-1.5-5.8-3.1-1.3-5 3-5.3-5.3 3-5-1.3-3L1 28v-7l5.8-1.4 1.3-3.1-3-4.9 5.3-5.5 5 3 3.1-1.4ZM24 15a9.5 9.5 0 1 0 0 19 9.5 9.5 0 1 0 0-19"
         ).toPath().apply { fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd }
     }
-    Box(modifier.topRowAction(enabled, onClick, shape)
+    Box(modifier.ceramicKeyAction(enabled, onClick, shape)
         .keyFace(colors, shape, enabled && !blocked, scale)
         .semantics { contentDescription = "Стоянка" },
         contentAlignment = Alignment.Center) {
@@ -156,7 +156,7 @@ internal fun SearchArrow(direction: Direction, enabled: Boolean, scale: Float) {
 }
 
 @Composable
-internal fun Modifier.topRowAction(enabled: Boolean, action: () -> Unit, shape: RoundedCornerShape): Modifier {
+internal fun Modifier.ceramicKeyAction(enabled: Boolean, action: () -> Unit, shape: RoundedCornerShape): Modifier {
     val colors = LocalAppearanceColors.current
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
@@ -178,7 +178,7 @@ internal fun Modifier.topRowAction(enabled: Boolean, action: () -> Unit, shape: 
         }
 }
 
-private fun Modifier.keyFace(colors: AppearanceColors, shape: RoundedCornerShape, enabled: Boolean, scale: Float): Modifier {
+internal fun Modifier.keyFace(colors: AppearanceColors, shape: RoundedCornerShape, enabled: Boolean, scale: Float): Modifier {
     val day = colors.theme == ResolvedTheme.Light
     val keyShadow = if (enabled) Modifier
         .dropShadow(shape, Shadow((4 * scale).dp, Color(0x99140B02), offset = DpOffset(1.dp, 4.dp)))

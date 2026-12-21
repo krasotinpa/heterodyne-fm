@@ -6,6 +6,8 @@ internal const val WAIT_MILLIS = 301L // R26 starts Waiting after more than 300 
 internal const val REPLY_MILLIS = 1000L
 internal const val TIMEOUT_MILLIS = 3000L
 internal const val SEEK_SECONDS = 20
+internal const val TRAVELLER_SAMPLE_VERSION = "0.1.0"
+internal const val TRAVELLER_LONG_VERSION = "2.12.0-rc.11+6789abc"
 
 internal class Cue(val label: String, val atMillis: Long? = null, val apply: ScriptedRadioUi.() -> Unit = {})
 
@@ -112,6 +114,6 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
         SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off,
             gpsLock = scenario == Scenario.Motion || scenario == Scenario.Cities || stickerScene,
             psDisplay = if (scenario == Scenario.RdsComparison) PsDisplay.Always else PsDisplay.Hidden),
-        DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null, gpsAvailable = stickerScene,
+        DiagnosticsView(if (stickerScene) TRAVELLER_SAMPLE_VERSION else "UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null, gpsAvailable = stickerScene,
     )
 }
