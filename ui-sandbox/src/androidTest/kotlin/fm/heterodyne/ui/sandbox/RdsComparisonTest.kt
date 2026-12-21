@@ -36,7 +36,7 @@ class RdsComparisonTest {
         fun next() = tag("next-cue").performScrollTo().performClick()
         val parking = ui.onNodeWithContentDescription("Стоянка")
         fun controls(playing: Boolean) = (listOf(parking, tag("seek-group"), text(if (playing) "Стоп" else "Старт")) +
-            listOf("Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶").map(::text))
+            listOf("Предыдущая станция", "Следующая станция", "Шаг вниз", "Шаг вверх").map(::text))
             .map { it.getUnclippedBoundsInRoot() }
 
         failureEvidence.mark("Открыть сценарий", "Сравнение длинных полей RDS")

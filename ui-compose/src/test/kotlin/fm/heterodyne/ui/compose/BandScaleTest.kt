@@ -43,7 +43,7 @@ class BandScaleTest {
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         }
         assertTrue(bounds.zipWithNext().all { (left, right) -> left.right < right.left })
-        val side = compose.onNodeWithText("Станция ◀").fetchSemanticsNode().boundsInRoot
+        val side = compose.onNodeWithText("Предыдущая станция").fetchSemanticsNode().boundsInRoot
         assertEquals(side.top, scale.top, 1f)
     }
 

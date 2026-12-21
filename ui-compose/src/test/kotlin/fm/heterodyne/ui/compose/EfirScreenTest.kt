@@ -262,8 +262,8 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Seeking, null, station(87500)), true), {})
         }
-        compose.onNodeWithText("Шаг ◀").assertIsNotEnabled()
-        compose.onNodeWithText("Шаг ▶").assertIsNotEnabled()
+        compose.onNodeWithText("Шаг вниз").assertIsNotEnabled()
+        compose.onNodeWithText("Шаг вверх").assertIsNotEnabled()
     }
 
     @Test fun fmOnlyReceiverReservesBandAndSeekSpaceWithoutControls() {
@@ -302,7 +302,7 @@ class EfirScreenTest {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.CommandPause, null, station(87500)), true, driving = true, seekHint = 4), {})
         }
         compose.onNodeWithTag("efir-status").assertTextEquals("Поиск доступен через 4 с")
-        compose.onNodeWithText("Шаг ▶").assertIsEnabled()
+        compose.onNodeWithText("Шаг вверх").assertIsEnabled()
     }
 
     @Test fun seekingStatusWinsOverStaleSeekHint() {
@@ -435,7 +435,7 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.CommandPause, null, station(87500), pause), true), { clicks++ })
         }
-        listOf("Шаг ◀", "Шаг ▶").forEach { compose.onNodeWithText(it).assertIsNotEnabled().performTouchInput { click() } }
+        listOf("Шаг вниз", "Шаг вверх").forEach { compose.onNodeWithText(it).assertIsNotEnabled().performTouchInput { click() } }
         listOf("Поиск ◀", "Поиск ▶").forEach { compose.onNodeWithContentDescription(it).assertIsEnabled() }
         compose.onAllNodesWithText("пауза", substring = true).assertCountEquals(0)
         compose.onAllNodes(hasTestTag("pause-ring-Up") or hasTestTag("pause-ring-Down")).assertCountEquals(0)
@@ -588,8 +588,8 @@ class EfirScreenTest {
             .assertIsDisplayed().assertHasNoClickAction()
         compose.onNodeWithText("Подборка пуста — добавьте станции в режиме стоянки")
             .onParent().onChildren().assertCountEquals(1)
-        compose.onNodeWithText("Станция ◀").assertIsNotEnabled()
-        compose.onNodeWithText("Станция ▶").assertIsNotEnabled()
+        compose.onNodeWithText("Предыдущая станция").assertIsNotEnabled()
+        compose.onNodeWithText("Следующая станция").assertIsNotEnabled()
         compose.onNodeWithText("Справочная", substring = true).assertIsEnabled()
         compose.onNodeWithTag("efir-rds").assertDoesNotExist()
         compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
@@ -600,7 +600,7 @@ class EfirScreenTest {
             EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(TuningPhase.Seeking, null, station(87500)), true), {})
         }
         compose.onNodeWithTag("efir-status").assertTextEquals("идёт поиск…").assertIsDisplayed()
-        compose.onNodeWithText("Станция ◀").assertIsNotEnabled()
+        compose.onNodeWithText("Предыдущая станция").assertIsNotEnabled()
         compose.onNodeWithText("Поиск", substring = false).assertIsDisplayed()
     }
 
@@ -610,7 +610,7 @@ class EfirScreenTest {
         }
         compose.onNodeWithTag("efir-status").assertTextEquals("Поиск не завершён").assertIsDisplayed()
         compose.onNodeWithText("идёт поиск…").assertDoesNotExist()
-        compose.onNodeWithText("Шаг ◀").assertIsEnabled()
+        compose.onNodeWithText("Шаг вниз").assertIsEnabled()
         compose.onNodeWithText("Справочная", substring = true).assertIsEnabled()
     }
 
@@ -675,8 +675,8 @@ class EfirScreenTest {
         compose.onNodeWithText("Станция 19").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { window.value = 935.dp to 493.dp }
         compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
-        compose.onNodeWithText("Станция ◀").assertHeightIsAtLeast(84.dp)
-        compose.onNodeWithText("Шаг ◀").assertHeightIsAtLeast(84.dp)
+        compose.onNodeWithText("Предыдущая станция").assertHeightIsAtLeast(84.dp)
+        compose.onNodeWithText("Шаг вниз").assertHeightIsAtLeast(84.dp)
         assertEquals(695f, bounds("efir-center").width / density, 1f)
         compose.runOnIdle { window.value = 1265.dp to 667.dp }
         compose.onNodeWithTag("spectrum-reserved").assertIsDisplayed()
@@ -968,7 +968,7 @@ class EfirScreenTest {
         compose.onNodeWithTag("efir-status").assertTextEquals("Приёмник отключён").assertIsDisplayed()
         compose.onAllNodesWithText("Приёмник отключён").assertCountEquals(1)
         // Table: command buttons and both types of plate share the visible receiver reason.
-        listOf("Старт", "Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶").forEach {
+        listOf("Старт", "Предыдущая станция", "Следующая станция", "Шаг вниз", "Шаг вверх").forEach {
             compose.onNodeWithText(it).assertIsNotEnabled()
         }
         listOf("Поиск ◀", "Поиск ▶").forEach {
@@ -988,9 +988,9 @@ class EfirScreenTest {
         }
         compose.runOnIdle { connection.value = Connection.Observing }
         compose.onNodeWithTag("efir-status").assertTextEquals("Москва")
-        compose.onNodeWithText("Станция ◀").assertIsNotEnabled()
-        compose.onNodeWithText("Станция ▶").assertIsNotEnabled()
-        listOf("Старт", "Шаг ◀", "Шаг ▶").forEach { compose.onNodeWithText(it).assertIsEnabled() }
+        compose.onNodeWithText("Предыдущая станция").assertIsNotEnabled()
+        compose.onNodeWithText("Следующая станция").assertIsNotEnabled()
+        listOf("Старт", "Шаг вниз", "Шаг вверх").forEach { compose.onNodeWithText(it).assertIsEnabled() }
         compose.onNodeWithText("Справочная", substring = true).assertIsEnabled()
         compose.runOnIdle { screen.value = initial }
         compose.onNodeWithTag("efir-status").assertTextEquals("Москва")
@@ -1007,7 +1007,7 @@ class EfirScreenTest {
         compose.setContent {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Idle, null, station(87500)), true), events::add)
         }
-        listOf("Станция ◀", "Станция ▶", "Шаг ◀", "Шаг ▶", "Поиск ◀", "Поиск ▶",
+        listOf("Предыдущая станция", "Следующая станция", "Шаг вниз", "Шаг вверх", "Поиск ◀", "Поиск ▶",
             "Дорога", "Старт", "Стоянка").forEach {
             if (it == "Дорога") compose.onNodeWithText("Подборка: Основной").performClick()
             val node = if (it.startsWith("Поиск") || it == "Стоянка") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
@@ -1025,7 +1025,7 @@ class EfirScreenTest {
             EfirScreen(sampleRadio(initial, tuning(TuningPhase.Disconnected, null, station(87500)), false), {})
         }
         compose.onNodeWithText("Приёмник отключён").assertIsDisplayed()
-        listOf("Станция ▶", "Шаг ◀", "Поиск ▶", "Старт").forEach {
+        listOf("Следующая станция", "Шаг вниз", "Поиск ▶", "Старт").forEach {
             val node = if (it.startsWith("Поиск") || it == "Стоянка") compose.onNodeWithContentDescription(it) else compose.onNodeWithText(it)
             node.assertIsNotEnabled()
         }

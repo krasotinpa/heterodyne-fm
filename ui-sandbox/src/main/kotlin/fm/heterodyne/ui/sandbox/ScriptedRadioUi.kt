@@ -155,6 +155,8 @@ internal class ScriptedRadioUi(
 
     fun expireRds() = publish(current.copy(tuning = current.tuning.copy(rds = null)))
 
+    fun engravingVersion(value: String) = publish(current.copy(diagnostics = current.diagnostics.copy(buildVersion = value)))
+
     fun theme(choice: ThemeChoice) = publish(current.copy(settings = current.settings.copy(theme = choice,
         resolvedTheme = if (choice == ThemeChoice.Light) ResolvedTheme.Light else ResolvedTheme.Dark)))
 

@@ -25,6 +25,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fm.heterodyne.ui.compose.EditionPreview
+import fm.heterodyne.ui.compose.LocalEditionPreview
 import fm.heterodyne.ui.compose.LocalStaticRdsPreview
 import fm.heterodyne.ui.compose.LocalTravelSticker
 import fm.heterodyne.ui.compose.RadioContent
@@ -92,6 +94,7 @@ private fun Sandbox(session: SandboxSession) {
         val state by radio.state.collectAsState()
         val scenario = radio.scenario
         val cue = session.nextCue
+        var edition by rememberSaveable { mutableStateOf<EditionPreview?>(null) }
         var staticRds by remember { mutableStateOf(false) }
         val fullText = state.tuning.rds?.radioText?.takeIf { staticRds && state.mode == ScreenMode.Parking && !state.moving }
         var showFull by remember(fullText) { mutableStateOf(false) }
@@ -104,6 +107,15 @@ private fun Sandbox(session: SandboxSession) {
                     SandboxButton("+1 с") { session.advanceBy(1000) }
                     if (cue != null) SandboxButton("Далее · ${cue.label}", Modifier.testTag("next-cue"), session::next)
                     SandboxButton("Сначала") { session.start(scenario) }
+                    if (scenario == Scenario.TravelStickers) {
+                        SandboxButton("FREE · стенд") { edition = EditionPreview.FREE }
+                        SandboxButton("PRO · стенд") { edition = EditionPreview.PRO }
+                        SandboxButton("Без редакции") { edition = null }
+                        val long = state.diagnostics.buildVersion == TRAVELLER_LONG_VERSION
+                        SandboxButton(if (long) "Короткая версия" else "Длинная версия") {
+                            radio.engravingVersion(if (long) TRAVELLER_SAMPLE_VERSION else TRAVELLER_LONG_VERSION)
+                        }
+                    }
                     if (scenario == Scenario.Focus) SandboxLabel(when (state.playback.focus) {
                         FocusEffect.Muted -> "Без звука"
                         FocusEffect.Ducking -> "Тише"
@@ -142,6 +154,7 @@ private fun Sandbox(session: SandboxSession) {
                 }
             } else CompositionLocalProvider(
                 LocalStaticRdsPreview provides staticRds,
+                LocalEditionPreview provides edition,
                 LocalTravelSticker provides if (radio.sticker == StickerContent.Available) {
                     { width -> TravelSticker(width, state.settings.resolvedTheme) }
                 } else null,

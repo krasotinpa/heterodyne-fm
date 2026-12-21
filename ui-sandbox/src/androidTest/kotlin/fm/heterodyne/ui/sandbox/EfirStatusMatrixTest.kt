@@ -77,7 +77,7 @@ class EfirStatusMatrixTest {
         assertFits(status)
         capture("wheel-hint")
 
-        val step = ui.onNodeWithText("Шаг ▶")
+        val step = ui.onNodeWithText("Шаг вверх")
         ui.runOnIdle {
             state.value = initial.copy(tuning = initial.tuning.copy(phase = TuningPhase.Seeking),
                 enabled = initial.enabled - Control.Step)

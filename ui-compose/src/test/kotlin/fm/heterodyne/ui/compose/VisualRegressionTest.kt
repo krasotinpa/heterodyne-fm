@@ -192,7 +192,7 @@ class VisualRegressionTest {
             for (tag in listOf("seek-group", "band-scale")) {
                 assertFalse(badge.overlaps(compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot))
             }
-            assertFalse(badge.overlaps(compose.onNodeWithText("Шаг ▶").fetchSemanticsNode().boundsInRoot))
+            assertFalse(badge.overlaps(compose.onNodeWithText("Шаг вверх").fetchSemanticsNode().boundsInRoot))
         }
     }
 
@@ -385,9 +385,15 @@ class VisualRegressionTest {
             frequency.checkStyle(19 * titleScale, 19 * 1.14f * titleScale)
             assertTrue(name.fetchSemanticsNode().boundsInRoot.bottom <= frequency.fetchSemanticsNode().boundsInRoot.top)
             compose.onNodeWithText("101,7", useUnmergedTree = true).checkStyle(19 * titleScale, 19 * 1.14f * titleScale)
+            val edgeSize = if (configuration.screenWidthDp < 1200) {
+                if (large) 19 else 16
+            } else {
+                if (large) 22 else 19
+            }
+            val edgeFont = with(compose.density) { (edgeSize * keyScale).dp.toSp().value }
             for (text in listOf("Станция", "Шаг")) {
                 val labels = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(2)
-                repeat(2) { labels[it].checkStyle(if (large && keyScale == 1f) 17f else 20 * keyScale, 24 * keyScale) }
+                repeat(2) { labels[it].checkStyle(edgeFont, edgeFont * 1.12f) }
             }
             compose.onNodeWithText("Старт").assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithTag("start-icon", useUnmergedTree = true).assertIsDisplayed()
