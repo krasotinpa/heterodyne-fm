@@ -409,7 +409,6 @@ class SettingsScreenTest {
         compose.onNodeWithTag("autostart-switch").performScrollTo().assertWidthIsAtLeast(64.dp).assertHeightIsAtLeast(64.dp)
         compose.onNode(hasText("Вид") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
         row(ThemeChoice.entries.map { it.title })
-        Palette.entries.chunked(2).forEach { row(it.map(Palette::title)) }
         row(ScaleMarker.entries.map { it.title })
         row(listOf("Вкл", "Выкл"))
         row(listOf("Обычный", "Крупный"))
@@ -458,7 +457,7 @@ class SettingsScreenTest {
         labelsFit(listOf("Приёмник 1", "Приёмник 2", "Выключено", "Тон", "Звук клавиши", "Тишина") +
             (10..60 step 5).map { "$it с" })
         compose.onNode(hasText("Вид") and hasAnyAncestor(hasTestTag("parking-menu"))).performClick()
-        labelsFit(Palette.entries.map { it.title } + ScaleMarker.entries.map { it.title } +
+        labelsFit(ScaleMarker.entries.map { it.title } +
             ThemeChoice.entries.map { it.title } + listOf("Вкл", "Выкл", "Обычный", "Крупный"))
     }
 

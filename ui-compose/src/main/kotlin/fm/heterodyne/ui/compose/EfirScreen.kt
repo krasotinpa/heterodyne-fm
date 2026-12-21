@@ -14,14 +14,16 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -32,9 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -121,6 +123,10 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         fun panelDp(value: Int) = (value * scale).dp
         val colors = LocalAppearanceColors.current
         val frame = RoundedCornerShape(panelDp(15))
+        val rimWidth = panelDp(9)
+        val seamInset = panelDp(4)
+        // The decorative seam shares the existing rim width at fractional densities.
+        val innerInset = with(LocalDensity.current) { (rimWidth.roundToPx() - seamInset.roundToPx()).toDp() }
         val inset = panelDp(22)
         val verticalInset = if (maxHeight < 520.dp) panelDp(16) else inset
         val gap = panelDp(14)
@@ -214,24 +220,32 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             }
         }
         Column(Modifier.fillMaxSize().clip(frame)
-            .background(colors["edge"])
-            .padding(panelDp(9))
-            .clip(RoundedCornerShape(panelDp(6)))
-            .background(Brush.verticalGradient(listOf(
-                lerp(Background, Color.White, .04f),
-                lerp(Background, Color.Black, .10f))))
-            .padding(horizontal = inset - panelDp(9), vertical = verticalInset - panelDp(9)),
+            .satinPanel(colors)
+            .border(panelDp(2), colors["edge"], frame)
+            .padding(seamInset)
+            .border(panelDp(1), colors["shadow"], RoundedCornerShape(panelDp(11)))
+            .padding(innerInset)
+            .padding(horizontal = inset - rimWidth, vertical = verticalInset - rimWidth),
             verticalArrangement = Arrangement.spacedBy(spacing)) {
-            Column(Modifier.fillMaxWidth().height(topHeight).testTag("efir-topbar")) {
+            Column(Modifier.fillMaxWidth().height(topHeight).testTag("efir-topbar")
+                .drawWithContent {
+                    drawContent()
+                    val y = size.height + spacing.toPx() / 2
+                    drawLine(colors["shadow"], Offset(-inset.toPx(), y),
+                        Offset(size.width + inset.toPx(), y), 1.dp.toPx())
+                }) {
                 Row(Modifier.fillMaxWidth().weight(1f).padding(start = panelDp(6)),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(panelDp(16).coerceAtLeast(16.dp))) {
                     val frequencySize = (77 * scale).coerceAtLeast(54f)
-                    val frequencyInk = if (faded) colors["disabledText"] else bandScaleInk(colors)
+                    val frequencyInk = if (faded) colors["disabledText"] else colors["readout"]
                     Row(Modifier.widthIn(min = panelDp(if (windowWidth < 1100f) 226 else 268)), horizontalArrangement = Arrangement.spacedBy(panelDp(9))) {
                         BasicText(displayed?.frequencyKhz?.let(::frequencyText) ?: "—",
                             Modifier.testTag("efir-frequency").alignByBaseline(), maxLines = 1,
                             style = designTextStyle("freq", frequencyInk)
-                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-3 * scale).sp))
+                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-4 * scale).sp,
+                                    shadow = if (!faded && colors.theme == ResolvedTheme.Dark) {
+                                        Shadow(colors["lamp"].copy(alpha = .46f), blurRadius = 9f)
+                                    } else null))
                         if (displayed != null) {
                             BasicText("МГц", Modifier.alignByBaseline(), maxLines = 1,
                                 style = designTextStyle("efirStatus", frequencyInk)
@@ -353,7 +367,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         }
                     }
                     Column(Modifier.fillMaxWidth().weight(1f)) {
-                        val headingStyle = designTextStyle("efirLabel", panelInk(colors, "muted"))
+                        val headingStyle = designTextStyle("efirLabel", colors["muted"])
                             .copy(fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight(550)).scaled(cardScale)
                         Row(Modifier.fillMaxWidth().height(heading).padding(top = panelDp(2)),
                             horizontalArrangement = Arrangement.spacedBy(plateGap)) {
@@ -479,8 +493,8 @@ private fun StationRibbon(entries: List<StationView>, transition: TuningView,
         ?: transition.confirmed?.frequencyKhz
     val density = LocalDensity.current
     val colors = LocalAppearanceColors.current
-    val track = panelInk(colors, "edge").copy(alpha = .52f)
-    val thumb = panelInk(colors, "accentText")
+    val track = colors["edge"].copy(alpha = .52f)
+    val thumb = colors["accentText"]
     LaunchedEffect(target, entries, width, gap, density) {
         val index = entries.indexOfFirst { it.frequencyKhz == target }
         if (index >= 0) {
@@ -499,27 +513,26 @@ private fun StationRibbon(entries: List<StationView>, transition: TuningView,
     // Refresh cached lazy item measurements when the scaled key dimensions change.
     key(width, height) {
         LazyRow(modifier.testTag("station-ribbon")
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .clip(RoundedCornerShape(8.dp * scale))
+            .background(colors["ribbon"])
             .drawWithContent {
                 drawContent()
-                val fade = (38.dp * scale).toPx()
-                if (list.canScrollBackward) drawRect(
-                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, fade),
-                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = BlendMode.DstIn)
-                if (list.canScrollForward) drawRect(
-                    Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - fade, size.width),
-                    topLeft = androidx.compose.ui.geometry.Offset(size.width - fade, 0f),
-                    size = androidx.compose.ui.geometry.Size(fade, size.height), blendMode = BlendMode.DstIn)
                 val stride = width.roundToPx() + gap.roundToPx()
                 val total = stride * entries.size - gap.roundToPx()
-                if (total > size.width) {
+                if (total > size.width && size.width > 0) {
+                    val fade = (55.dp * scale).toPx().coerceAtMost(size.width / 2)
+                    drawRect(Brush.horizontalGradient(listOf(ribbonEdgeShade, Color.Transparent),
+                        startX = 0f, endX = fade), size = Size(fade, size.height))
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, ribbonEdgeShade),
+                        startX = size.width - fade, endX = size.width),
+                        topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height))
                     val position = list.firstVisibleItemIndex * stride + list.firstVisibleItemScrollOffset
                     val stroke = (3.dp * scale).toPx()
                     val y = size.height - stroke / 2
-                    drawLine(track, androidx.compose.ui.geometry.Offset(0f, y),
-                        androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = stroke)
-                    drawLine(thumb, androidx.compose.ui.geometry.Offset(size.width * position / total, y),
-                        androidx.compose.ui.geometry.Offset(size.width * (position + size.width) / total, y), strokeWidth = stroke)
+                    drawLine(track, Offset(0f, y),
+                        Offset(size.width, y), strokeWidth = stroke)
+                    drawLine(thumb, Offset(size.width * position / total, y),
+                        Offset(size.width * (position + size.width) / total, y), strokeWidth = stroke)
                 }
             }, state = list, horizontalArrangement = Arrangement.spacedBy(gap)) {
             itemsIndexed(entries, key = { _, it -> "${it.frequencyKhz}" }) { index, entry ->
@@ -540,22 +553,7 @@ private fun StationPlate(name: String?, frequencyKhz: Int, number: Int?, transit
     val faded = current && transition.phase in listOf(TuningPhase.Unconfirmed, TuningPhase.Unresponsive, TuningPhase.Disconnected)
     Control(title, connected, select, modifier, selected = current || target, waiting = target,
         label = EfirLabel.Plate(frequencyText(frequencyKhz), number, duplicate),
-        faded = faded, outlined = number == null && current && connected && !faded, panelScale = scale)
-}
-
-internal fun panelInk(colors: AppearanceColors, token: String): Color {
-    if (colors.palette != Palette.Amber) return colors[token]
-    val day = colors.theme == ResolvedTheme.Light
-    return when (token) {
-        "bg" -> Color(if (day) 0xFFDACDB4 else 0xFF352F25)
-        "surface2" -> Color(if (day) 0xFFF8EFD9 else 0xFF474235)
-        "text" -> Color(if (day) 0xFF2C271D else 0xFFFFF3D4)
-        "muted" -> Color(if (day) 0xFF595244 else 0xFFD2C7AF)
-        "edge" -> Color(if (day) 0xFF685839 else 0xFFA39572)
-        "accent", "accentText" -> bandScaleInk(colors)
-        "onAccent" -> Color(if (day) 0xFFFFF9E6 else 0xFF292114)
-        else -> colors[token]
-    }
+        faded = faded, panelScale = scale)
 }
 
 private fun cardTextStyle(size: Int, weight: Int, color: Color, scale: Float) =
@@ -586,92 +584,82 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
     val shape = RoundedCornerShape(cardRadius)
     val interactions = remember { MutableInteractionSource() }
     val interactionPressed by interactions.collectIsPressedAsState()
+    val focused by interactions.collectIsFocusedAsState()
     var touching by remember { mutableStateOf(false) }
     val pressed = enabled && (touching || interactionPressed)
     val switcher = label == EfirLabel.Switcher
     val selectionOption = label == EfirLabel.SelectionOption
     val plate = label as? EfirLabel.Plate
     val catalogPlate = plate != null && plate.number == null
-    val memoryKey = switcher || plate?.number != null
-    val stationKey = memoryKey || catalogPlate
-    val raisedKey = panelKey && !catalogPlate
-    val insetKey = memoryKey && selected
-    val pressedPlate = pressed && plate != null
+    val recessed = waiting || plate != null && selected
+    val raisedKey = panelKey && !settings && !recessed
     val highlighted = settingsContent != null && selected && enabled && !settings
     val outlinedSelection = outlined && selected && enabled
     val foregroundToken = when {
-        waiting && pressed -> "text"
-        highlighted || outlinedSelection && (!panelKey || catalogPlate) || waiting && enabled -> "accentText"
-        panelKey && playback != null && enabled -> "text"
+        !enabled || faded -> "disabledText"
+        waiting || plate?.duplicate == true && selected -> "text"
+        highlighted || outlinedSelection && !panelKey -> "accentText"
+        panelKey && playback != null -> "text"
         else -> tokens.foreground
     }
-    val foreground = if (stationKey || settings) panelInk(colors, foregroundToken) else colors[foregroundToken]
+    val foreground = colors[foregroundToken]
     val background = when {
         highlighted -> colors["accentSoft"]
-        stationKey && (!enabled || faded) -> colors["surface"]
-        catalogPlate && selected && !waiting -> colors["surface"]
-        catalogPlate && !waiting -> lerp(panelInk(colors, "bg"), panelInk(colors, "surface2"), .62f)
-        memoryKey && !waiting -> panelInk(colors, if (selected) "accent" else "surface2")
-        settings && enabled -> panelInk(colors, if (selected) "accent" else "surface2")
-        else -> colors[controlBackgroundToken(enabled, selected && playback == null, waiting, outlined && !panelKey, faded)]
+        waiting && enabled -> colors["surface2"]
+        plate?.duplicate == true && selected && enabled && !faded -> colors["duplicate"]
+        else -> colors[controlBackgroundToken(enabled, selected && playback == null,
+            outlined = outlined && !panelKey, faded = faded)]
     }
-    val overlay = remember {
-        val values = DesignTokens.values.getValue("state.pressed.overlay").removePrefix("rgba(").removeSuffix(")").split(',').map { it.toFloat() }
-        Color(values[0] / 255f, values[1] / 255f, values[2] / 255f, values[3])
-    }
+    val ceramic = raisedKey && enabled && !faded
     Box(modifier.then(if (settings && settingsContent == null) Modifier.width(IntrinsicSize.Max) else Modifier)
         .defaultMinSize(minWidth = tokenDp("size.touch.min"), minHeight = tokenDp(if (settings) "size.settings.target" else "size.touch.min"))
         .graphicsLayer {
-            if (pressed) {
+            if (pressed && plate == null) {
                 scaleX = DesignTokens.number("state.pressed.scale")
                 scaleY = scaleX
                 translationY = tokenDp("state.pressed.offsetY").toPx()
             }
         }
-        .then(if (raisedKey && !pressed) Modifier.drawWithContent {
-            val depth = (if (insetKey) 1.dp else 4.dp).toPx() * keyScale
-            drawRoundRect(Color.Black.copy(alpha = .27f), topLeft = androidx.compose.ui.geometry.Offset(0f, depth),
-                size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(cardRadius.toPx()))
+        .then(if (ceramic && !pressed) Modifier.drawWithContent {
+            val lip = 3.dp.toPx() * keyScale
+            drawRoundRect(colors["shadow"], Offset(1.dp.toPx(), lip),
+                size, CornerRadius(cardRadius.toPx()))
             drawContent()
         } else Modifier)
-        .then(if (raisedKey && !pressed) Modifier.shadow((4.dp * keyScale), shape) else Modifier)
         .clip(shape)
         .then(when {
-            catalogPlate && outlined -> Modifier.border(2.dp * keyScale, foreground, shape)
-            catalogPlate -> Modifier.border(1.dp * keyScale, Color.White.copy(alpha = .06f), shape)
-            memoryKey && !selected -> Modifier.border(1.dp * keyScale, panelInk(colors, "edge").copy(alpha = .52f), shape)
-            !stationKey && panelKey && !outlined -> Modifier.border(1.dp, colors["edge"].copy(alpha = .58f), shape)
-            !stationKey && outlined -> Modifier.border(tokenDp("line.stroke"),
-                colors[if (outlinedSelection || panelKey && enabled) "accentText" else if (enabled) "edge" else "disabledText"], shape)
+            ceramic && !pressed -> Modifier.ceramicSurface(background, colors, keyScale)
+            plate != null && selected && !waiting && !plate.duplicate && enabled && !faded ->
+                Modifier.selectedCeramic(colors)
+            else -> Modifier.background(background, shape)
+        })
+        .then(when {
+            recessed -> Modifier
+            outlined -> Modifier.border(tokenDp("line.stroke"),
+                colors[if ((outlinedSelection || panelKey) && enabled) "accentText" else "edge"], shape)
+            panelKey || settings -> Modifier.border(1.dp, colors["edge"], shape)
             else -> Modifier
         })
         .then(if (highlighted) Modifier.border(tokenDp("line.stroke"), foreground, shape) else Modifier)
-        .background(background, shape)
         .drawWithContent {
-            if (raisedKey && !pressed) {
-                val depth = (if (insetKey) 6.dp else 2.dp).toPx() * keyScale
-                drawRect(Brush.verticalGradient(
-                    listOf(if (insetKey) Color.Black.copy(alpha = .20f) else Color.White.copy(alpha = .12f), Color.Transparent),
-                    endY = depth), size = androidx.compose.ui.geometry.Size(size.width, depth))
+            if (recessed || pressed) {
+                val depth = 7.dp.toPx() * keyScale
+                drawRect(Brush.verticalGradient(listOf(colors["shadow"], Color.Transparent), endY = depth),
+                    size = Size(size.width, depth))
+                val lip = 2.dp.toPx() * keyScale
+                drawRect(Color.White.copy(alpha = if (waiting) .15f else .24f),
+                    topLeft = Offset(0f, size.height - lip),
+                    size = Size(size.width, lip))
             }
-            val tintBackground = pressedPlate || playback != null || switcher
-            if (pressed && tintBackground) drawRect(overlay)
+            if (pressed) drawRect(pressedCeramic(colors))
             drawContent()
-            if (waiting && enabled) {
-                val stroke = tokenDp("line.stroke").toPx()
-                drawRoundRect(colors["accentText"], topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cardRadius.toPx()),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke,
-                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(tokenDp("space.plateGap").toPx(), tokenDp("space.plateGap").toPx()))))
-            }
-            if (pressed) {
-                if (!tintBackground) drawRect(overlay)
-                val ring = tokenDp("state.pressed.ring").toPx()
-                drawRoundRect(foreground, topLeft = androidx.compose.ui.geometry.Offset(ring / 2, ring / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - ring, size.height - ring),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cardRadius.toPx()),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(ring))
+            if (focused || pressed && !waiting) {
+                val ring = tokenDp(if (focused) "line.focus" else "state.pressed.ring").toPx()
+                val inset = if (focused) 4.dp.toPx() else ring / 2
+                drawRoundRect(foreground, topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2, size.height - inset * 2),
+                    cornerRadius = CornerRadius((cardRadius.toPx() - inset).coerceAtLeast(0f)),
+                    style = Stroke(ring))
             }
         }
         .semantics {
@@ -719,7 +707,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             val left = text.contains("◀")
             val icon = if (stationButton) if (left) "◀" else "▶" else if (left) "−" else "+"
             val iconSize = (DesignTokens.number("size.icon.xl") * keyScale).sp
-            BasicText(icon, style = designTextStyle("band", if (enabled) colors["accentText"] else foreground)
+            BasicText(icon, style = designTextStyle("band", foreground)
                 .copy(fontSize = iconSize, lineHeight = iconSize))
             val labelStyle = designTextStyle("efirLabel", foreground)
             val fittedLabel = if (LocalDensity.current.fontScale > 1f && keyScale == 1f) labelStyle.copy(fontSize = 17.sp) else labelStyle
@@ -731,10 +719,10 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 if (parkLargeIcon) "size.parkButton.iconBoxLarge" else "size.parkButton.iconBox") * keyScale)
                 .testTag("park-icon")) {
                 val unit = size.minDimension / 36f
-                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2f * unit)
-                drawRoundRect(foreground, topLeft = androidx.compose.ui.geometry.Offset(unit, unit),
-                    size = androidx.compose.ui.geometry.Size(size.width - 2 * unit, size.height - 2 * unit),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f * unit), style = stroke)
+                val stroke = Stroke(2f * unit)
+                drawRoundRect(foreground, topLeft = Offset(unit, unit),
+                    size = Size(size.width - 2 * unit, size.height - 2 * unit),
+                    cornerRadius = CornerRadius(8f * unit), style = stroke)
                 val p = androidx.compose.ui.graphics.Path().apply {
                     moveTo(14f * unit, 26f * unit)
                     lineTo(14f * unit, 10f * unit)
@@ -742,7 +730,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                     cubicTo(28f * unit, 10f * unit, 28f * unit, 20f * unit, 20f * unit, 20f * unit)
                     lineTo(14f * unit, 20f * unit)
                 }
-                drawPath(p, foreground, style = androidx.compose.ui.graphics.drawscope.Stroke(3f * unit))
+                drawPath(p, foreground, style = Stroke(3f * unit))
             }
             if (parkShowLabel) {
                 val largeText = LocalDensity.current.fontScale > 1f
@@ -755,7 +743,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
                 BasicText("Подборка ▾", style = cardTextStyle(17, 550,
-                    if (enabled) panelInk(colors, "muted") else foreground, keyScale), maxLines = 1)
+                    if (enabled) colors["muted"] else foreground, keyScale), maxLines = 1)
                 BasicText(text.substringAfter(": "), style = cardTextStyle(19, 600, foreground, keyScale),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -774,7 +762,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
                 Column(Modifier.fillMaxWidth().clearAndSetSemantics {
                     this[androidx.compose.ui.semantics.SemanticsProperties.Text] =
                         listOf(AnnotatedString("$number · $text"), AnnotatedString(plate.frequency))
-                }, verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
+                }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
                     BasicText(text, style = cardTextStyle(23, 580, foreground, keyScale),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(prefix + plate.frequency, style = digits, maxLines = 1)

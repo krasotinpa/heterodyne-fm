@@ -11,10 +11,9 @@ internal fun controlColorTokens(enabled: Boolean, selected: Boolean): ControlCol
 }
 
 internal fun controlBackgroundToken(enabled: Boolean, selected: Boolean = false,
-                                    waiting: Boolean = false, outlined: Boolean = false,
+                                    outlined: Boolean = false,
                                     faded: Boolean = false): String = when {
     outlined -> "bg"
-    waiting && enabled -> "accentSoft"
     else -> controlColorTokens(enabled && !faded, selected).background
 }
 

@@ -27,10 +27,10 @@ import androidx.compose.ui.semantics.semantics
 internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: Boolean, faded: Boolean,
                               modifier: Modifier = Modifier, saved: Boolean = false, flagShiftPx: Int = 0, scaleHeight: Dp) {
     val colors = LocalAppearanceColors.current
-    val ink = if (faded) colors["disabledText"] else bandScaleInk(colors)
+    val ink = if (faded) colors["disabledText"] else colors["accentText"]
     val title = frequencyText(frequencyKhz)
     Box(modifier.size(tokenDp("size.scale.marker.width"),
-        if (marker == ScaleMarker.Pin) scaleHeight * (92f / 145f) else tokenDp("size.scale.marker.height"))
+        if (marker == ScaleMarker.Pin) scaleHeight * (121f / 145f) else tokenDp("size.scale.marker.height"))
         .semantics { contentDescription = "${if (outline) "Цель" else if (saved) "Сохранённая Станция" else "Подтверждённая Станция"} $title" }) {
         Canvas(Modifier.fillMaxSize().testTag("scale-marker-${marker.name}-${if (outline) "outline" else "filled"}")) {
             fun px(name: String) = tokenDp("size.scale.marker.$name").toPx()
@@ -58,14 +58,15 @@ internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: B
                     if (!faded && !outline && colors.theme == ResolvedTheme.Dark) {
                         val glow = ink.copy(alpha = .24f)
                         drawPath(head, glow, style = Stroke(5.dp.toPx()))
-                        drawLine(glow, Offset(x, stemTop), Offset(x, bottom), 8.dp.toPx())
+                        drawLine(glow, Offset(x, stemTop), Offset(x, bottom * .39f), 8.dp.toPx())
                     }
                     drawPath(head, ink, style = style)
                     if (outline) {
                         drawLine(ink, Offset(x, headHeight), Offset(x, bottom), 2.dp.toPx(),
                             pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
                     } else {
-                        drawLine(ink, Offset(x, stemTop), Offset(x, bottom), 4.dp.toPx())
+                        drawLine(ink, Offset(x, stemTop), Offset(x, bottom * .39f), 3.dp.toPx())
+                        drawLine(ink, Offset(x, bottom * .63f), Offset(x, bottom), 4.dp.toPx())
                     }
                 }
                 ScaleMarker.Flag -> {
@@ -125,8 +126,3 @@ internal fun ScaleMarkerShape(marker: ScaleMarker, frequencyKhz: Int, outline: B
         }
     }
 }
-
-internal fun bandScaleInk(colors: AppearanceColors): Color =
-    if (colors.palette == Palette.Amber) {
-        Color(if (colors.theme == ResolvedTheme.Dark) 0xFFFFCA73 else 0xFF873C0C)
-    } else colors["accentText"]

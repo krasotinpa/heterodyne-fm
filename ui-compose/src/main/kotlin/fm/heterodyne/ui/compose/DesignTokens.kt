@@ -1,6 +1,7 @@
 package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
+import androidx.compose.ui.graphics.Color
 
 /** Approved design v1 values. Parity with tokens.json is checked by DesignTokensTest. */
 internal object DesignTokens {
@@ -475,6 +476,36 @@ internal object DesignTokens {
     )
 
     fun number(path: String): Float = values.getValue(path).toFloat()
+    // Traveller R2 v4. The v1 tokens above remain the source for the historical kit.
+    private val precisionAmber = mapOf(
+        ResolvedTheme.Light to mapOf(
+            "bg" to Color(0xFFCDC2AD), "surface" to Color(0xFFF6E8C7),
+            "surface2" to Color(0xFFF0E7D6), "edge" to Color(0xFF685B44),
+            "text" to Color(0xFF29251F), "muted" to Color(0xFF514638),
+            "mark" to Color(0xFF685B44), "disabledText" to Color(0xFF514638),
+            "danger" to Color(0xFF8A2014), "dangerBg" to Color(0xFFFBE4E1),
+            "accent" to Color(0xFF7B451B), "onAccent" to Color(0xFFFFF6E5),
+            "accentText" to Color(0xFF6C3915), "accentSoft" to Color(0xFFF6E3C4),
+            "duplicate" to Color(0xFFD4C1A7), "ribbon" to Color(0xFF3B2E20),
+            "shadow" to Color(0x555B3515), "readout" to Color(0xFF29251F),
+            "ruler" to Color(0xFF29251F), "lamp" to Color(0xFFEB8400),
+        ),
+        ResolvedTheme.Dark to mapOf(
+            "bg" to Color(0xFF2D2924), "surface" to Color(0xFF1A1A16),
+            "surface2" to Color(0xFF39352E), "edge" to Color(0xFF9C8D74),
+            "text" to Color(0xFFF3EADD), "muted" to Color(0xFFCCC1AA),
+            "mark" to Color(0xFF9C8D74), "disabledText" to Color(0xFFCCC1AA),
+            "danger" to Color(0xFFFFB1A2), "dangerBg" to Color(0xFF3A1C18),
+            "accent" to Color(0xFFF3B761), "onAccent" to Color(0xFF241D15),
+            "accentText" to Color(0xFFF3B761), "accentSoft" to Color(0xFF3B2A12),
+            "duplicate" to Color(0xFF615039), "ribbon" to Color(0xFF1E1A15),
+            "shadow" to Color(0x88000000), "readout" to Color(0xFFFFCE83),
+            "ruler" to Color(0xFFFFBE57), "lamp" to Color(0xFFFFB341),
+        ),
+    )
+
+    fun precisionAmber(theme: ResolvedTheme, name: String): Color = precisionAmber.getValue(theme).getValue(name)
+
     fun color(palette: Palette, theme: ResolvedTheme, name: String): String =
         values.getValue("color.palettes.${palette.name.lowercase()}.${theme.name.lowercase()}.$name")
 }

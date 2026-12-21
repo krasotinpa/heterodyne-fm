@@ -283,9 +283,6 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         SettingsRow("Тема") {
                             SettingsOptions(ThemeChoice.entries, { it.title }, { it == settings.theme }, { setting(SettingChange.Theme(it)) }, enabled = canSet)
                         }
-                        SettingsRow("Палитра") {
-                            SettingsOptions(Palette.entries, { it.title }, { it == settings.palette }, { setting(SettingChange.PaletteChoice(it)) }, columns = 2, enabled = canSet)
-                        }
                         SettingsRow("Отметка на шкале") {
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
                                 val gap = tokenDp("size.settings.gap")
@@ -305,7 +302,7 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                     }
                                 }
                             }
-                            ParkingNote("Образец · ${settings.palette.title} · ${settings.scaleMarker.title}")
+                            ParkingNote("Образец · ${settings.scaleMarker.title}")
                             BandScale(emptyList(), emptyList(), TuningView(
                                 confirmed = StationView(97700, null), targetKhz = null, saved = null,
                                 phase = TuningPhase.Idle, pause = null, wheelSeekHintSeconds = null),

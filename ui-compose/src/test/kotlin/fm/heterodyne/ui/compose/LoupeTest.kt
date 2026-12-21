@@ -4,6 +4,8 @@ import fm.heterodyne.ui.contract.*
 
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -119,6 +121,130 @@ class LoupeTest {
         compose.runOnIdle { snapshot.value = snapshot.value.copy(phase = TuningPhase.Idle); error.value = DataIssue.LoadFailed }
         rejected()
     }
+    @Test fun keyboardPreviewCommitsOnceAndNeverChangesTheFrequencyWithArrowsOrEscape() {
+        val selections = mutableListOf<StationRef>()
+        show(selected = { selections.add(it) }, playing = true)
+        val scale = compose.onNodeWithTag("band-scale")
+        fun key(key: Key) = scale.performKeyInput { pressKey(key) }
+        key(Key.Tab)
+        scale.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("band-scale-preview-target").assertExists()
+        compose.onNodeWithTag("efir-frequency").assertTextEquals("87,5")
+        assertTrue(selections.isEmpty())
+        key(Key.Escape)
+        compose.onNodeWithTag("band-scale-preview-target").assertDoesNotExist()
+        key(Key.Enter)
+        assertTrue(selections.isEmpty())
+        key(Key.DirectionRight)
+        key(Key.DirectionRight)
+        key(Key.Enter)
+        key(Key.Enter)
+        assertEquals(listOf(StationRef.Catalog("s2")), selections)
+    }
+
+    @Test fun keyboardPreviewClearsOnLossOfFocusOrAdmissionAndCannotCommitLater() {
+        val transition = mutableStateOf(tuning(confirmed = station(87500)))
+        val selections = mutableListOf<StationRef>()
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(catalog = stations), transition.value, playing = true), {
+                if (it is RadioAction.SelectStation) selections.add(it.ref)
+            })
+        }
+        val scale = compose.onNodeWithTag("band-scale")
+        fun key(key: Key) = scale.performKeyInput { pressKey(key) }
+        key(Key.Tab)
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("band-scale-preview-target").assertExists()
+        compose.onNodeWithText("Стоп").performSemanticsAction(SemanticsActions.RequestFocus)
+        scale.assertIsNotFocused()
+        compose.onNodeWithTag("band-scale-preview-target").assertDoesNotExist()
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        key(Key.Enter)
+        key(Key.DirectionRight)
+        compose.onNodeWithTag("band-scale-preview-target").assertExists()
+        compose.runOnIdle { transition.value = transition.value.copy(phase = TuningPhase.Seeking) }
+        compose.onNodeWithTag("band-scale-preview-target").assertDoesNotExist()
+        scale.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.RequestFocus))
+        compose.runOnIdle { transition.value = transition.value.copy(phase = TuningPhase.Idle) }
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        key(Key.Enter)
+        assertTrue(selections.isEmpty())
+    }
+
+    @Test fun keyboardDoesNotOfferOppositeDirectionAtEitherEdgeOfTheCatalog() {
+        val catalog = listOf(
+            CatalogStationView("a", 90300, "Первая"),
+            CatalogStationView("b", 104500, "Последняя"),
+        )
+        val confirmed = mutableStateOf(station(87500))
+        val selected = mutableListOf<StationRef>()
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(catalog = catalog), tuning(confirmed = confirmed.value), playing = true), {
+                if (it is RadioAction.SelectStation) selected.add(it.ref)
+            })
+        }
+        val scale = compose.onNodeWithTag("band-scale")
+        fun key(key: Key) = scale.performKeyInput { pressKey(key) }
+        key(Key.Tab)
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        for ((khz, direction) in listOf(87500 to Key.DirectionLeft, 108000 to Key.DirectionRight)) {
+            compose.runOnIdle { confirmed.value = station(khz) }
+            key(direction)
+            compose.onNodeWithTag("band-scale-preview-target").assertDoesNotExist()
+            key(Key.Enter)
+            assertTrue(selected.isEmpty())
+        }
+    }
+
+    @Test fun enterOnTheConfirmedStationStartsOnceOnlyAfterAnUncancelledPreview() {
+        val transition = mutableStateOf(tuning(confirmed = station(87500)))
+        val commands = mutableListOf<RadioAction>()
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(catalog = stations), transition.value), commands::add)
+        }
+        val scale = compose.onNodeWithTag("band-scale")
+        fun key(key: Key) = scale.performKeyInput { pressKey(key) }
+        fun previewConfirmed() {
+            key(Key.DirectionRight)
+            key(Key.DirectionLeft)
+            compose.onNodeWithTag("band-scale-preview-target").assertExists()
+        }
+        key(Key.Tab)
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        previewConfirmed()
+        key(Key.Escape)
+        key(Key.Enter)
+        assertTrue(commands.isEmpty())
+        previewConfirmed()
+        compose.runOnIdle { transition.value = transition.value.copy(phase = TuningPhase.Seeking) }
+        compose.runOnIdle { transition.value = transition.value.copy(phase = TuningPhase.Idle) }
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        key(Key.Enter)
+        assertTrue(commands.isEmpty())
+        previewConfirmed()
+        key(Key.Enter)
+        key(Key.Enter)
+        assertEquals(listOf(RadioAction.Start), commands)
+    }
+
+    @Test fun escapeCancelsHeldTouchEvenIfTheFingerMovesBackOntoAStation() {
+        val selections = mutableListOf<StationRef>()
+        show(selected = { selections.add(it) }, playing = true)
+        val scale = compose.onNodeWithTag("band-scale")
+        scale.performKeyInput { pressKey(Key.Tab) }
+        scale.performSemanticsAction(SemanticsActions.RequestFocus)
+        scale.performTouchInput { down(center) }
+        compose.onNodeWithTag("loupe").assertIsDisplayed()
+        scale.performKeyInput { pressKey(Key.Tab) }
+        scale.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        scale.performKeyInput { pressKey(Key.Escape) }
+        compose.onNodeWithTag("loupe").assertDoesNotExist()
+        scale.performTouchInput { moveBy(Offset(12f, 0f)); up() }
+        assertTrue(selections.isEmpty())
+    }
+
     @Test fun missingConfirmedFmHasNoLoupe() {
         show(confirmed = null)
         compose.onNodeWithTag("band-scale").performTouchInput { down(center) }

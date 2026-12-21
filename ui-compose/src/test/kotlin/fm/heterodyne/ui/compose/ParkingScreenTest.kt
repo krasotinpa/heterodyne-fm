@@ -704,7 +704,7 @@ class ParkingScreenTest {
     @Test fun settingsSelectTransitionSignal() {
         val method = mutableStateOf(SignalChoice.Tone)
         compose.setContent {
-            HeterodyneTheme(ResolvedTheme.Dark, Palette.Coral) {
+            HeterodyneTheme(ResolvedTheme.Dark) {
                 ParkingScreen(parking(settings = sampleSettings.copy(transitionSignal = method.value))) { action ->
                 val change = (action as? RadioAction.ChangeSetting)?.change
                 if (change is SettingChange.TransitionSignal) method.value = change.value
@@ -754,31 +754,41 @@ class ParkingScreenTest {
         compose.onNodeWithText("Нет приложения для открытия ссылки").assertIsDisplayed()
     }
 
-    @Test fun settingsSelectThemeAndPaletteWithoutReopeningScreen() {
+    @Test fun appearanceKeepsThemeAndMarkerActionsWithoutExposingTheSavedPalette() {
         val theme = mutableStateOf(ThemeChoice.Auto)
-        val palette = mutableStateOf(Palette.Coral)
+        val marker = mutableStateOf(ScaleMarker.Pin)
+        val savedPalette = mutableStateOf(Palette.Coral)
+        val changes = mutableListOf<SettingChange>()
         compose.setContent {
-            HeterodyneTheme(ResolvedTheme.Dark, palette.value) {
-                ParkingScreen(parking(settings = sampleSettings.copy(theme = theme.value, palette = palette.value))) { action ->
-                    when (val change = (action as? RadioAction.ChangeSetting)?.change) {
-                        is SettingChange.Theme -> theme.value = change.value
-                        is SettingChange.PaletteChoice -> palette.value = change.value
+            RadioSnapshot(parking(settings = sampleSettings.copy(
+                theme = theme.value, scaleMarker = marker.value, palette = savedPalette.value,
+            )), { action ->
+                (action as? RadioAction.ChangeSetting)?.change?.let {
+                    changes.add(it)
+                    when (it) {
+                        is SettingChange.Theme -> theme.value = it.value
+                        is SettingChange.Marker -> marker.value = it.value
                         else -> Unit
                     }
                 }
-            }
+            })
         }
         compose.onNodeWithText("Вид").performClick()
         compose.onNode(hasText("Вид") and hasClickAction()).assertIsSelected()
         compose.onNodeWithText("Авто").performScrollTo().assertIsSelected()
-        compose.onNodeWithText("Коралл").performScrollTo().assertIsSelected()
+        for (palette in Palette.entries) {
+            compose.runOnIdle { savedPalette.value = palette }
+            (listOf("Палитра") + Palette.entries.map { it.title }).forEach {
+                compose.onNodeWithText(it, substring = true, useUnmergedTree = true).assertDoesNotExist()
+            }
+        }
         compose.onNodeWithText("Светлая").performScrollTo().performClick()
-        compose.onNodeWithText("Слива").performScrollTo().performClick()
+        compose.onNodeWithText("Игла").performScrollTo().performClick()
         compose.onNodeWithText("Светлая").assertIsSelected()
-        compose.onNodeWithText("Слива").assertIsSelected()
+        compose.onNodeWithText("Игла").assertIsSelected()
+        compose.onNodeWithText("Образец · Игла").performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(ThemeChoice.Light, theme.value)
-            assertEquals(Palette.Plum, palette.value)
+            assertEquals(listOf(SettingChange.Theme(ThemeChoice.Light), SettingChange.Marker(ScaleMarker.Needle)), changes)
         }
     }
 
