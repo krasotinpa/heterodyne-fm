@@ -1,15 +1,20 @@
 package fm.heterodyne.ui.sandbox
 
+import android.graphics.Bitmap
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import java.io.File
 import androidx.test.platform.app.InstrumentationRegistry
+import fm.heterodyne.ui.compose.LocalTravelSticker
+import fm.heterodyne.ui.compose.RadioSnapshot
+import fm.heterodyne.ui.contract.RadioAction
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 
 class TravelStickerTest {
     @get:Rule val ui = createAndroidComposeRule<SandboxActivity>()
@@ -55,6 +60,8 @@ class TravelStickerTest {
         capture("moving")
         next() // GPS unavailable
         if (fits) sticker.assertIsDisplayed() else sticker.assertDoesNotExist()
+        assertEquals(before, bounds())
+        capture("day-no-gps")
         next() // Dark
         if (fits) sticker.assertIsDisplayed() else sticker.assertDoesNotExist()
         capture("night")
@@ -76,6 +83,24 @@ class TravelStickerTest {
         next() // Receiver error
         tag("efir-status").assertIsDisplayed().assertTextEquals("Модуль не отвечает, переподключите USB")
         sticker.assertDoesNotExist()
+        if (fits) assertStickerSendsNoAction()
+    }
+
+    private fun assertStickerSendsNoAction() {
+        val actions = mutableListOf<RadioAction>()
+        val snapshot = ScriptedRadioUi(Scenario.TravelStickers).state.value
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                CompositionLocalProvider(LocalTravelSticker provides
+                    { width -> TravelSticker(width, snapshot.settings.resolvedTheme) }) {
+                    RadioSnapshot(snapshot, { actions.add(it) })
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("Реклама. Кофе в дорогу").performTouchInput { click() }
+        ui.runOnIdle { assertEquals(emptyList<RadioAction>(), actions) }
+        ui.onNodeWithText("Стоп").performClick()
+        ui.runOnIdle { assertEquals(listOf(RadioAction.Stop), actions) }
     }
 
     private fun capture(scene: String) {
