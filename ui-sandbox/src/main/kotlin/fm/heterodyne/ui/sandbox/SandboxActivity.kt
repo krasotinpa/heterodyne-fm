@@ -26,6 +26,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fm.heterodyne.ui.compose.LocalStaticRdsPreview
+import fm.heterodyne.ui.compose.LocalTravelSticker
 import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.FocusEffect
 import fm.heterodyne.ui.contract.ResolvedTheme
@@ -139,7 +140,12 @@ private fun Sandbox(session: SandboxSession) {
                         SandboxButton(choice.title) { session.start(choice); choosing = false }
                     }
                 }
-            } else CompositionLocalProvider(LocalStaticRdsPreview provides staticRds) {
+            } else CompositionLocalProvider(
+                LocalStaticRdsPreview provides staticRds,
+                LocalTravelSticker provides if (radio.sticker == StickerContent.Available) {
+                    { width -> TravelSticker(width, state.settings.resolvedTheme) }
+                } else null,
+            ) {
                 RadioContent(radio, Modifier.testTag("sandbox-radio"))
             }
         }

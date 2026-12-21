@@ -9,6 +9,8 @@ internal const val SEEK_SECONDS = 20
 
 internal class Cue(val label: String, val atMillis: Long? = null, val apply: ScriptedRadioUi.() -> Unit = {})
 
+internal enum class StickerContent { Empty, Loading, Available, Error, Offline }
+
 internal enum class Scenario(val title: String, vararg val cues: Cue) {
     Working("Приёмник работает",
         Cue("Старт") { act(RadioAction.Start) }, Cue("Стоп") { act(RadioAction.Stop) }),
@@ -33,6 +35,17 @@ internal enum class Scenario(val title: String, vararg val cues: Cue) {
         Cue("Выбрать другую Станцию") { act(RadioAction.TuneFrequency(second.frequencyKhz)) },
         Cue("Ответ", 30_000 + REPLY_MILLIS),
         Cue("Текст новой Станции") { showComparisonRds(nextStationRds) }),
+    TravelStickers("Стенд наклейки",
+        Cue("Загрузка") { sticker = StickerContent.Loading },
+        Cue("Показать наклейку") { sticker = StickerContent.Available },
+        Cue("Начать движение") { moving(true) },
+        Cue("Нет данных GPS") { moving(false, gpsAvailable = false) },
+        Cue("Тёмная тема") { theme(ThemeChoice.Dark) },
+        Cue("Ошибка наклейки") { sticker = StickerContent.Error },
+        Cue("Офлайн") { sticker = StickerContent.Offline },
+        Cue("Вернуть наклейку") { sticker = StickerContent.Available },
+        Cue("Передать RDS") { showComparisonRds(comparisonRds) },
+        Cue("Нет ответа от приёмника") { simulateNoReply() }),
     Themes("Светлая и тёмная Темы", Cue("Тёмная тема") { theme(ThemeChoice.Dark) }),
 }
 
@@ -75,19 +88,30 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
     val rdsScenario = scenario == Scenario.Rds || scenario == Scenario.RdsComparison
     val selected = if (rdsScenario) ReceiverOption(ReceiverId("rds-stand"), "Стенд RDS") else module
     val profiles = if (scenario == Scenario.Profiles) listOf(module, otherProfile) else listOf(selected)
-    val light = scenario == Scenario.Themes
+    val stickerScene = scenario == Scenario.TravelStickers
+    val light = scenario == Scenario.Themes || stickerScene
+    val mayak = StationView(97700, "Радио Маяк")
+    val stickerStations = listOf(mayak, StationView(90300, "Авторадио"), StationView(92000, "Москва FM"),
+        StationView(104500, "Волна"))
+    val stickerCatalog = stickerStations.take(3) + listOf(StationView(101200, "Орбита"), StationView(87500, "Бизнес FM"),
+        StationView(87900, "Like FM"), StationView(88300, "Ретро FM"), StationView(88700, "Юмор FM"))
     return RadioUiState(
         if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = scenario == Scenario.RdsComparison, ReceiverView(selected.id, profiles, Connection.Observing,
-            if (rdsScenario) setOf(Feature.Rds) else setOf(Feature.Seek)),
-        TuningView(first, null, first, TuningPhase.Idle, null, null, when (scenario) {
+            if (stickerScene) setOf(Feature.Rds, Feature.Seek) else if (rdsScenario) setOf(Feature.Rds) else setOf(Feature.Seek)),
+        TuningView(if (stickerScene) mayak else first, null, if (stickerScene) mayak else first, TuningPhase.Idle, null, null, when (scenario) {
             Scenario.Rds -> RdsTextView("MAYAK FM", "Концерт")
             Scenario.RdsComparison -> comparisonRds
             else -> null
         }),
-        PlaybackView(PlaybackStatus.Stopped, FocusEffect.None), cities,
+        PlaybackView(if (stickerScene) PlaybackStatus.Playing else PlaybackStatus.Stopped, FocusEffect.None),
+        if (stickerScene) stations.copy(
+            regionIndex = RegionIndex(listOf(RegionView("stand", "Москва", false, stationCount = stickerCatalog.size))),
+            selections = listOf(SelectionView("Основной", stickerStations)), activeSelectionName = "Основной",
+            catalog = stickerCatalog.map { CatalogStationView(it.frequencyKhz.toString(), it.frequencyKhz, requireNotNull(it.name)) },
+        ) else cities,
         SettingsView(if (light) ThemeChoice.Light else ThemeChoice.Dark, if (light) ResolvedTheme.Light else ResolvedTheme.Dark, Palette.Coral, true, false, ScaleMarker.Pin, false, SEEK_SECONDS, SignalChoice.Off,
-            gpsLock = scenario == Scenario.Motion || scenario == Scenario.Cities,
+            gpsLock = scenario == Scenario.Motion || scenario == Scenario.Cities || stickerScene,
             psDisplay = if (scenario == Scenario.RdsComparison) PsDisplay.Always else PsDisplay.Hidden),
-        DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null,
+        DiagnosticsView("UI Sandbox", scenario == Scenario.Motion, ExportState.Idle, null), emptySet(), null, null, gpsAvailable = stickerScene,
     )
 }

@@ -77,6 +77,9 @@ internal fun frequencyText(khz: Int) = "${khz / 1000},${khz % 1000 / 100}"
 /** Opt-in presentation experiment for synthetic snapshots in UI Sandbox. */
 val LocalStaticRdsPreview = staticCompositionLocalOf { false }
 
+/** Static content for the synthetic Sandbox scene. The product leaves the reserve empty. */
+val LocalTravelSticker = staticCompositionLocalOf<(@Composable (Dp) -> Unit)?> { null }
+
 @Composable
 internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, rejected: RejectReason? = null) {
     val blocked = state.moving && state.settings.gpsLock
@@ -200,7 +203,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             compact -> 193.dp
             else -> 259.dp * wideScale
         }
-        // Keep a useful text column before giving spare width to the future sticker.
+        // Keep a useful text column before giving spare width to the sticker.
         val reserve = preferredReserve.coerceAtMost(free - 160.dp)
             .takeIf { it >= 193.dp && !large && reason == null && actionError == null } ?: 0.dp
         val statusWidth = with(density) { textMeasurer.measure(status, statusStyle, maxLines = 1).size.width.toDp() }
@@ -316,7 +319,10 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             key(line) { RdsLine(line, rdsStyle) }
                         } else Spacer(Modifier.testTag("rds-reserved"))
                     }
-                    Spacer(Modifier.size(reserve, 1.dp).testTag("traveller-reserve"))
+                    Box(Modifier.size(reserve, keyHeight).testTag("traveller-reserve"),
+                        contentAlignment = Alignment.Center) {
+                        if (reserve > 0.dp && !separateStatus) LocalTravelSticker.current?.invoke(reserve)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(keyGap), verticalAlignment = Alignment.CenterVertically) {
                         PlaybackKey(state.playback.status, canPlay,
                             { send(playAction) }, Modifier.size(keyWidth, keyHeight).then(interrupt), wideScale)
