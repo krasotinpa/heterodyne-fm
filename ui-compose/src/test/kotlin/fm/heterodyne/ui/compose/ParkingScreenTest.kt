@@ -680,25 +680,18 @@ class ParkingScreenTest {
     }
     @get:Rule val compose = createComposeRule()
 
-    @Test fun settingsSelectParkButtonAppearanceImmediately() {
-        val label = mutableStateOf(true)
-        val large = mutableStateOf(false)
+    @Test fun settingsOmitParkButtonAppearanceInBothSemanticsTrees() {
+        val actions = mutableListOf<RadioAction>()
         compose.setContent {
-            ParkingScreen(parking(settings = sampleSettings.copy(parkShowLabel = label.value, parkLargeIcon = large.value))) { action ->
-                when (val change = (action as? RadioAction.ChangeSetting)?.change) {
-                    is SettingChange.ParkLabel -> label.value = change.show
-                    is SettingChange.ParkIcon -> large.value = change.large
-                    else -> Unit
-                }
-            }
+            ParkingScreen(parking(settings = sampleSettings.copy(parkShowLabel = false, parkLargeIcon = true))) { actions.add(it) }
         }
         compose.onNodeWithText("Вид").performClick()
-        compose.onNodeWithText("Кнопка «Стоянка»").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Выкл").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithText("Вкл").assertIsNotSelected()
-        compose.onNodeWithText("Крупный").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithText("Обычный").performClick().assertIsSelected()
-        compose.onNodeWithText("Вкл").performScrollTo().performClick().assertIsSelected()
+        for (unmerged in listOf(false, true)) {
+            listOf("Кнопка «Стоянка»", "Подпись", "Размер пиктограммы").forEach {
+                compose.onNodeWithText(it, useUnmergedTree = unmerged).assertDoesNotExist()
+            }
+        }
+        compose.runOnIdle { assertTrue(actions.isEmpty()) }
     }
 
     @Test fun settingsSelectTransitionSignal() {

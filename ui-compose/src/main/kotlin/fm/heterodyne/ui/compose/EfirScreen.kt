@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,6 +59,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,10 +67,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
-
-private val playbackPadding = 4.dp
-private val playbackIconSize = 10.dp
-private val playbackIconGap = 5.dp
 
 private val Background: Color @Composable get() = LocalAppearanceColors.current["bg"]
 private val Accent: Color @Composable get() = LocalAppearanceColors.current["accentText"]
@@ -128,7 +124,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         // The decorative seam shares the existing rim width at fractional densities.
         val innerInset = with(LocalDensity.current) { (rimWidth.roundToPx() - seamInset.roundToPx()).toDp() }
         val inset = panelDp(22)
-        val verticalInset = if (maxHeight < 520.dp) panelDp(16) else inset
+        val verticalInset = inset
         val gap = panelDp(14)
         val large = LocalDensity.current.fontScale > 1f
         val cardScale = scale.coerceAtLeast(.82f)
@@ -152,38 +148,63 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             TuningPhase.SeekIncomplete -> "Поиск не завершён"
             else -> seekHint
         }
-        val separateStatus = reason != null || (operation != null && maxWidth < 1500.dp)
-        val keyHeight = panelDp(80).coerceAtLeast(56.dp)
-        val keyScale = scale.coerceAtLeast(1f)
+        val density = LocalDensity.current
+        val wideScale = scale.coerceAtLeast(1f)
+        val compact = maxWidth < 1200.dp
+        val short = maxWidth < 1024.dp
+        val minimumTarget = maxOf(48.dp, with(density) { 48.toDp() })
+        val keyHeight = (if (compact) 76.dp else panelDp(80)).coerceAtLeast(maxOf(76.dp, minimumTarget))
+        val keyWidth = if (maxWidth < 600.dp) minimumTarget else keyHeight
+        val seekWidth = when {
+            maxWidth < 600.dp -> minimumTarget * 2
+            compact -> 160.dp
+            else -> 172.dp * wideScale
+        }.coerceAtLeast(minimumTarget * 2)
+        val keyGap = 6.dp * wideScale
+        val titleGap = 14.dp * wideScale
+        val keyScale = wideScale
+        val readoutWidth = when {
+            displayed == null -> 100.dp
+            maxWidth < 600.dp -> 130.dp
+            compact && large -> 294.dp
+            compact -> 226.dp
+            large -> 354.dp * wideScale
+            else -> 268.dp * wideScale
+        }
         val textMeasurer = rememberTextMeasurer()
-        val playbackLabelStyle = designTextStyle("efirLabel", colors["text"]).scaled(keyScale)
-        val playbackWidth = with(LocalDensity.current) {
-            val labelWidth = maxOf(
-                textMeasurer.measure("Старт", playbackLabelStyle, maxLines = 1).size.width,
-                textMeasurer.measure("Стоп", playbackLabelStyle, maxLines = 1).size.width,
-            )
-            val iconWidth = (playbackIconSize * keyScale).roundToPx() + (playbackIconGap * keyScale).roundToPx()
-            (labelWidth + iconWidth + 2 * playbackPadding.roundToPx()).toDp()
-        }.coerceAtLeast(maxOf(panelDp(120), 86.dp))
-        val seekWidth = (maxWidth / 1200 * tokenDp("size.seekGroup.width").value)
-            .coerceIn(212.dp, tokenDp("size.seekGroup.width") * keyScale)
-        val seekKeyWidth = (maxWidth / 1200 * tokenDp("size.seekButton.width").value)
-            .coerceIn(56.dp, tokenDp("size.seekButton.width") * keyScale)
-        val seekGap = tokenDp("space.plateGap") * keyScale
-        val titleScale = scale.coerceAtLeast(.82f)
-        val titleStyle = designTextStyle("efirTitle", colors["text"]).scaled(titleScale)
-        val rdsStyle = designTextStyle("efirStatus", colors["text"])
-        val rdsStackHeight = if (Feature.Rds in state.receiver.features) {
-            // Reserve the measured pixel height of each line, including Android's font rounding.
-            // Use the same sample for all stations and RDS states to keep the controls in place.
-            val titleHeight = textMeasurer.measure("Hg", titleStyle, maxLines = 1).size.height
-            val rdsHeight = textMeasurer.measure("Hg", rdsStyle, maxLines = 1).size.height
-            val statusHeight = if (separateStatus) 0 else rdsHeight
-            with(LocalDensity.current) { (titleHeight + statusHeight + rdsHeight).toDp() }
-        } else 0.dp
-        val topHeight = maxOf(rdsStackHeight, panelDp(117), keyHeight + if (state.diagnostics.developerEnabled) 24.dp else 8.dp,
-            if (large && !separateStatus) 100.dp else 0.dp) +
-            (if (separateStatus) if (large) 34.dp else 28.dp else 0.dp)
+        val titleSize = (if (short && large && reason != null) 35 else if (compact) 29 else 34) * wideScale
+        val titleStyle = designTextStyle("efirTitle", colors["text"]).copy(fontSize = titleSize.sp,
+            lineHeight = (titleSize * 1.16f).sp, letterSpacing = (-.035f).em)
+        val rdsStyle = designTextStyle("efirStatus", colors["accentText"]).let {
+            if (short && large) it.copy(fontSize = 25.sp, lineHeight = 27.sp) else it
+        }
+        val status = reason ?: operation
+            ?: "Запуск…".takeIf { state.playback.status == PlaybackStatus.Starting } ?: regionName
+            ?: if (screen.loaded && region == null) "Город не выбран" else "—"
+        val statusSize = (if (reason == null || short && large) 21 else 24) * wideScale
+        val statusStyle = designTextStyle(if (reason != null) "efirReason" else "efirStatus", when {
+            reason != null -> colors["danger"]
+            transition.phase == TuningPhase.Waiting || transition.phase == TuningPhase.Seeking -> Accent
+            else -> Muted
+        }).copy(fontSize = statusSize.sp, lineHeight = (statusSize * 1.16f).sp)
+        val titleInset = 12.dp * wideScale
+        val headerSidePadding = 6.dp * wideScale
+        val free = maxWidth - (inset + headerSidePadding) * 2 - readoutWidth -
+            (keyWidth + keyGap + titleGap) * 2 - seekWidth - titleInset - 2.dp
+        val preferredReserve = when {
+            short -> 0.dp
+            compact -> 193.dp
+            else -> 259.dp * wideScale
+        }
+        // Keep a useful text column before giving spare width to the future sticker.
+        val reserve = preferredReserve.coerceAtMost(free - 160.dp)
+            .takeIf { it >= 193.dp && !large && reason == null && actionError == null } ?: 0.dp
+        val statusWidth = with(density) { textMeasurer.measure(status, statusStyle, maxLines = 1).size.width.toDp() }
+        val separateStatus = statusWidth > free - reserve
+        val topHeight = maxOf(
+            if (short) 98.dp else if (compact) 100.dp else panelDp(117),
+            keyHeight + if (state.diagnostics.developerEnabled) 34.dp else 8.dp,
+        ) + if (separateStatus && !short && state.diagnostics.developerEnabled) 18.dp else 0.dp
         val heading = maxOf(panelDp(32), with(LocalDensity.current) { (22 * cardScale).sp.toDp() })
         val available = maxHeight - verticalInset * 2 - topHeight - memoryHeight - heading -
             (if (showActions) tokenDp("size.touch.min") else 0.dp)
@@ -196,27 +217,20 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         val gaps = if (showActions) 4 else 3
         val scaleHeight = panelDp(145).coerceIn(72.dp, (available - rows - gaps.dp).coerceAtLeast(72.dp))
         val spacing = gap.coerceAtMost(((available - scaleHeight - rows) / gaps).coerceAtLeast(1.dp))
-        @Composable fun Status() {
-            val status = reason ?: operation ?: regionName
-                ?: if (screen.loaded && region == null) "Город не выбран" else "—"
-            val style = designTextStyle(if (reason != null) "efirReason" else "efirStatus", when {
-                reason != null -> colors["danger"]
-                transition.phase == TuningPhase.Waiting || transition.phase == TuningPhase.Seeking -> Accent
-                else -> Muted
-            })
-            BoxWithConstraints {
+        @Composable fun Status(modifier: Modifier = Modifier) {
+            BoxWithConstraints(modifier) {
                 val text = if (reason == null && operation == null && regionName != null &&
                     state.playback.status == PlaybackStatus.Playing
                 ) {
                     val onAir = "$status · Эфир"
-                    val measurement = rememberTextMeasurer().measure(onAir, style, maxLines = 1,
+                    val measurement = rememberTextMeasurer().measure(onAir, statusStyle, maxLines = 1,
                         constraints = Constraints(maxWidth = constraints.maxWidth))
                     if (measurement.hasVisualOverflow) status else onAir
                 } else status
                 BasicText(text, Modifier.testTag("efir-status").semantics {
                     liveRegion = LiveRegionMode.Polite
                     if (state.disabledReason == DisabledReason.Unconfirmed) stateDescription = "Перестройка не подтверждена"
-                }, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }, style = statusStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Column(Modifier.fillMaxSize().clip(frame)
@@ -227,35 +241,52 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
             .padding(innerInset)
             .padding(horizontal = inset - rimWidth, vertical = verticalInset - rimWidth),
             verticalArrangement = Arrangement.spacedBy(spacing)) {
-            Column(Modifier.fillMaxWidth().height(topHeight).testTag("efir-topbar")
+            Box(Modifier.fillMaxWidth().height(topHeight).testTag("efir-topbar")
                 .drawWithContent {
                     drawContent()
-                    val y = size.height + spacing.toPx() / 2
+                    val y = size.height + 3.dp.toPx()
                     drawLine(colors["shadow"], Offset(-inset.toPx(), y),
                         Offset(size.width + inset.toPx(), y), 1.dp.toPx())
+                    drawLine(Color.White.copy(alpha = if (colors.theme == ResolvedTheme.Light) .72f else .10f),
+                        Offset(-inset.toPx(), y + 1.dp.toPx()), Offset(size.width + inset.toPx(), y + 1.dp.toPx()))
                 }) {
-                Row(Modifier.fillMaxWidth().weight(1f).padding(start = panelDp(6)),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(panelDp(16).coerceAtLeast(16.dp))) {
-                    val frequencySize = (77 * scale).coerceAtLeast(54f)
+                Row(Modifier.fillMaxSize().padding(horizontal = headerSidePadding),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(titleGap)) {
+                    val frequencySize = (when {
+                        windowWidth < 600f -> 40f
+                        large && separateStatus -> if (compact) 66f else 82f
+                        compact -> 62f
+                        else -> 76f
+                    }) * wideScale
+                    val textOffset = if (separateStatus) (-14 * wideScale).dp else 0.dp
                     val frequencyInk = if (faded) colors["disabledText"] else colors["readout"]
-                    Row(Modifier.widthIn(min = panelDp(if (windowWidth < 1100f) 226 else 268)), horizontalArrangement = Arrangement.spacedBy(panelDp(9))) {
+                    Row(Modifier.width(readoutWidth).offset(y = textOffset),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp * wideScale)) {
                         BasicText(displayed?.frequencyKhz?.let(::frequencyText) ?: "—",
                             Modifier.testTag("efir-frequency").alignByBaseline(), maxLines = 1,
                             style = designTextStyle("freq", frequencyInk)
-                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-4 * scale).sp,
+                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-.065f).em,
                                     shadow = if (!faded && colors.theme == ResolvedTheme.Dark) {
-                                        Shadow(colors["lamp"].copy(alpha = .46f), blurRadius = 9f)
+                                        Shadow(Color(0x44F6A12B), blurRadius = with(density) { 16.dp.toPx() })
                                     } else null))
                         if (displayed != null) {
                             BasicText("МГц", Modifier.alignByBaseline(), maxLines = 1,
-                                style = designTextStyle("efirStatus", frequencyInk)
-                                    .scaled(keyScale))
+                                style = designTextStyle("efirStatus",
+                                    frequencyInk)
+                                    .copy(fontSize = ((if (windowWidth < 600f) 15f else if (compact) 19f else 23f) * wideScale).sp,
+                                        lineHeight = (26f * wideScale).sp, fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = (-.04f).em))
                         }
                     }
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).offset(y = textOffset)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(colors["edge"], size = Size(2.dp.toPx(), size.height))
+                        }
+                        .padding(start = titleInset + 2.dp)) {
                         BasicText(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() } ?: if (displayed == null) "Частота не выбрана" else "Частота вне Подборки",
                             Modifier.testTag("efir-name"),
-                            style = (if (displayed == null) rdsStyle.scaled(titleScale) else titleStyle)
+                            style = (if (displayed == null) rdsStyle else titleStyle)
                                 .copy(color = colors[if (saved) "disabledText" else "text"]),
                             maxLines = if (displayed == null) 2 else 1, overflow = TextOverflow.Ellipsis)
                         if (!separateStatus) Status()
@@ -281,36 +312,29 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             key(line) { RdsLine(line, rdsStyle) }
                         } else Spacer(Modifier.testTag("rds-reserved"))
                     }
-                    Control(if (playing) "Стоп" else "Старт", canPlay, { send(playAction) },
-                        Modifier.size(playbackWidth, keyHeight).then(interrupt),
-                        selected = playing, outlined = true, playback = playing, panelScale = keyScale)
-                    // Reserve the same width in every state. Hidden buttons must also reject taps.
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        DeveloperBadge(state.diagnostics.developerEnabled)
-                        Box(Modifier.width(seekWidth).height(keyHeight)
-                            .testTag("seek-group")) {
-                            if (Feature.Seek in state.receiver.features) {
-                                Row(Modifier.fillMaxSize()
-                                    .alpha(if (blocked) 0f else 1f)
-                                    .then(if (blocked) Modifier.clearAndSetSemantics {} else Modifier),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(seekGap)) {
-                                    SeekControl(Direction.Down, transition, connected, Control.Seek in state.enabled && !blocked, { send(RadioAction.Seek(Direction.Down)) },
-                                        Modifier.size(seekKeyWidth, keyHeight), keyScale)
-                                    BasicText("Поиск",
-                                        Modifier.width(seekWidth - seekKeyWidth * 2 -
-                                            seekGap * 2), style = designTextStyle("efirLabel", if (connected && transition.phase == TuningPhase.Seeking) LocalAppearanceColors.current["accentText"] else Muted).scaled(keyScale).copy(textAlign = TextAlign.Center,
-                                            fontWeight = if (connected && transition.phase == TuningPhase.Seeking) FontWeight.Bold else FontWeight.Normal), maxLines = 1)
-                                    SeekControl(Direction.Up, transition, connected, Control.Seek in state.enabled && !blocked, { send(RadioAction.Seek(Direction.Up)) },
-                                        Modifier.size(seekKeyWidth, keyHeight), keyScale)
+                    Spacer(Modifier.size(reserve, 1.dp).testTag("traveller-reserve"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(keyGap), verticalAlignment = Alignment.CenterVertically) {
+                        PlaybackKey(playing, state.playback.status == PlaybackStatus.Playing, canPlay,
+                            { send(playAction) }, Modifier.size(keyWidth, keyHeight).then(interrupt), wideScale)
+                        Box(Modifier.size(seekWidth, keyHeight).testTag("seek-group")) {
+                            DeveloperBadge(state.diagnostics.developerEnabled,
+                                Modifier.align(Alignment.TopCenter).offset(y = (-29).dp).zIndex(1f))
+                            if (Feature.Seek in state.receiver.features && !blocked) {
+                                val enabled = Control.Seek in state.enabled
+                                SearchKeyFace(enabled, connected && transition.phase == TuningPhase.Seeking,
+                                    large, wideScale, Modifier.fillMaxSize()) {
+                                    for (direction in listOf(Direction.Down, Direction.Up)) {
+                                        SeekControl(direction, transition, connected, enabled, { send(RadioAction.Seek(direction)) },
+                                            Modifier.weight(1f).fillMaxHeight(), wideScale)
+                                    }
                                 }
                             }
                         }
+                        ParkingKey(Control.EnterParking in state.enabled, blocked, { send(RadioAction.EnterParking) },
+                            Modifier.size(keyWidth, keyHeight), wideScale)
                     }
-                    Control("Стоянка", Control.EnterParking in state.enabled, { send(RadioAction.EnterParking) }, Modifier.size(maxOf(panelDp(150), 143.dp) + if (large) 20.dp * keyScale else 0.dp, keyHeight), parkIcon = true, panelScale = keyScale,
-                        faded = blocked, parkShowLabel = state.settings.parkShowLabel, parkLargeIcon = state.settings.parkLargeIcon, description = "Стоянка")
                 }
-                if (separateStatus) Status()
+                if (separateStatus) Status(Modifier.align(Alignment.BottomStart).padding(horizontal = headerSidePadding))
             }
             Row(Modifier.weight(1f).testTag("efir-body").then(interrupt), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 EdgeControls(Direction.Down, state.enabled, send, Modifier.fillMaxHeight().width(sideWidth), gap, keyScale)
@@ -570,9 +594,7 @@ internal sealed interface EfirLabel {
 internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
                      selected: Boolean = false, description: String? = null, radius: String = "m",
                      waiting: Boolean = false, label: EfirLabel? = null, outlined: Boolean = false,
-                     parkIcon: Boolean = false,
-                     parkShowLabel: Boolean = true, parkLargeIcon: Boolean = false,
-                     edge: Boolean = false, playback: Boolean? = null, faded: Boolean = false,
+                     edge: Boolean = false, faded: Boolean = false,
                      settings: Boolean = false, recovery: Boolean = false, panelScale: Float? = null,
                      settingsContent: (@Composable (Color) -> Unit)? = null) {
     val colors = LocalAppearanceColors.current
@@ -599,7 +621,6 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         !enabled || faded -> "disabledText"
         waiting || plate?.duplicate == true && selected -> "text"
         highlighted || outlinedSelection && !panelKey -> "accentText"
-        panelKey && playback != null -> "text"
         else -> tokens.foreground
     }
     val foreground = colors[foregroundToken]
@@ -607,7 +628,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
         highlighted -> colors["accentSoft"]
         waiting && enabled -> colors["surface2"]
         plate?.duplicate == true && selected && enabled && !faded -> colors["duplicate"]
-        else -> colors[controlBackgroundToken(enabled, selected && playback == null,
+        else -> colors[controlBackgroundToken(enabled, selected,
             outlined = outlined && !panelKey, faded = faded)]
     }
     val ceramic = raisedKey && enabled && !faded
@@ -670,7 +691,7 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
             if (description != null) contentDescription = description
             if (switcher) this.text = AnnotatedString(text)
-            if (edge || playback != null) this.text = AnnotatedString(text)
+            if (edge) this.text = AnnotatedString(text)
         }
         .pointerInput(enabled) {
             if (enabled) awaitEachGesture {
@@ -687,23 +708,11 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             }
         }
         .clickable(interactionSource = interactions, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(start = if (plate != null) 15.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) playbackPadding else tokenDp("space.plateGap"),
-            end = if (catalogPlate) 11.dp * keyScale else if (parkIcon || stationButton) 0.dp else if (playback != null) playbackPadding else tokenDp("space.plateGap")),
+        .padding(start = if (plate != null) 15.dp * keyScale else if (stationButton) 0.dp else tokenDp("space.plateGap"),
+            end = if (catalogPlate) 11.dp * keyScale else if (stationButton) 0.dp else tokenDp("space.plateGap")),
         contentAlignment = Alignment.Center) {
         if (settingsContent != null) settingsContent(foreground)
-        else if (playback != null) Row(Modifier.clearAndSetSemantics {},
-            horizontalArrangement = Arrangement.spacedBy(playbackIconGap * keyScale), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.foundation.Canvas(Modifier.size(playbackIconSize * keyScale)) {
-                if (playback) drawRect(foreground)
-                else drawPath(androidx.compose.ui.graphics.Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, size.height / 2f)
-                    lineTo(0f, size.height)
-                    close()
-                }, foreground)
-            }
-            BasicText(text, style = designTextStyle("efirLabel", foreground).scaled(keyScale), maxLines = 1)
-        } else if (edge) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+        else if (edge) Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
             val left = text.contains("◀")
             val icon = if (stationButton) if (left) "◀" else "▶" else if (left) "−" else "+"
             val iconSize = (DesignTokens.number("size.icon.xl") * keyScale).sp
@@ -712,33 +721,6 @@ internal fun Control(text: String, enabled: Boolean, onClick: () -> Unit, modifi
             val labelStyle = designTextStyle("efirLabel", foreground)
             val fittedLabel = if (LocalDensity.current.fontScale > 1f && keyScale == 1f) labelStyle.copy(fontSize = 17.sp) else labelStyle
             BasicText(text.substringBefore(' '), style = fittedLabel.scaled(keyScale), maxLines = 1)
-        } else if (parkIcon) Row(Modifier.padding(horizontal = 2.dp * keyScale),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
-            androidx.compose.foundation.Canvas(Modifier.size(tokenDp(
-                if (parkLargeIcon) "size.parkButton.iconBoxLarge" else "size.parkButton.iconBox") * keyScale)
-                .testTag("park-icon")) {
-                val unit = size.minDimension / 36f
-                val stroke = Stroke(2f * unit)
-                drawRoundRect(foreground, topLeft = Offset(unit, unit),
-                    size = Size(size.width - 2 * unit, size.height - 2 * unit),
-                    cornerRadius = CornerRadius(8f * unit), style = stroke)
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(14f * unit, 26f * unit)
-                    lineTo(14f * unit, 10f * unit)
-                    lineTo(20f * unit, 10f * unit)
-                    cubicTo(28f * unit, 10f * unit, 28f * unit, 20f * unit, 20f * unit, 20f * unit)
-                    lineTo(14f * unit, 20f * unit)
-                }
-                drawPath(p, foreground, style = Stroke(3f * unit))
-            }
-            if (parkShowLabel) {
-                val largeText = LocalDensity.current.fontScale > 1f
-                val labelSize = if (largeText) 19 else 21
-                BasicText(text, Modifier.width((if (largeText) 112.dp else 94.dp) * keyScale),
-                    style = cardTextStyle(labelSize, 600, foreground, keyScale).copy(textAlign = TextAlign.Center),
-                    maxLines = 1, softWrap = false)
-            }
         } else if (switcher) {
             Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp * keyScale)) {
