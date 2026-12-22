@@ -41,6 +41,11 @@ SHA-256 HTML — `15fb9da4dfd2c00fa07a9315422fde6e5613c6e8c0cdff9b4ec5a6d810895c
 
 ## Traveller Edition R2
 
-[Карта #510](https://github.com/krasotinpa/heterodyne-fm/issues/510) ведёт очередь от [приёмки v4 и разрешения реализации](https://github.com/krasotinpa/heterodyne-fm/issues/511) до решения владельца о конкретной сборке. [Описание R2](../design/v2/traveller-r2.md) связывает принятые изменения с R21 и R23. [Матрица TR-01…TR-20](../test-plan.md#проверка-traveller-edition-r2) сохраняет требования к поведению UI Contract v1.
+22 декабря 2026 года владелец [принял Traveller Edition R2 на штатном ГУ Toyota Highlander](https://github.com/krasotinpa/heterodyne-fm/issues/518#issuecomment-7966098074) в сборке `0.1.0+edcbaae`. Повторный выезд для этой приёмки не требуется.
 
-После фиксации требований в #512 задачи #513–#516 последовательно переносят материалы, верхнюю группу, стендовую наклейку, боковые клавиши и маркировки. [#517](https://github.com/krasotinpa/heterodyne-fm/issues/517) после реализации выпускает новый комплект с APK, паспортом и бланком. [#518](https://github.com/krasotinpa/heterodyne-fm/issues/518) — отдельная приёмка владельца на штатном ГУ. Реальная реклама и подтверждение пользовательской редакции требуют решений #519 и #520.
+[Карта #510](https://github.com/krasotinpa/heterodyne-fm/issues/510) связывает [утверждённый макет v4](https://github.com/krasotinpa/heterodyne-fm/issues/511), [изменения R21 и R23](../design/v2/traveller-r2.md) и [стендовые проверки #517](../validation/issue-517.md#матрица). Для [TR-01…TR-20](../test-plan.md#проверка-traveller-edition-r2) владелец учёл два сеанса.
+
+- 21 декабря на `0.1.0+574a7ac` владелец [принял дневной и ночной вид](https://github.com/krasotinpa/heterodyne-fm/issues/518#issuecomment-7922649426) с четырьмя замечаниями к шкале. [Сверка Журналов](https://github.com/krasotinpa/heterodyne-fm/issues/518#issuecomment-7935191731) подтвердила Шаг с 90,8 до 90,9 МГц.
+- 22 декабря на `0.1.0+edcbaae` владелец [принял все пять форм отметки, Лупу, отмену и выбор Станции](https://github.com/krasotinpa/heterodyne-fm/issues/518#issuecomment-7963225592). Все замечания #529 сняты. Повторную проверку проводили в темноте в обеих Темах.
+
+Владелец принял сокращение «Частота вн…» на 108,0 МГц в этой сборке. [Прокрутку названия при нехватке места](https://github.com/krasotinpa/heterodyne-fm/issues/533) рассмотрят отдельно. Реальная реклама и подтверждение пользовательской редакции требуют решений #519 и #520.
