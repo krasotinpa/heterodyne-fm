@@ -359,7 +359,8 @@ Hardware blocked не превращается в passed.
 ## Приёмка MVP на ГУ
 
 Пошаговый план, подготовка, повторный прогон и форма результатов лежат в [docs/acceptance/](acceptance/test-plan.md). Итоги первого прогона — [report-run1.md](acceptance/report-run1.md).
-Актуальная инструкция: [прогон 4](acceptance/test-plan-run4.md), [бланк](acceptance/report-template-run4.md), [сборка APK](acceptance/build-run4.md).
+Для нового выезда используй [план актуальной сборки](acceptance/test-plan-current-head-unit.md).
+[Прогон 4](acceptance/test-plan-run4.md), его [бланк](acceptance/report-template-run4.md) и [сборка APK](acceptance/build-run4.md) относятся к историческому комплекту.
 
 ## Диагностика
 
