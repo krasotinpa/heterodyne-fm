@@ -49,6 +49,7 @@ import fm.heterodyne.ui.contract.Palette
 import fm.heterodyne.ui.contract.RadioUiState
 import fm.heterodyne.ui.contract.SelectionView
 import fm.heterodyne.ui.contract.ResolvedTheme
+import fm.heterodyne.ui.contract.ScaleMarker
 import fm.heterodyne.ui.contract.TuningPhase
 import java.io.File
 import kotlin.math.roundToInt
@@ -281,6 +282,33 @@ class VisualRegressionTest {
             }
             println("$mode частично прокрученная карточка $contrast")
             assertTrue("$mode: contrast inside the scrolling edge was $contrast", contrast >= 4.5f)
+        }
+    }
+
+    @Test @Config(qualifiers = "w1024dp-h528dp-land-mdpi")
+    fun stripeAndOutlineLeaveThePaintedRulerDigitsClear() {
+        val transition = mutableStateOf(tuning())
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), transition.value, marker = ScaleMarker.Stripe, height = 112.dp)
+            }
+        }
+        val rulerDigits = listOf(87500 to "87,5", 98000 to "98", 108000 to "108").map { (khz, text) ->
+            khz to (compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot)
+        }
+        val unmarked = renderedBitmap()
+        for ((current, target) in listOf(87500 to 98000, 98000 to 108000, 108000 to 87500)) {
+            compose.runOnIdle { transition.value = tuning(TuningPhase.Waiting, target, station(current)) }
+            val marked = renderedBitmap()
+            for ((khz, bounds) in rulerDigits) {
+                for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
+                    for (x in bounds.left.toInt() until bounds.right.toInt()) {
+                        assertEquals("Ruler digits at $khz changed at ($x, $y), confirmed $current, target $target",
+                            unmarked.getPixel(x, y), marked.getPixel(x, y))
+                    }
+                }
+            }
         }
     }
 

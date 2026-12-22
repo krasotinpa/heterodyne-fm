@@ -207,6 +207,80 @@ class BandScaleTest {
         }
     }
 
+    @Test @Config(qualifiers = "w1024dp-h528dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun raisedMarkerAndTargetClearTheNearbyRulerLabelWithLargeText() {
+        val shape = mutableStateOf(ScaleMarker.Flag)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(TuningPhase.Waiting, 98000, station(97700)),
+                    marker = shape.value, height = 112.dp)
+            }
+        }
+        val rulerLabel = compose.onNodeWithText("98", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
+        for (marker in listOf(ScaleMarker.Flag, ScaleMarker.Needle, ScaleMarker.Drop)) {
+            compose.runOnIdle { shape.value = marker }
+            val filled = compose.onNodeWithTag("scale-marker-${marker.name}-filled", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val outline = compose.onNodeWithTag("scale-marker-${marker.name}-outline", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            for ((frequency, bounds) in listOf(97700 to filled, 98000 to outline)) {
+                assertTrue("$marker at $frequency overlaps the ruler label: $bounds vs $rulerLabel",
+                    bounds.top >= scale.top && bounds.bottom < rulerLabel.top)
+                assertEquals(scale.left + 45f + bandFraction(frequency) * (scale.width - 90f), bounds.center.x, 1f)
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = "w1024dp-h528dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun stripeFrequencySitsLowerAndClearsTheStripeAtBothEdgesAndInTheMiddle() {
+        val frequency = mutableStateOf(97700)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(confirmed = station(frequency.value)),
+                    marker = ScaleMarker.Stripe, height = 112.dp)
+            }
+        }
+        val scale = compose.onNodeWithTag("band-scale").fetchSemanticsNode().boundsInRoot
+        val rulerLabel = compose.onNodeWithText("98", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (khz in listOf(97700, 87500, 108000)) {
+            compose.runOnIdle { frequency.value = khz }
+            val label = compose.onAllNodesWithText(frequencyText(khz), useUnmergedTree = true)
+                .fetchSemanticsNodes().map { it.boundsInRoot }.single { it.top < rulerLabel.top }
+            val slider = compose.onNodeWithTag("band-scale-marker").fetchSemanticsNode().boundsInRoot
+            assertFalse("Frequency $khz overlaps the slider: $label vs $slider", label.overlaps(slider))
+            assertTrue(label.left >= scale.left && label.right <= scale.right)
+            assertTrue(label.top > scale.top && label.bottom < rulerLabel.top)
+        }
+    }
+
+    @Test @Config(qualifiers = "w1024dp-h528dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun stripeFrequencyClearsNearbyTargetsEvenInCompactWindow() {
+        val pair = mutableStateOf(97700 to 98300)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(TuningPhase.Waiting, pair.value.second, station(pair.value.first)),
+                    marker = ScaleMarker.Stripe, height = 112.dp)
+            }
+        }
+        val rulerLabel = compose.onNodeWithText("98", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for ((confirmed, target) in listOf(97700 to 98300, 87500 to 88000, 108000 to 107500)) {
+            compose.runOnIdle { pair.value = confirmed to target }
+            val label = compose.onAllNodesWithText(frequencyText(confirmed), useUnmergedTree = true)
+                .fetchSemanticsNodes().map { it.boundsInRoot }.single { it.top < rulerLabel.top }
+            val outline = compose.onNodeWithTag("band-scale-preview-target").assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            assertFalse("Frequency $confirmed overlaps target $target: $label vs $outline", label.overlaps(outline))
+        }
+    }
+
     @Test fun targetBeforeFirstConfirmationUsesOutlineWithoutConfirmedMarker() {
         compose.setContent {
             BandScale(emptyList(), emptyList(), tuning(
