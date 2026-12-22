@@ -270,6 +270,7 @@ internal fun BandScale(
                     }
                 }
             }
+            val target = (visiblePreview ?: keyboardTarget)?.frequencyKhz ?: transition.targetKhz
             if (cursor != null && cursorFraction != null) {
                 val cursorTarget = cursor.frequencyKhz
                 val fraction = cursorFraction.value
@@ -305,15 +306,24 @@ internal fun BandScale(
                     BasicText(frequency, Modifier.offset {
                         val center = fraction * width
                         val clearance = stripeWidth / 2 + 6.dp.toPx()
-                        val right = center + clearance
-                        val left = center - clearance - textSize.width
-                        val x = if (right + textSize.width <= width) right else left.coerceAtLeast(0f)
                         val y = minOf(16.dp.roundToPx(), rulerLabelTop.roundToPx() - textSize.height - 2.dp.roundToPx())
-                        IntOffset(x.roundToInt(), y.coerceAtLeast(0))
+                            .coerceAtLeast(0)
+                        var right = center + clearance
+                        var left = center - clearance - textSize.width
+                        val outlineTop = (height.roundToPx() - tokenDp("size.scale.preview.1").roundToPx()) / 2f
+                        if (target != null && y + textSize.height > outlineTop) {
+                            val outlineX = bandFraction(target) * width
+                            val outlineClearance = tokenDp("size.scale.preview.0").toPx() / 2 + 2.dp.toPx()
+                            fun overlapsOutline(textLeft: Float) =
+                                textLeft < outlineX + outlineClearance && textLeft + textSize.width > outlineX - outlineClearance
+                            if (overlapsOutline(right)) right = outlineX + outlineClearance
+                            if (overlapsOutline(left)) left = outlineX - outlineClearance - textSize.width
+                        }
+                        val x = if (right + textSize.width <= width) right else left.coerceAtLeast(0f)
+                        IntOffset(x.roundToInt(), y)
                     }, style = style, maxLines = 1)
                 }
             }
-            val target = (visiblePreview ?: keyboardTarget)?.frequencyKhz ?: transition.targetKhz
             if (target != null) {
                 if (marker == ScaleMarker.Stripe) {
                     val targetWidth = markWidth(target, with(density) { tokenDp("size.scale.preview.0").toPx() }, true)
@@ -323,7 +333,7 @@ internal fun BandScale(
                         .semantics { contentDescription = "${if (visiblePreview != null) "Цель Лупы" else "Цель"} ${frequencyText(target)}" })
                 } else {
                     // Separate nearby flag labels without changing either frequency or touch geometry.
-                    val shift = if (marker == ScaleMarker.Flag && cursorFraction != null) {
+                    val flagShiftBeforeScalePx = if (marker == ScaleMarker.Flag && cursorFraction != null) {
                         val currentX = cursorFraction.value * width
                         val targetX = bandFraction(target) * width
                         val distance = with(density) { tokenDp("size.scale.marker.flagWidth").toPx() * markerScale + 4.dp.toPx() }
@@ -336,7 +346,7 @@ internal fun BandScale(
                         }
                     } else 0
                     ScaleMarkerShape(marker, target, true, false,
-                        markerPosition(bandFraction(target)).testTag("band-scale-preview-target"), flagShiftPx = shift, scaleHeight = height)
+                        markerPosition(bandFraction(target)).testTag("band-scale-preview-target"), flagShiftPx = flagShiftBeforeScalePx, scaleHeight = height)
                 }
             }
         }

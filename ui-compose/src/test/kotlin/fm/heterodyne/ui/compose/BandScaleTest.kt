@@ -259,6 +259,28 @@ class BandScaleTest {
         }
     }
 
+    @Test @Config(qualifiers = "w1024dp-h528dp-land-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun stripeFrequencyClearsNearbyTargetsEvenInCompactWindow() {
+        val pair = mutableStateOf(97700 to 98300)
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.3f)) {
+                BandScale(emptyList(), emptyList(), tuning(TuningPhase.Waiting, pair.value.second, station(pair.value.first)),
+                    marker = ScaleMarker.Stripe, height = 112.dp)
+            }
+        }
+        val rulerLabel = compose.onNodeWithText("98", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for ((confirmed, target) in listOf(97700 to 98300, 87500 to 88000, 108000 to 107500)) {
+            compose.runOnIdle { pair.value = confirmed to target }
+            val label = compose.onAllNodesWithText(frequencyText(confirmed), useUnmergedTree = true)
+                .fetchSemanticsNodes().map { it.boundsInRoot }.single { it.top < rulerLabel.top }
+            val outline = compose.onNodeWithTag("band-scale-preview-target").assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            assertFalse("Frequency $confirmed overlaps target $target: $label vs $outline", label.overlaps(outline))
+        }
+    }
+
     @Test fun targetBeforeFirstConfirmationUsesOutlineWithoutConfirmedMarker() {
         compose.setContent {
             BandScale(emptyList(), emptyList(), tuning(
