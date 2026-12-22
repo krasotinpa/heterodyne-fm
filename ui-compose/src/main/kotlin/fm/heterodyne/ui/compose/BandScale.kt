@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -23,8 +24,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -177,13 +181,24 @@ internal fun BandScale(
                 listOfNotNull(cursor?.frequencyKhz, visiblePreview?.frequencyKhz, transition.targetKhz)).distinct()
             fun markWidth(frequency: Int, preferred: Float, highlighted: Boolean): Float =
                 scaleMarkWidth(frequency, frequencies, width, preferred, highlighted)
-            fun markerPosition(fraction: Float) = Modifier.offset {
-                val markerWidth = with(density) { tokenDp("size.scale.marker.width").toPx() }
-                val top = with(density) {
-                    (if (marker == ScaleMarker.Pin) height * (7f / 145f)
-                    else height * (99f / 145f) - tokenDp("size.scale.marker.height")).toPx()
+            val rulerLabelTop = height * (53f / 145f)
+            val raisedMarkerTop = 3.dp
+            val markerScale = ((rulerLabelTop - raisedMarkerTop - 2.dp) /
+                tokenDp("size.scale.marker.height")).coerceAtMost(1f)
+            fun markerPosition(fraction: Float): Modifier {
+                val isPin = marker == ScaleMarker.Pin
+                val top = if (isPin) height * (7f / 145f) else raisedMarkerTop
+                val position = Modifier.offset {
+                    val markerWidth = tokenDp("size.scale.marker.width").toPx()
+                    IntOffset((fraction * width - markerWidth / 2).roundToInt(), top.roundToPx())
                 }
-                IntOffset((fraction * width - markerWidth / 2).roundToInt(), top.roundToInt())
+                if (isPin) return position
+                // Keep the entire shape above the digits and scale around its frequency.
+                return position.graphicsLayer {
+                    transformOrigin = TransformOrigin(.5f, 0f)
+                    scaleX = markerScale
+                    scaleY = markerScale
+                }
             }
             Canvas(Modifier.fillMaxSize()) {
                 val baseline = size.height * (118f / 145f)
@@ -220,17 +235,41 @@ internal fun BandScale(
             }
             val gap = with(density) { 6.dp.toPx() }
             val last = candidates.last()
-            var previousRight = -Float.MAX_VALUE
-            for ((label, left, right) in candidates.dropLast(1)) {
-                if (left < previousRight + gap || right + gap > last.second) continue
-                BasicText(label, Modifier.align(Alignment.TopStart)
-                    .offset { IntOffset(left.roundToInt(), (height * (53f / 145f)).roundToPx()) },
-                    style = labelStyle, maxLines = 1)
-                previousRight = right
+            val rulerLabels = buildList {
+                var previousRight = -Float.MAX_VALUE
+                for (candidate in candidates.dropLast(1)) {
+                    val (_, left, right) = candidate
+                    if (left < previousRight + gap || right + gap > last.second) continue
+                    add(candidate)
+                    previousRight = right
+                }
+                add(last)
             }
-            BasicText(last.first, Modifier.align(Alignment.TopStart)
-                .offset { IntOffset(last.second.roundToInt(), (height * (53f / 145f)).roundToPx()) },
-                style = labelStyle, maxLines = 1)
+            for ((label, left) in rulerLabels) {
+                BasicText(label, Modifier.align(Alignment.TopStart)
+                    .offset { IntOffset(left.roundToInt(), rulerLabelTop.roundToPx()) },
+                    style = labelStyle, maxLines = 1)
+            }
+            val rulerLabelHeight = textMeasurer.measure(last.first, labelStyle, maxLines = 1).size.height
+            fun stripePosition(fraction: Float, markWidth: Float, markHeight: Dp, bottomAligned: Boolean = false): Modifier {
+                val left = (fraction * width - markWidth / 2).roundToInt()
+                val alignment = if (bottomAligned) Alignment.BottomStart else Alignment.CenterStart
+                val position = Modifier.align(alignment)
+                    .offset { IntOffset(left, 0) }
+                    .width(with(density) { markWidth.toDp() }).height(markHeight)
+                if (rulerLabels.none { (_, labelLeft, labelRight) ->
+                        left <= labelRight + 1 && left + markWidth >= labelLeft - 1
+                    }) return position
+                // Leave the ruler digits visible when a stripe or its outline crosses their row.
+                return position.drawWithContent {
+                    val remaining = height.roundToPx() - markHeight.roundToPx()
+                    val stripeTop = if (bottomAligned) remaining else (remaining / 2f).roundToInt()
+                    val top = (rulerLabelTop.roundToPx() - stripeTop).toFloat()
+                    clipRect(top = top, bottom = top + rulerLabelHeight, clipOp = ClipOp.Difference) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            }
             if (cursor != null && cursorFraction != null) {
                 val cursorTarget = cursor.frequencyKhz
                 val fraction = cursorFraction.value
@@ -246,37 +285,39 @@ internal fun BandScale(
                     }
                     // Route the moving stripe below the center marks while their horizontal bounds intersect.
                     val visibleHeight = if (crossingMark) (scaleHeight - targetHeight) / 2 else tokenDp("size.scale.confirmed.1")
-                    Box(Modifier.align(if (crossingMark) Alignment.BottomStart else Alignment.CenterStart)
-                        .offset { IntOffset((fraction * width - stripeWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { stripeWidth.toDp() }).height(visibleHeight)
+                    Box(stripePosition(fraction, stripeWidth, visibleHeight, bottomAligned = crossingMark)
                         .background(colors[if (faded) "disabledText" else "accent"])
                         .testTag("band-scale-confirmed-stripe")
                         .semantics { contentDescription = "${if (transition.confirmed == null) "Сохранённая" else "Подтверждённая"} Станция ${frequencyText(cursorTarget)}" })
-                    // Draw the slider last so its full-height stem remains visible.
                     val sliderWidth = minOf(with(density) { tokenDp("size.scale.slider").toPx() }, stripeWidth / 2)
-                    Box(Modifier.zIndex(1f).align(Alignment.BottomStart)
-                        .offset { IntOffset((fraction * width - sliderWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { sliderWidth.toDp() }).height(if (crossingMark) visibleHeight else scaleHeight)
+                    Box(stripePosition(fraction, sliderWidth, if (crossingMark) visibleHeight else scaleHeight, bottomAligned = true)
+                        .zIndex(1f)
                         .background(colors[if (faded) "disabledText" else "accent"]).testTag("band-scale-marker")
                         .semantics { contentDescription = "${if (transition.confirmed == null) "Сохранённая" else "Подтверждённая"} частота ${frequencyText(cursorTarget)}" })
                 } else {
                     ScaleMarkerShape(marker, cursorTarget, false, faded,
                         markerPosition(fraction).testTag("band-scale-marker"), saved = confirmed == null, scaleHeight = height)
                 }
-                if (transition.confirmed != null) {
-                    // Keep the frequency inside the scale at both ends of the band.
-                    if (marker == ScaleMarker.Stripe) Box(Modifier.fillMaxWidth().align(Alignment.TopStart), contentAlignment = androidx.compose.ui.BiasAlignment(fraction * 2 - 1, -1f)) {
-                        BasicText(frequencyText(cursorTarget), style = designTextStyle("label", colors[if (faded) "disabledText" else "accentText"]))
-                    }
+                if (transition.confirmed != null && marker == ScaleMarker.Stripe) {
+                    val frequency = frequencyText(cursorTarget)
+                    val style = designTextStyle("label", colors[if (faded) "disabledText" else "accentText"])
+                    val textSize = textMeasurer.measure(frequency, style, maxLines = 1).size
+                    BasicText(frequency, Modifier.offset {
+                        val center = fraction * width
+                        val clearance = stripeWidth / 2 + 6.dp.toPx()
+                        val right = center + clearance
+                        val left = center - clearance - textSize.width
+                        val x = if (right + textSize.width <= width) right else left.coerceAtLeast(0f)
+                        val y = minOf(16.dp.roundToPx(), rulerLabelTop.roundToPx() - textSize.height - 2.dp.roundToPx())
+                        IntOffset(x.roundToInt(), y.coerceAtLeast(0))
+                    }, style = style, maxLines = 1)
                 }
             }
             val target = (visiblePreview ?: keyboardTarget)?.frequencyKhz ?: transition.targetKhz
             if (target != null) {
                 if (marker == ScaleMarker.Stripe) {
                     val targetWidth = markWidth(target, with(density) { tokenDp("size.scale.preview.0").toPx() }, true)
-                    Box(Modifier.align(Alignment.CenterStart)
-                        .offset { IntOffset((bandFraction(target) * width - targetWidth / 2).roundToInt(), 0) }
-                        .width(with(density) { targetWidth.toDp() }).height(tokenDp("size.scale.preview.1"))
+                    Box(stripePosition(bandFraction(target), targetWidth, tokenDp("size.scale.preview.1"))
                         .border(with(density) { minOf(1.dp.toPx(), targetWidth / 4).toDp() }, colors["accentText"])
                         .testTag("band-scale-preview-target")
                         .semantics { contentDescription = "${if (visiblePreview != null) "Цель Лупы" else "Цель"} ${frequencyText(target)}" })
@@ -285,13 +326,13 @@ internal fun BandScale(
                     val shift = if (marker == ScaleMarker.Flag && cursorFraction != null) {
                         val currentX = cursorFraction.value * width
                         val targetX = bandFraction(target) * width
-                        val distance = with(density) { (tokenDp("size.scale.marker.flagWidth") + 4.dp).toPx() }
+                        val distance = with(density) { tokenDp("size.scale.marker.flagWidth").toPx() * markerScale + 4.dp.toPx() }
                         val right = currentX + distance
                         val left = currentX - distance
                         when {
                             targetX !in left..right -> 0
-                            left < 0 || targetX >= currentX && right <= width -> (right - targetX).roundToInt()
-                            else -> (left - targetX).roundToInt()
+                            left < 0 || targetX >= currentX && right <= width -> ((right - targetX) / markerScale).roundToInt()
+                            else -> ((left - targetX) / markerScale).roundToInt()
                         }
                     } else 0
                     ScaleMarkerShape(marker, target, true, false,
