@@ -7,6 +7,40 @@ import org.junit.rules.TemporaryFolder
 import fm.heterodyne.app.DiagnosticLog
 
 class FmPcmSourceTest {
+    @Test fun fifteenFullIqBlocksDrop576FramesOnlyWithoutAnInterveningRead() {
+        val iq = ByteArray(16_384) { 128.toByte() }
+        val out = ByteArray(48_000)
+        for (readBetweenBlocks in listOf(false, true)) {
+            lateinit var deliver: (Long, ByteArray, Int) -> Unit
+            val input = object : TunedFmIqInput {
+                override val tuningEpoch = 1L
+                override fun startTunedIq(sampleRate: Int, samples: (Long, ByteArray, Int) -> Unit, failed: () -> Unit) {
+                    assertEquals(240_000, sampleRate)
+                    deliver = samples
+                }
+                override fun stopIq() = Unit
+            }
+            var elapsedNs = 0L
+            val source = FmPcmSource(input, millis = { elapsedNs / 1_000_000 })
+            source.open()
+            try {
+                var readFrames = 0
+                repeat(15) { block ->
+                    // Schedule full 8,192-complex-sample transfers at 240 kHz.
+                    elapsedNs = (block + 1L) * 8_192 * 1_000_000_000 / 240_000
+                    deliver(input.tuningEpoch, iq, iq.size)
+                    if (readBetweenBlocks && block == 13) readFrames = source.read(out) / 2
+                }
+                assertEquals(512_000_000L, elapsedNs)
+                val diagnostics = checkNotNull(source.diagnostics())
+                assertEquals(15L, diagnostics.iqBlocks)
+                assertEquals(245_760L, diagnostics.iqBytes)
+                assertEquals(if (readBetweenBlocks) 0L else 576L, diagnostics.dropped)
+                assertEquals(if (readBetweenBlocks) 24_576 else 24_000, readFrames + source.read(out) / 2)
+            } finally { source.close() }
+        }
+    }
+
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun monoPlaybackOpensOneChannelAndPrefillsExactlyHalfASecondWithoutUsbAudio() {
