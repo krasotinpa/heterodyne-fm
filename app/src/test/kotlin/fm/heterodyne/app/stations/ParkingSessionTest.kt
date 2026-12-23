@@ -4,7 +4,12 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import fm.heterodyne.app.StationsSession
+import fm.heterodyne.app.edit
 import fm.heterodyne.ui.contract.DataIssue
+import fm.heterodyne.ui.contract.EditIssue
+import fm.heterodyne.ui.contract.InsertionSide
+import fm.heterodyne.ui.contract.SelectionEdit
+import fm.heterodyne.ui.contract.SelectionRef
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -331,7 +336,7 @@ class ParkingSessionTest {
             Operation("edit", initialSelections + (road to listOf(first, second.copy(name = "Изменена"), third)),
                 { it.editStation(id, road, second, "Изменена") }),
             Operation("move", initialSelections + (road to listOf(third, first, second)),
-                { it.moveStation(id, road, third, 0) }),
+                { it.moveStation(id, road, third.frequencyKhz, first.frequencyKhz, afterNeighbor = false) }),
             Operation("remove", initialSelections + (road to listOf(first, third)),
                 { it.removeStation(id, road, second) }),
             Operation("delete", mapOf(primary to primaryEntries), { it.deleteSelection(id, road) }),
@@ -444,9 +449,97 @@ class ParkingSessionTest {
         session.load {}
         drain(queued)
         session.removeStation("moskva", "Основной", first)
-        session.moveStation("moskva", "Основной", second, 0)
+        session.moveStation("moskva", "Основной", second.frequencyKhz, third.frequencyKhz, afterNeighbor = false)
         drain(queued)
         assertEquals(listOf(second, third), session.screen.state!!.regions.getValue("moskva").active.entries)
+    }
+
+    @Test fun queuedMoveFollowsTheVisibleNeighborAfterADeletionAndReopening() {
+        val context = RuntimeEnvironment.getApplication()
+        val file = AtomicStationsFile(File(context.filesDir, "stations.json"))
+        val ref = SelectionRef("moskva", "Дорога")
+        val entries = listOf(90300, 91000, 92000, 93000).map { StationEntry(it) }
+        val original = entries.fold(StationSelection.empty(ref.name)) { selection, entry ->
+            requireNotNull(selection.add(entry).value)
+        }
+        val active = StationSelection.empty("Основной").add(entries.first()).value!!
+        val region = RegionSelections.restore(listOf(active, original), active.name)
+        assertTrue(StationsRepository(file).save(StationsState(ref.regionId, mapOf(ref.regionId to region))))
+        val queued = java.util.ArrayDeque<Runnable>()
+        fun open() = StationsSession(context, Handler(Looper.getMainLooper()), storage = { queued.add(it) }, file = file)
+            .also { it.load {}; drain(queued) }
+
+        val session = open()
+        session.edit(SelectionEdit.Remove(ref, 91000))
+        session.edit(SelectionEdit.Move(ref, 90300, 92000, InsertionSide.After))
+        assertEquals(2, queued.size)
+        drain(queued)
+
+        val expected = listOf(92000, 90300, 93000)
+        for (loaded in listOf(session, open())) {
+            val state = requireNotNull(loaded.screen.state)
+            val actual = state.regionSelections(ref.regionId)
+            assertEquals(ref.regionId, state.selectedRegion)
+            assertEquals(active, actual.active)
+            assertEquals(expected, actual.selections.single { it.name == ref.name }.entries.map { it.frequencyKhz })
+        }
+    }
+
+    @Test fun queuedMoveKeepsTheSideOfARelocatedNeighborAndPreservesCurrentEntries() {
+        val ref = SelectionRef("moskva", "Основной")
+        val neighbor = StationEntry(90300, "Ориентир")
+        val first = StationEntry(91000, "Первая")
+        val moving = StationEntry(92000, "Перемещаемая", "copied-station")
+        val last = StationEntry(93000, "Последняя")
+        val initial = listOf(neighbor, first, moving, last).fold(RegionSelections.defaults()) { region, entry ->
+            region.replaceActive(requireNotNull(region.active.add(entry).value))
+        }
+        var contents = StationsJson.encode(StationsState(ref.regionId, mapOf(ref.regionId to initial)))
+        var writes = 0
+        val file = object : StationsFile {
+            override fun read() = contents
+            override fun writeAtomic(text: String) {
+                writes++
+                contents = text
+            }
+        }
+        val queued = java.util.ArrayDeque<Runnable>()
+        val context = RuntimeEnvironment.getApplication()
+        val main = Handler(Looper.getMainLooper())
+        val session = StationsSession(context, main, storage = { queued.add(it) }, file = file)
+        session.load {}
+        drain(queued)
+
+        session.edit(SelectionEdit.Move(ref, neighbor.frequencyKhz, last.frequencyKhz, InsertionSide.After))
+        session.edit(SelectionEdit.EditName(ref, moving.frequencyKhz, "Новое имя"))
+        session.edit(SelectionEdit.Move(ref, moving.frequencyKhz, neighbor.frequencyKhz, InsertionSide.Before))
+        drain(queued)
+        val renamed = moving.copy(name = "Новое имя")
+        assertEquals(listOf(first, last, renamed, neighbor), session.activeEntries)
+
+        val replacement = neighbor.copy(name = "Заново добавленная")
+        session.edit(SelectionEdit.Remove(ref, neighbor.frequencyKhz))
+        session.addStation(ref.regionId, ref.name, replacement)
+        val move = SelectionEdit.Move(ref, moving.frequencyKhz, neighbor.frequencyKhz, InsertionSide.After)
+        session.edit(move)
+        drain(queued)
+        val expected = listOf(first, last, replacement, renamed)
+        assertEquals(expected, session.activeEntries)
+
+        session.edit(SelectionEdit.Move(ref, moving.frequencyKhz, 94000, InsertionSide.After))
+        drain(queued)
+        assertEquals(EditIssue.NotFound, session.screen.editIssue)
+
+        val beforeRepeat = writes
+        session.edit(move)
+        drain(queued)
+        assertEquals(beforeRepeat, writes)
+        assertNull(session.screen.editIssue)
+
+        val reopened = StationsSession(context, main, storage = { queued.add(it) }, file = file)
+        reopened.load {}
+        drain(queued)
+        assertEquals(expected, reopened.activeEntries)
     }
 
     @Test fun unknownSelectedRegionStaysActiveWithItsSelections() {

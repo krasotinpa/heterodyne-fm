@@ -541,8 +541,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                 }
                             }
                         }
-                        var dragging by remember(selection) { mutableStateOf<Int?>(null) }
-                        var distance by remember(selection) { mutableFloatStateOf(0f) }
+                        var dragging by remember(ref, selection.entries, canEdit) { mutableStateOf<Int?>(null) }
+                        var distance by remember(ref, selection.entries, canEdit) { mutableFloatStateOf(0f) }
                         val stride = with(LocalDensity.current) { (editorRowHeight + tokenDp("space.plateGap")).toPx() }
                         val target = dragging?.let { dragTargetIndex(it, distance, stride, selection.entries.size) }
                         Column(Modifier.weight(1f).then(if (dragging != null)
@@ -574,14 +574,17 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                                             .then(if (active) Modifier.border(DesignTokens.number("line.stroke").dp,
                                                 colors["accent"], RoundedCornerShape(DesignTokens.number("radius.m").dp)) else Modifier)
                                             .clickable(enabled = canEdit) { openForm(entry, selection.name, true) }
-                                            .pointerInput(selection, index, canEdit) {
+                                            .pointerInput(ref, selection.entries, index, stride, canEdit) {
                                                 if (!canEdit) return@pointerInput
                                                 detectDragGesturesAfterLongPress(
                                                     onDragStart = { distance = 0f; dragging = index },
                                                     onDragCancel = { distance = 0f; dragging = null },
                                                     onDragEnd = {
                                                         val to = dragTargetIndex(index, distance, stride, selection.entries.size)
-                                                        if (to != index) edit(SelectionEdit.Move(ref, entry.frequencyKhz, to))
+                                                        if (to != index) {
+                                                            val side = if (to > index) InsertionSide.After else InsertionSide.Before
+                                                            edit(SelectionEdit.Move(ref, entry.frequencyKhz, selection.entries[to].frequencyKhz, side))
+                                                        }
                                                         distance = 0f; dragging = null
                                                     },
                                                     onDrag = { change, amount -> change.consume(); distance += amount.y },

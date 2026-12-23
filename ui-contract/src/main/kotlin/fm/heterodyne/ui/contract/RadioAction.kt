@@ -33,6 +33,8 @@ sealed interface StationRef {
     data class Selection(val selectionName: String, val frequencyKhz: Int) : StationRef
 }
 data class SelectionRef(val regionId: String, val name: String)
+enum class InsertionSide { Before, After }
+
 sealed interface SelectionEdit {
     data class Create(val selection: SelectionRef) : SelectionEdit
     data class Rename(val selection: SelectionRef, val newName: String) : SelectionEdit
@@ -41,7 +43,12 @@ sealed interface SelectionEdit {
                    val catalogId: String? = null) : SelectionEdit
     data class EditName(val selection: SelectionRef, val frequencyKhz: Int, val newName: String) : SelectionEdit
     data class Remove(val selection: SelectionRef, val frequencyKhz: Int) : SelectionEdit
-    data class Move(val selection: SelectionRef, val frequencyKhz: Int, val toIndex: Int) : SelectionEdit
+    data class Move(
+        val selection: SelectionRef,
+        val frequencyKhz: Int,
+        val neighborFrequencyKhz: Int,
+        val side: InsertionSide,
+    ) : SelectionEdit
     data object ClearIssue : SelectionEdit
 }
 

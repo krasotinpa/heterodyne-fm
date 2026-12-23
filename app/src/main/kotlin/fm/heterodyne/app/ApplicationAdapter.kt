@@ -373,7 +373,8 @@ class ApplicationAdapter internal constructor(
             when {
                 ref == null -> null
                 ref.regionId != stations.activeRegionId -> RejectReason.StaleContext
-                action.change !is SelectionEdit.Create && stations.selections.none { it.name == ref.name } -> RejectReason.StaleContext
+                action.change !is SelectionEdit.Create && action.change !is SelectionEdit.Move &&
+                    stations.selections.none { it.name == ref.name } -> RejectReason.StaleContext
                 else -> null
             }
         }

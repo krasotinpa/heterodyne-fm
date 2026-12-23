@@ -356,10 +356,17 @@ class StationsSession(
         }
     }
 
-    fun moveStation(regionId: String, name: String, entry: fm.heterodyne.app.stations.StationEntry, to: Int) = changeSelection(regionId, name) { selection ->
-        val from = selection.entries.indexOfFirst { it.frequencyKhz == entry.frequencyKhz }
-        selection.move(from, to)
-    }
+    fun moveStation(regionId: String, name: String, frequencyKhz: Int, neighborFrequencyKhz: Int, afterNeighbor: Boolean) =
+        changeSelection(regionId, name) { selection ->
+            val from = selection.entries.indexOfFirst { it.frequencyKhz == frequencyKhz }
+            val neighbor = selection.entries.indexOfFirst { it.frequencyKhz == neighborFrequencyKhz }
+            if (from < 0 || neighbor < 0) return@changeSelection Change(error = ChangeError.NOT_FOUND)
+            if (from == neighbor) return@changeSelection Change()
+
+            val neighborAfterRemoval = if (from < neighbor) neighbor - 1 else neighbor
+            val to = if (afterNeighbor) neighborAfterRemoval + 1 else neighborAfterRemoval
+            if (from == to) Change() else selection.move(from, to)
+        }
 
     private fun changeSelection(regionId: String, name: String, change: (fm.heterodyne.app.stations.StationSelection) -> fm.heterodyne.app.stations.Change<fm.heterodyne.app.stations.StationSelection>) =
         changeRegion(regionId, station = true) { region ->
@@ -383,7 +390,13 @@ class StationsSession(
             val result = change(state.regionSelections(regionId))
             val region = result.value
             if (region != null) save(state.copy(regions = state.regions + (regionId to region)))
-            else {
+            else if (result.error == null) {
+                // A successful no-op can clear stale edit feedback without rewriting the file.
+                if (current.editIssue != null) {
+                    current = current.withoutEditIssue()
+                    publish()
+                }
+            } else {
                 editIssueAccess = valid
                 val form = current.copy(nameError = null, frequencyError = null,
                     error = current.error.takeIf { current.dataIssue != null })
