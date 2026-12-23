@@ -117,8 +117,9 @@ class SdrWriteTimingTest {
                     "iqBlocks=${pcmAtStop?.iqBlocks} iqBytes=${pcmAtStop?.iqBytes} expectedIqBlocks=${input.blockCount.takeIf { sdr }} " +
                     "iqFailure=${input.failure} audioCpuUs=${audioCpuNs.takeIf { it >= 0 }?.div(1000)} " +
                     "firstHeadUs=${sink.firstHeadUs} maxWriteUs=${sink.maxWriteUs} writeTotalUs=${sink.writeTotalNs / 1000} " +
-                    "waitTotalUs=${alternate?.waitNs?.div(1000)} shortWrites=${alternate?.shortWrites} " +
-                    "zeroWrites=${alternate?.zeroWrites} acceptedAtRelease=${sink.written} " +
+                    "waitTotalUs=${alternate?.waitNs?.div(1000) ?: sink.waitUs} " +
+                    "shortWrites=${alternate?.shortWrites ?: sink.shortWrites} " +
+                    "zeroWrites=${alternate?.zeroWrites ?: sink.zeroWrites} acceptedAtRelease=${sink.written} " +
                     "latencyCount=${latencies.size} latencyMinUs=${latencies.firstOrNull()} " +
                     "latencyMedianUs=${latencies.getOrNull(latencies.size / 2)} latencyMaxUs=${latencies.lastOrNull()}")
             } else note("STOP_TIMEOUT $session")
@@ -224,6 +225,12 @@ class SdrWriteTimingTest {
             private set
         var writeTotalNs = 0L
             private set
+        var waitUs = 0L
+            private set
+        var zeroWrites = 0L
+            private set
+        var shortWrites = 0L
+            private set
         var underrunsAtRelease: Int? = null
             private set
         val samples = mutableListOf<Pair<Long, Long>>()
@@ -240,6 +247,11 @@ class SdrWriteTimingTest {
             val elapsed = System.nanoTime() - begin
             writeTotalNs += elapsed
             maxWriteUs = maxOf(maxWriteUs, elapsed / 1000)
+            delegate.lastWriteTiming()?.let {
+                waitUs += it.waitUs
+                zeroWrites += it.zeroWrites
+                shortWrites += it.shortWrites
+            }
         }
 
         override fun play() {

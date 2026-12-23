@@ -35,6 +35,9 @@ data class AudioWriteTiming(
     val calls: Int,
     val maxCallUs: Long,
     val cpuUs: Long,
+    val waitUs: Long = 0,
+    val zeroWrites: Int = 0,
+    val shortWrites: Int = 0,
 )
 
 interface AudioSink {
@@ -222,7 +225,8 @@ class AudioPlayback(
             val pcm = it.pcm
             val write = it.write?.let { timing ->
                 " trackSizeAtOpen=${timing.trackSizeAtOpen} requested=${timing.requestedFrames} accepted=${timing.acceptedFrames}" +
-                    " calls=${timing.calls} maxCallUs=${timing.maxCallUs} writeCpuUs=${timing.cpuUs}"
+                    " calls=${timing.calls} maxCallUs=${timing.maxCallUs} writeCpuUs=${timing.cpuUs}" +
+                    " waitUs=${timing.waitUs} shortWrites=${timing.shortWrites} zeroWrites=${timing.zeroWrites}"
             }.orEmpty()
             ", SDR6 trackAfter=${it.trackAfter ?: "-"}$write" +
                 " pcmAfterRead=${pcm.afterRead} pcmQueued=${pcm.queued} pcmDropped=${pcm.dropped}" +

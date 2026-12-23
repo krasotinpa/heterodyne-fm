@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.locks.LockSupport
 
 /** Borrows the Module connection descriptor. All native calls run on the audio thread. */
 class UsbIsoSource(private val descriptor: () -> Int) : AudioSource {
@@ -40,6 +41,13 @@ class AudioTrackSink : AudioSink {
     private var writeCalls = 0
     private var maxWriteCallUs = 0L
     private var writeCpuUs = -1L
+    private var writeWaitUs = 0L
+    private var writeZeroWrites = 0
+    private var writeShortWrites = 0
+    private companion object {
+        const val WRITE_RETRY_NS = 5_000_000L
+        const val WRITE_PROGRESS_TIMEOUT_NS = 2_000_000_000L
+    }
     override fun open(channels: Int) {
         val mask = when (channels) {
             1 -> AudioFormat.CHANNEL_OUT_MONO
@@ -53,6 +61,9 @@ class AudioTrackSink : AudioSink {
         headWraps = 0
         lastHead = 0
         writeCalls = 0
+        writeWaitUs = 0
+        writeZeroWrites = 0
+        writeShortWrites = 0
         track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -68,20 +79,41 @@ class AudioTrackSink : AudioSink {
     override fun write(bytes: ByteArray, offset: Int, length: Int) {
         val measure = bytesPerFrame == 2
         val cpuStart = if (measure) Debug.threadCpuTimeNanos() else -1
+        val started = if (measure) System.nanoTime() else 0L
         var sent = 0
         var calls = 0
         var maxCallNs = 0L
+        var waitedNs = 0L
+        var zeroWrites = 0
+        var shortWrites = 0
         while (sent < length) {
             val output = checkNotNull(track)
             val callStart = if (measure) System.nanoTime() else 0
-            val count = output.write(bytes, offset + sent, length - sent)
+            val count = if (measure) {
+                // The mono SDR6 path never blocks inside an Android call: a near-full track
+                // must not stall the next PCM read and overflow the 24 000-frame ring.
+                val remaining = length - sent
+                val accepted = output.write(bytes, offset + sent, remaining, AudioTrack.WRITE_NON_BLOCKING)
+                check(accepted in 0..remaining && accepted % 2 == 0) { "AudioTrack write failed: $accepted" }
+                if (accepted == 0) zeroWrites++ else if (accepted < remaining) shortWrites++
+                accepted
+            } else {
+                val accepted = output.write(bytes, offset + sent, length - sent)
+                check(accepted > 0) { "AudioTrack write failed" }
+                accepted
+            }
             if (measure) {
                 maxCallNs = maxOf(maxCallNs, System.nanoTime() - callStart)
                 calls++
             }
-            check(count > 0) { "AudioTrack write failed" }
             sent += count
             writtenFrames += count / bytesPerFrame
+            if (measure && sent < length) {
+                val now = System.nanoTime()
+                check(now - started < WRITE_PROGRESS_TIMEOUT_NS) { "AudioTrack write timeout" }
+                LockSupport.parkNanos(WRITE_RETRY_NS)
+                waitedNs += System.nanoTime() - now
+            }
         }
         if (measure) {
             val cpuEnd = Debug.threadCpuTimeNanos()
@@ -90,10 +122,14 @@ class AudioTrackSink : AudioSink {
             writeCalls = calls
             maxWriteCallUs = maxCallNs / 1_000
             writeCpuUs = if (cpuStart >= 0 && cpuEnd >= cpuStart) (cpuEnd - cpuStart) / 1_000 else -1
+            writeWaitUs = waitedNs / 1_000
+            writeZeroWrites = zeroWrites
+            writeShortWrites = shortWrites
         }
     }
     override fun lastWriteTiming(): AudioWriteTiming? = if (writeCalls == 0) null
-        else AudioWriteTiming(trackSizeAtOpen, requestedFrames, acceptedFrames, writeCalls, maxWriteCallUs, writeCpuUs)
+        else AudioWriteTiming(trackSizeAtOpen, requestedFrames, acceptedFrames, writeCalls, maxWriteCallUs, writeCpuUs,
+            waitUs = writeWaitUs, zeroWrites = writeZeroWrites, shortWrites = writeShortWrites)
     override fun play() { checkNotNull(track).play() }
     override fun bufferedFrames(): Long {
         val head = checkNotNull(track).playbackHeadPosition.toLong() and 0xffffffffL
