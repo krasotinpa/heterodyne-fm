@@ -37,6 +37,15 @@ class SdrWriteTimingTest {
         putString("stream", "$text\n")
     })
 
+    @Test fun pcmFrameUsesIqBlockContainingItsLastPair() {
+        val input = FixtureIq(5)
+        assertEquals(0, input.blockIndexFor(1))
+        assertEquals(0, input.blockIndexFor(1638))
+        assertEquals(1, input.blockIndexFor(1639))
+        assertEquals(4, input.blockIndexFor(8192))
+        assertEquals(5, input.blockIndexFor(8193))
+    }
+
     @Test fun compareWrites() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue("Explicit experiment parameters required", args.containsKey("writeMode"))
@@ -92,23 +101,27 @@ class SdrWriteTimingTest {
             pcmAtStop = pcm.diagnostics()
             stopped = playback.stop()
             val counters = playback.snapshot
-            val latencies = if (sdr && pcmAtStop?.dropped == 0L) sink.latencies(input) else emptyList()
             journal.events.forEach(::note)
-            sink.samples.forEach { note("HEAD elapsedUs=${(it.first - start) / 1_000} frames=${it.second}") }
             underrunAt.forEach { note("UNDERRUN elapsedMs=${it.first} count=${it.second}") }
-            note("SUMMARY mode=$mode seconds=$seconds elapsedMs=${wallNs / 1_000_000} " +
-                "iqOriginUs=${(input.originNs - start).div(1000).takeIf { sdr }} playCalledUs=${sink.playCalledUs} " +
-                "stateAtStop=$stateAtStop terminal=${counters.state} stopped=$stopped " +
-                "bytes=${counters.bytes} maxGapMs=${counters.maxReadGapMs} longPauses=${counters.longPauses} " +
-                "minTrack=${counters.minBufferedFrames} underruns=${counters.underruns} " +
-                "pcmQueuedAtStop=${pcmAtStop?.queued} pcmDropped=${pcmAtStop?.dropped} " +
-                "iqBlocks=${pcmAtStop?.iqBlocks} iqBytes=${pcmAtStop?.iqBytes} expectedIqBlocks=${input.blockCount.takeIf { sdr }} " +
-                "iqFailure=${input.failure} audioCpuUs=${audioCpuNs.takeIf { it >= 0 }?.div(1000)} " +
-                "firstHeadUs=${sink.firstHeadUs} maxWriteUs=${sink.maxWriteUs} writeTotalUs=${sink.writeTotalNs / 1000} " +
-                "waitTotalUs=${alternate?.waitNs?.div(1000)} shortWrites=${alternate?.shortWrites} " +
-                "zeroWrites=${alternate?.zeroWrites} acceptedAtRelease=${sink.written} " +
-                "latencyCount=${latencies.size} latencyMinUs=${latencies.firstOrNull()} " +
-                "latencyMedianUs=${latencies.getOrNull(latencies.size / 2)} latencyMaxUs=${latencies.lastOrNull()}")
+            val session = "mode=$mode seconds=$seconds elapsedMs=${wallNs / 1_000_000} " +
+                "stateAtStop=$stateAtStop terminal=${counters.state} stopped=$stopped"
+            if (stopped) {
+                val latencies = if (sdr && pcmAtStop?.dropped == 0L) sink.latencies(input) else emptyList()
+                sink.samples.forEach { note("HEAD elapsedUs=${(it.first - start) / 1_000} frames=${it.second}") }
+                note("SUMMARY $session " +
+                    "iqOriginUs=${(input.originNs - start).div(1000).takeIf { sdr }} playCalledUs=${sink.playCalledUs} " +
+                    "bytes=${counters.bytes} maxGapMs=${counters.maxReadGapMs} longPauses=${counters.longPauses} " +
+                    "minTrack=${counters.minBufferedFrames} underruns=${counters.underruns} " +
+                    "underrunsAtRelease=${sink.underrunsAtRelease} " +
+                    "pcmQueuedAtStop=${pcmAtStop?.queued} pcmDropped=${pcmAtStop?.dropped} " +
+                    "iqBlocks=${pcmAtStop?.iqBlocks} iqBytes=${pcmAtStop?.iqBytes} expectedIqBlocks=${input.blockCount.takeIf { sdr }} " +
+                    "iqFailure=${input.failure} audioCpuUs=${audioCpuNs.takeIf { it >= 0 }?.div(1000)} " +
+                    "firstHeadUs=${sink.firstHeadUs} maxWriteUs=${sink.maxWriteUs} writeTotalUs=${sink.writeTotalNs / 1000} " +
+                    "waitTotalUs=${alternate?.waitNs?.div(1000)} shortWrites=${alternate?.shortWrites} " +
+                    "zeroWrites=${alternate?.zeroWrites} acceptedAtRelease=${sink.written} " +
+                    "latencyCount=${latencies.size} latencyMinUs=${latencies.firstOrNull()} " +
+                    "latencyMedianUs=${latencies.getOrNull(latencies.size / 2)} latencyMaxUs=${latencies.lastOrNull()}")
+            } else note("STOP_TIMEOUT $session")
         }
         assertTrue("Playback stop did not join the audio thread", stopped)
         assertEquals(AudioState.Playing, stateAtStop)
@@ -122,7 +135,16 @@ class SdrWriteTimingTest {
             val counters = playback.snapshot
             assertTrue("ADR 0004: maxGapMs=${counters.maxReadGapMs}, pauses=${counters.longPauses}",
                 counters.maxReadGapMs <= 100 && counters.longPauses == 0)
-            assertEquals("SDR6 lost PCM before Stop", 0L, pcmAtStop?.dropped)
+            if (sdr) assertEquals("SDR6 lost PCM before Stop", 0L, pcmAtStop?.dropped)
+            assertEquals("Underruns in Playing and at output release", counters.underruns, sink.underrunsAtRelease)
+            assertEquals("All underruns must be observed", counters.underruns, underrunAt.lastOrNull()?.second ?: 0)
+            underrunAt.forEachIndexed { index, (elapsedMs, count) ->
+                assertEquals("Several underruns in one observation", index + 1, count)
+                if (index > 0) {
+                    assertTrue("More than one underrun in ten minutes",
+                        elapsedMs - underrunAt[index - 1].first > 600_000L)
+                }
+            }
         }
     }
 
@@ -177,7 +199,8 @@ class SdrWriteTimingTest {
             }, "Fixture IQ").also { it.start() }
         }
 
-        fun deliveryOf(pcmFrame: Long): Long = deliveryNs.getOrElse((pcmFrame * 10 / data.size).toInt()) { 0 }
+        fun blockIndexFor(position: Long): Int = ((position * 10 - 1) / data.size).toInt()
+        fun deliveryOf(position: Long): Long = deliveryNs.getOrElse(blockIndexFor(position)) { 0 }
 
         override fun stopIq() {
             val running = worker ?: return
@@ -200,6 +223,8 @@ class SdrWriteTimingTest {
         var maxWriteUs = 0L
             private set
         var writeTotalNs = 0L
+            private set
+        var underrunsAtRelease: Int? = null
             private set
         val samples = mutableListOf<Pair<Long, Long>>()
 
@@ -236,8 +261,12 @@ class SdrWriteTimingTest {
             return buffered
         }
 
+        override fun release() {
+            try { underrunsAtRelease = delegate.underruns() } finally { delegate.release() }
+        }
+
         fun latencies(input: FixtureIq): List<Long> = samples.mapNotNull { (now, head) ->
-            val delivery = input.deliveryOf(head - 1)
+            val delivery = input.deliveryOf(head)
             if (delivery in 1..now) (now - delivery) / 1000 else null
         }.sorted()
     }
