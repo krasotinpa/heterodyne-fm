@@ -68,6 +68,53 @@ class ApplicationAdapterTest : AdapterFixture() {
         assertEquals(0, transport.sendCount)
     }
 
+    @Config(qualifiers = "w1280dp-h720dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun queuedMoveReportsEitherMissingStationAndKeepsTheEarlierRemoval() {
+        connect()
+        send(RadioAction.EnterParking)
+        val moving = StationView(90300, "Первая")
+        val neighbor = StationView(92000, "Вторая")
+        val last = StationView(93000, "Третья")
+        val expected = linkedMapOf<String, List<StationView>>()
+        for (missing in listOf(moving, neighbor)) {
+            val ref = SelectionRef("moskva", "Подборка ${missing.frequencyKhz}")
+            assertEquals(Admission.Accepted, send(RadioAction.Edit(SelectionEdit.Create(ref))))
+            drainStorage()
+            val original = listOf(moving, neighbor, last)
+            for (entry in original) send(RadioAction.Edit(SelectionEdit.Add(ref, entry)))
+            drainStorage()
+
+            assertEquals(Admission.Accepted, send(RadioAction.Edit(SelectionEdit.Remove(ref, missing.frequencyKhz))))
+            assertTrue(Control.Edit in radio.state.value.enabled)
+            assertEquals(Admission.Accepted, send(RadioAction.Edit(
+                SelectionEdit.Move(ref, moving.frequencyKhz, neighbor.frequencyKhz, InsertionSide.After)
+            )))
+            assertEquals(2, storage.size)
+            drainStorage()
+            val published = radio.state.value.stations
+            assertEquals(EditIssue.NotFound, published.editIssue)
+            expected[ref.name] = original - missing
+            assertEquals(expected[ref.name], published.selections.single { it.name == ref.name }.entries)
+        }
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { RadioContent(radio) }
+            onNodeWithText("Данные изменились. Проверьте Подборку и Станцию").assertIsDisplayed()
+            onNodeWithText("Подборки").performClick()
+            onNodeWithText(expected.keys.last()).performClick()
+            onNodeWithTag("station:93000").assertIsDisplayed()
+        }
+
+        val reopened = StationsSession(context, main, storage = { it.run() })
+        reopened.load {}
+        idleMain()
+        val region = requireNotNull(reopened.screen.state).regionSelections("moskva")
+        for ((name, entries) in expected) {
+            assertEquals(entries.map { it.frequencyKhz to it.name },
+                region.selections.single { it.name == name }.entries.map { it.frequencyKhz to it.name })
+        }
+    }
+
     @Config(qualifiers = "w1024dp-h600dp-land")
     @OptIn(ExperimentalTestApi::class)
     @Test fun cityWriteFailureKeepsPreviousSelectionAndRetriesTheNamedCity() {

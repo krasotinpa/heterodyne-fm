@@ -144,7 +144,8 @@ internal fun StationsSession.edit(change: SelectionEdit) {
         is SelectionEdit.EditName -> editStation(change.selection.regionId, change.selection.name,
             StationEntry(change.frequencyKhz), change.newName)
         is SelectionEdit.Remove -> removeStation(change.selection.regionId, change.selection.name, StationEntry(change.frequencyKhz))
-        is SelectionEdit.Move -> moveStation(change.selection.regionId, change.selection.name, StationEntry(change.frequencyKhz), change.toIndex)
+        is SelectionEdit.Move -> moveStation(change.selection.regionId, change.selection.name, change.frequencyKhz,
+            change.neighborFrequencyKhz, afterNeighbor = change.side == InsertionSide.After)
         SelectionEdit.ClearIssue -> clearNameError()
     }
 }

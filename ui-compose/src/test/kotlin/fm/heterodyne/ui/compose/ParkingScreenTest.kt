@@ -925,6 +925,54 @@ class ParkingScreenTest {
         assertEquals(listOf("https://vcfm.ru/"), urls)
     }
 
+    @Test fun dragUsesTheVisibleNeighborBetweenPublicationAndRedraw() {
+        val data = stationsView(entries = listOf(90300, 91000, 92000, 93000).map { station(it) })
+        val moves = mutableListOf<SelectionEdit.Move>()
+        val radio = object : RadioUi {
+            override val state = MutableStateFlow(parking(data))
+            override suspend fun dispatch(action: RadioAction): Admission {
+                ((action as? RadioAction.Edit)?.change as? SelectionEdit.Move)?.let(moves::add)
+                return Admission.Accepted
+            }
+        }
+        compose.setContent { RadioContent(radio) }
+        compose.onNodeWithText("Подборки").performClick()
+        val dragged = compose.onNodeWithTag("station:90300")
+        fun startDrag() {
+            dragged.performTouchInput {
+                down(center)
+                advanceEventTime(1000)
+                moveBy(Offset(0f, 140.dp.toPx()), delayMillis = 100)
+            }
+            compose.onNodeWithTag("insertion-after:2").assertIsDisplayed()
+        }
+        val selection = data.selections.single()
+        val afterDeletion = parking(data.copy(selections = listOf(
+            selection.copy(entries = selection.entries.filterNot { it.frequencyKhz == 91000 })
+        )))
+        startDrag()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { radio.state.value = afterDeletion }
+            compose.onNodeWithTag("station:91000").assertIsDisplayed()
+            dragged.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("station:91000").assertDoesNotExist()
+        assertEquals(SelectionEdit.Move(SelectionRef("moskva", "Основной"), 90300, 92000, InsertionSide.After),
+            moves.single())
+
+        compose.runOnIdle { radio.state.value = parking(data) }
+        startDrag()
+        compose.runOnIdle { radio.state.value = afterDeletion }
+        compose.onNodeWithTag("station:91000").assertDoesNotExist()
+        compose.onNodeWithTag("insertion-after:2").assertDoesNotExist()
+        dragged.performTouchInput { up() }
+        assertEquals(1, moves.size)
+        compose.onNodeWithText("Данные изменились", substring = true).assertDoesNotExist()
+    }
+
     @Test fun editorAddsCatalogCopyAndLongDragRequestsNewOrder() {
         val first = StationView(90300, "Первая")
         val second = StationView(91000, "Вторая")
@@ -970,7 +1018,19 @@ class ParkingScreenTest {
         val insertionBounds = compose.onNodeWithTag("insertion-after:1").fetchSemanticsNode().boundsInRoot
         assertEquals(targetBounds.bottom, insertionBounds.bottom, 1f)
         compose.onNodeWithTag("station:90300").performTouchInput { up() }
-        assertEquals(SelectionEdit.Move(ref, first.frequencyKhz, 1), edits[1])
+        assertEquals(SelectionEdit.Move(ref, first.frequencyKhz, second.frequencyKhz, InsertionSide.After), edits[1])
+
+        val secondRow = compose.onNodeWithTag("station:91000")
+        secondRow.performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            moveBy(Offset(0f, -80.dp.toPx()), delayMillis = 100)
+        }
+        val firstBounds = firstRow.fetchSemanticsNode().boundsInRoot
+        val beforeBounds = compose.onNodeWithTag("insertion-before:0").fetchSemanticsNode().boundsInRoot
+        assertEquals(firstBounds.top, beforeBounds.top, 1f)
+        secondRow.performTouchInput { up() }
+        assertEquals(SelectionEdit.Move(ref, second.frequencyKhz, first.frequencyKhz, InsertionSide.Before), edits[2])
     }
 
     @Test fun drivingClosesEditorAndDoesNotReopenItWhenStopped() {

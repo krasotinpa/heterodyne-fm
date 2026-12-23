@@ -229,6 +229,8 @@ sealed interface StationRef {
     data class Selection(val selectionName: String, val frequencyKhz: Int) : StationRef
 }
 data class SelectionRef(val regionId: String, val name: String)
+enum class InsertionSide { Before, After }
+
 sealed interface SelectionEdit {
     data class Create(val selection: SelectionRef) : SelectionEdit
     data class Rename(val selection: SelectionRef, val newName: String) : SelectionEdit
@@ -237,7 +239,12 @@ sealed interface SelectionEdit {
                    val catalogId: String? = null) : SelectionEdit
     data class EditName(val selection: SelectionRef, val frequencyKhz: Int, val newName: String) : SelectionEdit
     data class Remove(val selection: SelectionRef, val frequencyKhz: Int) : SelectionEdit
-    data class Move(val selection: SelectionRef, val frequencyKhz: Int, val toIndex: Int) : SelectionEdit
+    data class Move(
+        val selection: SelectionRef,
+        val frequencyKhz: Int,
+        val neighborFrequencyKhz: Int,
+        val side: InsertionSide,
+    ) : SelectionEdit
     data object ClearIssue : SelectionEdit
 }
 
@@ -312,7 +319,7 @@ data class AudioMetrics(
 | CheckConnection / RetryPermission | Проверка связи при живом USB в состоянии Unconfirmed либо повтор запроса после отключения/отказа. После отказа для того же подключения SDR6 повторный запрос требует явного действия и проверки R01. Диалог разрешения показывает Android. Автоматический запрос из подписки UI запрещён. |
 | EnterParking / ExitParking | EnterParking передаёт одно нажатие из Эфира на переднем плане. CancelParkingTaps прерывает серию при локальном действии UI, например открытии списка Подборок. При блокировке первые шесть нажатий дают Accepted без смены экрана. Седьмое за 5 с открывает Стоянку на один вход. ExitParking завершает вход. |
 | ActivateSelection | Эфир или Стоянка. Проверить Регион и имя. Замена Активной Подборки не отправляет настройку. |
-| SelectRegion / DeleteObsoleteRegion / Edit | Стоянка. Удаление Устаревшего Региона подтверждает пользователь. `Edit` поддерживает Create/Rename/Delete Подборки с Region ID и именем, Add/EditName/Remove/Move Станции с Region ID и именем Подборки. Ключ Станции — частота, Move дополнительно получает индекс в том же порядке, с нуля. Add получает имя, частоту и исходный ID при копировании Станции из Справочника. EditName сохраняет частоту. ClearIssue очищает ошибки формы. |
+| SelectRegion / DeleteObsoleteRegion / Edit | Стоянка. Удаление Устаревшего Региона подтверждает пользователь. `Edit` поддерживает Create/Rename/Delete Подборки с Region ID и именем, Add/EditName/Remove/Move Станции с Region ID и именем Подборки. Ключ Станции — частота. Move получает частоту соседней Станции и сторону вставки по [правилам перестановки](#перестановка-станции-в-подборке). Add получает имя, частоту и исходный ID при копировании Станции из Справочника. EditName сохраняет частоту. ClearIssue очищает ошибки формы. |
 | UpdateCatalog | Стоянка, одно ручное обновление по HTTPS по [ADR 0009](../adr/0009-catalog-repository.md). Во время проверки ZIP, ожидания подтверждения и установки обновление занято. |
 | ConfirmCatalog | Android host принимает ZIP через «Поделиться». Передача прерывает серию нажатий. При блокировке доступ возможен только в уже открытой Стоянке. Стоянка показывает `CheckingZip`, затем `ZipReady` для проверенной новой Ревизии. Передайте её `requestId` один раз. После подтверждения экран показывает `InstallingZip`. Результат проверки или установки приходит в `ZipResult`. Для отмены используйте `ExitParking`. Выход, блокировка обычного входа по R21 и уход в фон отзывают допуск. |
 | DismissCatalogResult | Закрывает `ZipResult` в текущей Стоянке. После закрытия видно меню Стоянки. Выбор города сам не открывается. При новом входе и новой передаче приложение сразу убирает прежний запрос и результат. |
@@ -379,6 +386,14 @@ UI отправляет `GpsLock(true)` только после подтверж
 За проверку ZIP, городских файлов, русских подписей и атомарную замену отвечает Core.
 Если в APK нет подписи нового `areaId`, UI сообщает о необходимости обновить приложение и продолжает показывать активный снимок. В `ZipResult` ошибки чтения, превышения лимита размера, несовместимого формата и установки обозначаются через `ZipFailure`. `NoUpdate` указывает, что переданная ревизия не новее текущей.
 [Формат и матрица совместимости](../adr/0009-catalog-repository.md) · [Правила выдачи](https://github.com/krasotinpa/heterodyne-fm/issues/369#issuecomment-7260555818).
+
+### Перестановка Станции в Подборке
+
+Редактор отправляет `SelectionEdit.Move` при завершении перетаскивания. Положение линии на видимом списке задаёт соседнюю Станцию и сторону. При движении вниз редактор передаёт `After`, при движении вверх передаёт `Before`.
+Если новый снимок уже опубликован, а экран ещё показывает прежнюю Подборку, редактор использует видимую линию. Если экран успел показать изменённую Подборку или сменить адресат, незавершённый жест отменяется без сообщения. Редактор доступен во время записи.
+
+Очередь ищет обе частоты в указанной Подборке актуального Региона. При смене Региона старое действие отбрасывается по общему правилу контекста. Если соседняя запись переместилась, вставка следует за её текущим положением с сохранением стороны. Новые имена и данные записей сохраняются, в том числе после удаления и повторного добавления на той же частоте. Относительный порядок остальных записей сохраняется.
+Если хотя бы одна частота исчезла из указанной Подборки, очередь публикует `EditIssue.NotFound`. Редактор показывает «Данные изменились. Проверьте Подборку и Станцию» без отдельного диалога и повтора. Результаты предыдущих записей сохраняются. Если порядок уже достигнут, операция успешна без записи.
 
 ### Конфликт действий
 
