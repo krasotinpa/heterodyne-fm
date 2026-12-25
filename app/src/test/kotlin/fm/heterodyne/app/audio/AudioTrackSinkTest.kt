@@ -46,9 +46,9 @@ class AudioTrackSinkTest {
 
 private object WriteState {
     var blockingCalls = 0
-    var nonBlockingCalls = 0
     var zeroReturnsRemaining = 0
     var chunkBytes = 8
+    val nonBlockingRequests = mutableListOf<Pair<Int, Int>>()
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -64,7 +64,7 @@ class AudioTrackSinkWriteModeTest {
             if (blocking) {
                 WriteState.blockingCalls++
             } else {
-                WriteState.nonBlockingCalls++
+                WriteState.nonBlockingRequests += offsetInBytes to sizeInBytes
                 if (WriteState.zeroReturnsRemaining > 0) {
                     WriteState.zeroReturnsRemaining--
                     return 0
@@ -76,9 +76,9 @@ class AudioTrackSinkWriteModeTest {
 
     @Before fun reset() {
         WriteState.blockingCalls = 0
-        WriteState.nonBlockingCalls = 0
         WriteState.zeroReturnsRemaining = 0
         WriteState.chunkBytes = 8
+        WriteState.nonBlockingRequests.clear()
     }
 
     @Test fun monoWriteUsesNonBlockingCallsAndRetainsPartiallyAcceptedFrames() {
@@ -87,10 +87,13 @@ class AudioTrackSinkWriteModeTest {
         try {
             WriteState.chunkBytes = 4
             WriteState.zeroReturnsRemaining = 2
-            sink.write(ByteArray(20), 0, 20)
+            sink.write(ByteArray(26), 6, 20)
             val timing = checkNotNull(sink.lastWriteTiming())
             assertEquals(0, WriteState.blockingCalls)
-            assertEquals(7, WriteState.nonBlockingCalls)
+            assertEquals(
+                listOf(6 to 20, 6 to 20, 6 to 20, 10 to 16, 14 to 12, 18 to 8, 22 to 4),
+                WriteState.nonBlockingRequests,
+            )
             assertEquals(10, timing.requestedFrames)
             assertEquals(10, timing.acceptedFrames)
             assertEquals(7, timing.calls)
@@ -106,7 +109,7 @@ class AudioTrackSinkWriteModeTest {
         try {
             sink.write(ByteArray(20), 0, 20)
             assertNull(sink.lastWriteTiming())
-            assertEquals(0, WriteState.nonBlockingCalls)
+            assertTrue(WriteState.nonBlockingRequests.isEmpty())
             assertEquals(3, WriteState.blockingCalls)
         } finally { sink.release() }
     }
