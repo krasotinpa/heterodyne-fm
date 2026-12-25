@@ -43,6 +43,21 @@ python3 -m unittest discover -s tests/research
 
 Полный набор локальных проверок перед PR описан в [тест-плане](docs/test-plan.md).
 
+### Редакция APK
+
+Редакцию официальных сборок проекта задаёт явный параметр Gradle.
+
+| Назначение | Команда из корня репозитория | APK |
+| --- | --- | --- |
+| RuStore | `./gradlew -Pheterodyne.edition=FREE :app:assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| Прямая установка | `./gradlew -Pheterodyne.edition=FREE :app:assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| Отладка проекта | `./gradlew -Pheterodyne.edition=FREE :app:assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
+
+Обе release-команды готовят один и тот же неподписанный APK. Перед публикацией или установкой владелец подписывает его для выбранного канала.
+
+Для самостоятельной сборки оставь параметр незаданным. Приложение показывает `FREE` только при точном значении `FREE`. Пустое и неизвестное значения оставляют место справа пустым.
+Установи APK и открой Эфир без сети. Проверь `FREE` под «Шаг +» у сборки с параметром и пустое место у сборки без параметра. Сверь имя и версию под «Шаг −» с установленным APK. При обновлении проверь надпись заново. Версии двух сборок могут совпадать. [TR-19 и TR-20](docs/test-plan.md#проверка-traveller-edition-r2)
+
 ## Устройство и ограничения
 
 На проверенном ГУ Desay SV G7PH-23MM установлен Android 11 (API 30, `arm64-v8a`).
