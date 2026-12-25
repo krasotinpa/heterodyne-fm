@@ -1,6 +1,7 @@
 package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
@@ -32,8 +33,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -67,6 +70,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.roundToInt
 
 private val Background: Color @Composable get() = LocalAppearanceColors.current["bg"]
 private val Accent: Color @Composable get() = LocalAppearanceColors.current["accentText"]
@@ -306,11 +313,10 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                             drawRect(colors["edge"], size = Size(2.dp.toPx(), size.height))
                         }
                         .padding(start = titleInset + 2.dp)) {
-                        BasicText(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() } ?: if (displayed == null) "Частота не выбрана" else "Частота вне Подборки",
-                            Modifier.testTag("efir-name"),
-                            style = (if (displayed == null) rdsStyle else titleStyle)
-                                .copy(color = colors[if (saved) "disabledText" else "text"]),
-                            maxLines = if (displayed == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        StationName(catalogName ?: displayed?.name?.takeIf { it.isNotBlank() }
+                            ?: if (displayed == null) "Частота не выбрана" else "Частота вне Подборки",
+                            (if (displayed == null) rdsStyle else titleStyle)
+                                .copy(color = colors[if (saved) "disabledText" else "text"]))
                         if (!separateStatus) Status()
                         val fields = transition.rds?.takeIf { Feature.Rds in state.receiver.features && connected && confirmed != null &&
                             transition.targetKhz == null && (transition.phase == TuningPhase.Idle || transition.phase == TuningPhase.CommandPause) }
@@ -462,6 +468,49 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         style = designTextStyle("cardTitle", Accent), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+private const val STATION_NAME_PAUSE_MS = 3_000
+private const val STATION_NAME_SCROLL_MS = 18_000
+private const val STATION_NAME_CYCLE_MS = STATION_NAME_SCROLL_MS + 2 * STATION_NAME_PAUSE_MS
+
+@Composable
+private fun StationName(name: String, style: TextStyle) {
+    val text = remember(name) { name.lineSequence().joinToString(" ") }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var overflows by remember { mutableStateOf(false) }
+    var progress by remember(text) { mutableFloatStateOf(0f) }
+    LaunchedEffect(text, overflows, lifecycle) {
+        progress = 0f
+        if (overflows) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val start = withInfiniteAnimationFrameMillis { it }
+            try {
+                while (true) {
+                    progress = withInfiniteAnimationFrameMillis { now ->
+                        val elapsed = (now - start) % STATION_NAME_CYCLE_MS
+                        ((elapsed - STATION_NAME_PAUSE_MS).toFloat() / STATION_NAME_SCROLL_MS)
+                            .coerceIn(0f, 1f)
+                    }
+                }
+            } finally {
+                progress = 0f
+            }
+        }
+    }
+    Layout(
+        content = {
+            BasicText(text, Modifier.testTag("efir-name"), style = style, softWrap = false, maxLines = 1)
+        },
+        modifier = Modifier.clipToBounds(),
+    ) { measurables, constraints ->
+        val label = measurables.single().measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+        val width = label.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+        val distance = (label.width - width).coerceAtLeast(0)
+        overflows = width > 0 && distance > 0
+        layout(width, label.height) {
+            label.place(-(distance * progress).roundToInt(), 0)
         }
     }
 }

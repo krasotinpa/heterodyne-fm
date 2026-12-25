@@ -3,6 +3,8 @@ package fm.heterodyne.ui.compose
 import fm.heterodyne.ui.contract.*
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.Color
@@ -16,10 +18,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.core.view.drawToBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,10 +39,256 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class EfirScreenTest {
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun longStationNameRunsRepeatingMarqueeWithPausesAtBothEnds() {
+        val title = "Очень длинное название Станции для проверки прокрутки в верхней строке Эфира"
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Box(Modifier.requiredSize(935.dp, 493.dp)) {
+                EfirScreen(sampleRadio(initial, tuning(confirmed = station(108000, title))), {})
+            }
+        }
+        val name = compose.onNodeWithTag("efir-name")
+        fun x() = name.fetchSemanticsNode().positionInRoot.x
+        fun advance(ms: Long) = compose.mainClock.advanceTimeBy(ms)
+        advance(64)
+        name.assertTextEquals(title)
+        val layouts = mutableListOf<TextLayoutResult>()
+        name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+            assertTrue(getLayout(layouts))
+        }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue("The full name should be laid out without ellipsis", !layouts.single().isLineEllipsized(0))
+        val start = x()
+        val viewportRight = name.fetchSemanticsNode().boundsInRoot.right
+        advance(2800)
+        assertEquals(start, x(), 0.5f)
+        advance(9200)
+        val middle = x()
+        assertTrue("The name should move left during the pass: start=$start middle=$middle layoutWidth=${layouts.single().size.width}", middle < start)
+        advance(9030)
+        val end = x()
+        assertEquals(viewportRight, end + layouts.single().size.width, 1f)
+        assertEquals(start - 2 * (start - middle), end, 8f)
+        advance(2800)
+        assertEquals(end, x(), 0.5f)
+        advance(250)
+        assertEquals(start, x(), 0.5f)
+        advance(24000)
+        assertEquals(start, x(), 0.5f)
+        advance(12000)
+        assertEquals(middle, x(), 8f)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun stationNameKeepsItsPhaseForRadioChangesAndRestartsWhenEfirReturns() {
+        val title = "Длинное название Станции в верхней строке Эфира"
+        fun tuned(khz: Int, name: String? = title, playing: Boolean = true) =
+            sampleRadio(initial, tuning(confirmed = station(khz, name)), playing = playing)
+        val radio = mutableStateOf(tuned(107800))
+        val lifecycleOwner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        compose.runOnIdle { lifecycleOwner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        val events = mutableListOf<RadioAction>()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner,
+                LocalDensity provides Density(1f, 1.8f)) {
+                RadioSnapshot(radio.value, events::add, Modifier.requiredSize(935.dp, 493.dp))
+            }
+        }
+        fun name() = compose.onNodeWithTag("efir-name")
+        fun x() = name().fetchSemanticsNode().positionInRoot.x
+        fun update(transform: (RadioUiState) -> RadioUiState) {
+            changeSnapshot { radio.value = transform(radio.value) }
+            compose.mainClock.advanceTimeBy(64)
+        }
+        compose.mainClock.advanceTimeBy(64)
+        val start = x()
+        compose.mainClock.advanceTimeBy(7000)
+        var prior = x()
+        assertTrue(prior < start)
+        update { tuned(107900) }
+        assertTrue(x() <= prior)
+        compose.onNodeWithText("Стоп").performClick()
+        assertEquals(listOf(RadioAction.Stop), events)
+        prior = x()
+        update { tuned(107900, playing = false) }
+        assertTrue(x() <= prior)
+        prior = x()
+        update { it.copy(settings = it.settings.copy(resolvedTheme = ResolvedTheme.Light)) }
+        assertTrue(x() <= prior)
+        for (moving in listOf(true, false)) {
+            prior = x()
+            update { it.copy(moving = moving) }
+            assertTrue(x() <= prior)
+        }
+        prior = x()
+        update { it.copy(tuning = tuning(TuningPhase.Disconnected, saved = station(107900, title)),
+            receiver = it.receiver.copy(connection = Connection.Disconnected)) }
+        assertTrue(x() <= prior)
+        assertTextColor("efir-name", AppearanceColors(ResolvedTheme.Light)["disabledText"])
+        name().assertTextEquals(title)
+
+        update { tuned(107800, name = null) }
+        name().assertTextEquals("Частота вне Подборки")
+        assertEquals(start, x(), .5f)
+        compose.mainClock.advanceTimeBy(7000)
+        assertTrue(x() < start)
+        for ((khz, display) in listOf(107900 to "107,9", 108000 to "108,0")) {
+            prior = x()
+            update { tuned(khz, name = null) }
+            name().assertTextEquals("Частота вне Подборки")
+            compose.onNodeWithTag("efir-frequency").assertTextEquals(display).assertIsDisplayed()
+            assertTrue(x() <= prior)
+        }
+
+        update { it.copy(mode = ScreenMode.Parking) }
+        name().assertDoesNotExist()
+        update { it.copy(mode = ScreenMode.Efir) }
+        assertEquals(start, x(), .5f)
+        compose.mainClock.advanceTimeBy(2500)
+        assertEquals(start, x(), .5f)
+        compose.mainClock.advanceTimeBy(4500)
+        assertTrue(x() < start)
+
+        compose.runOnIdle { lifecycleOwner.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.mainClock.advanceTimeBy(7000)
+        assertEquals(start, x(), .5f)
+        compose.runOnIdle { lifecycleOwner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.mainClock.advanceTimeBy(2900)
+        assertEquals(start, x(), .5f)
+        compose.mainClock.advanceTimeBy(4100)
+        assertTrue(x() < start)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun stationNameRespondsToAvailableWidthAndFontScale() {
+        val window = mutableStateOf(1600.dp)
+        val fontScale = mutableStateOf(1f)
+        val selected = mutableStateOf<StationView?>(station(107800, "Радио\nМаяк"))
+        val theme = mutableStateOf(ResolvedTheme.Light)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val radio = sampleRadio(initial, tuning(confirmed = selected.value))
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale.value)) {
+                RadioSnapshot(radio.copy(settings = radio.settings.copy(resolvedTheme = theme.value)),
+                    {}, Modifier.requiredSize(window.value, 493.dp))
+            }
+        }
+        fun name() = compose.onNodeWithTag("efir-name")
+        fun x() = name().fetchSemanticsNode().positionInRoot.x
+        fun advance(ms: Long) = compose.mainClock.advanceTimeBy(ms)
+        fun checkFits(label: String) {
+            name().assertTextEquals(label).assertIsDisplayed()
+            val start = x()
+            val node = name().fetchSemanticsNode()
+            assertEquals(node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+            advance(7000)
+            assertEquals(start, x(), .5f)
+        }
+        advance(64)
+        checkFits("Радио Маяк")
+        changeSnapshot { selected.value = null }
+        advance(64)
+        checkFits("Частота не выбрана")
+        changeSnapshot {
+            selected.value = station(107800)
+            theme.value = ResolvedTheme.Dark
+        }
+        advance(64)
+        checkFits("Частота вне Подборки")
+
+        changeSnapshot {
+            window.value = 935.dp
+            fontScale.value = 1.8f
+        }
+        advance(64)
+        val start = x()
+        advance(2800)
+        assertEquals(start, x(), .5f)
+        advance(4200)
+        assertTrue(x() < start)
+        compose.onNodeWithTag("efir-status").assertIsDisplayed()
+        compose.onNodeWithTag("efir-frequency").assertIsDisplayed()
+        compose.onNodeWithText("Старт").assertIsDisplayed().assertHasClickAction()
+
+        changeSnapshot {
+            window.value = 1600.dp
+            fontScale.value = 1f
+        }
+        advance(64)
+        checkFits("Частота вне Подборки")
+        changeSnapshot {
+            window.value = 935.dp
+            fontScale.value = 1.8f
+        }
+        advance(64)
+        assertEquals(start, x(), .5f)
+        advance(2800)
+        assertEquals(start, x(), .5f)
+        advance(4200)
+        assertTrue(x() < start)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun stationNameAndRdsMoveIndependently() {
+        val title = "Очень длинное название Станции в верхней строке Эфира"
+        val firstMessage = "Радиотекст первой программы " + "передаётся в эфире ".repeat(8)
+        val secondMessage = "Обновлённый радиотекст " + "передаётся в эфире ".repeat(8)
+        val message = mutableStateOf(firstMessage)
+        lateinit var view: View
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            view = LocalView.current
+            Box(Modifier.requiredSize(935.dp, 493.dp)) {
+                val snapshot = tuning(confirmed = station(108000, title)).copy(rds = RdsTextView(null, message.value))
+                EfirScreen(sampleRadio(initial, snapshot, features = setOf(Feature.Seek, Feature.Rds)), {})
+            }
+        }
+        fun name() = compose.onNodeWithTag("efir-name")
+        fun rds() = compose.onNodeWithTag("efir-rds")
+        fun x() = name().fetchSemanticsNode().positionInRoot.x
+        fun paintRds(): Bitmap {
+            val bounds = rds().fetchSemanticsNode().boundsInRoot
+            return compose.runOnIdle {
+                Bitmap.createBitmap(view.drawToBitmap(), bounds.left.toInt(), bounds.top.toInt(),
+                    bounds.width.toInt(), bounds.height.toInt())
+            }
+        }
+        compose.mainClock.advanceTimeBy(64)
+        val start = x()
+        val rdsStart = paintRds()
+        compose.mainClock.advanceTimeBy(2200)
+        assertEquals(start, x(), .5f)
+        assertTrue("RDS should move during the station name's opening pause", !paintRds().sameAs(rdsStart))
+        compose.mainClock.advanceTimeBy(2200)
+        val firstPass = x()
+        val rdsMoving = paintRds()
+        compose.mainClock.advanceTimeBy(900)
+        assertTrue(x() < firstPass)
+        assertTrue("RDS should keep moving during the station name's pass", !paintRds().sameAs(rdsMoving))
+
+        val beforeUpdate = x()
+        compose.runOnIdle { message.value = secondMessage }
+        compose.mainClock.advanceTimeBy(64)
+        rds().assertTextEquals(secondMessage.trim())
+        assertTrue("Updating RDS should leave the title in its current pass", x() <= beforeUpdate)
+    }
+
+    private fun changeSnapshot(change: () -> Unit) {
+        compose.runOnIdle {
+            change()
+            Snapshot.sendApplyNotifications()
+        }
+    }
 
     @Test fun travellerSearchHasTwoTouchTargetsWithNoDeadStrip() {
         val actions = mutableListOf<RadioAction>()
