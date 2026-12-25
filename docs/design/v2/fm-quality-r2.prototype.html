@@ -1003,7 +1003,7 @@ function collectionForm(create){
 }
 const options={
  theme:i=>theme=themes[i],marker:i=>marker=i,signal:i=>signal=signals[i],
- auto:()=>autoplay=!autoplay,dev:()=>developer=!developer,quality:()=>{qualityShown=!qualityShown;refreshQuality()}
+ auto:()=>autoplay=!autoplay,dev:()=>developer=!developer,quality:toggleQualityShown
 }
 document.addEventListener('click',e=>{
  const button=e.target.closest('[data-do]');if(!button)return
@@ -1183,6 +1183,11 @@ let unstableStep = 0
 const segmentMarkup = '<span></span>'.repeat(10)
 $('quality').firstElementChild.innerHTML = segmentMarkup
 
+function fillQualitySegments(segments, active) {
+ for (const [index, segment] of [...segments.children].entries())
+  segment.classList.toggle('filled', active !== null && index < active)
+}
+
 function refreshQuality(sample = false) {
  const source = $('quality-source').value
  if (sampleFrequency !== f) {
@@ -1202,9 +1207,12 @@ function refreshQuality(sample = false) {
  const active = sampledQuality === null || !$('quality-calibrated').checked ? null : Math.round(sampledQuality)
  $('quality').classList.toggle('absent', !qualityShown || active === null)
  $('quality').setAttribute('aria-label', active === null ? 'Качество приёма' : 'Качество приёма · ' + active + ' из 10')
- for (const [index, segment] of [...$('quality').firstElementChild.children].entries())
-  segment.classList.toggle('filled', active !== null && index < active)
+ fillQualitySegments($('quality').firstElementChild, active)
  $('quality-toggle').setAttribute('aria-pressed', String(qualityShown))
+}
+function toggleQualityShown() {
+ qualityShown = !qualityShown
+ refreshQuality()
 }
 $('quality-source').onchange = () => {
  $('quality-manual-label').hidden = $('quality-source').value !== 'manual'
@@ -1218,8 +1226,7 @@ $('quality-manual').oninput = () => {
 }
 $('quality-frequency').onchange = event => change(Number(event.target.value))
 $('quality-toggle').onclick = () => {
- qualityShown = !qualityShown
- refreshQuality()
+ toggleQualityShown()
  if (page === 'sound') go(page)
 }
 refreshQuality(true)
@@ -1264,7 +1271,8 @@ function qualityPanel() {
   '<div class="quality-axis"><span>−60 с</span><span>Сейчас</span></div>' +
   '<p id="quality-stats"></p></section>'
 }
-function updateDiagnostics(rebuildPicker = false, current = currentMetrics()) {
+function updateDiagnostics(rebuildPicker = false, current = currentMetrics(), now = Date.now()) {
+ qualityHistory = qualityHistory.filter(point => now - point.time < 60000)
  if (page !== 'diag') return
  const picker = $('quality-metric')
  if (rebuildPicker || !picker.options.length) {
@@ -1280,8 +1288,8 @@ function updateDiagnostics(rebuildPicker = false, current = currentMetrics()) {
   '<div><span>'+metric.name+'</span><strong>'+metricValue(key,current[key])+'</strong>' +
   (key === 'quality' && current.quality != null ? '<div class="segments" aria-hidden="true">'+segmentMarkup+'</div>' : '')+
   '</div>').join('')
- for (const [index, segment] of [...$('quality-values').querySelectorAll('.segments span')].entries())
-  segment.classList.toggle('filled', index < current.quality)
+ const segments = $('quality-values').querySelector('.segments')
+ if (segments) fillQualitySegments(segments, current.quality)
 
  const values = qualityMetric ? qualityHistory.map(point => point.values[qualityMetric]).filter(value => value != null) : []
  const stats = values.length ? [
@@ -1289,9 +1297,9 @@ function updateDiagnostics(rebuildPicker = false, current = currentMetrics()) {
  ] : []
  $('quality-stats').textContent = values.length ? 'Мин. '+metricValue(qualityMetric,stats[0]) +
   ' · Среднее '+metricValue(qualityMetric,stats[1])+' · Макс. '+metricValue(qualityMetric,stats[2]) : 'Нет данных за последние 60 с'
- drawQualityChart(values.length)
+ drawQualityChart(values.length, now)
 }
-function drawQualityChart(count) {
+function drawQualityChart(count, now) {
  const canvas = $('quality-chart'), ctx = canvas.getContext('2d')
  const {width, height} = canvas
  ctx.clearRect(0,0,width,height)
@@ -1300,7 +1308,6 @@ function drawQualityChart(count) {
   return
  }
  const metric = qualityMetrics[qualityMetric], [min,max] = metric.range
- const now = Date.now()
  const colors = getComputedStyle(box)
  ctx.strokeStyle = colors.getPropertyValue('--rim')
  ctx.lineWidth = 1
@@ -1336,9 +1343,8 @@ function drawQualityChart(count) {
 }
 function recordQuality() {
  const now = Date.now(), values = currentMetrics()
- qualityHistory = qualityHistory.filter(point => now - point.time < 60000)
  qualityHistory.push({time:now, values})
- updateDiagnostics(false, values)
+ updateDiagnostics(false, values, now)
 }
 function clearQualityHistory() {
  qualityHistory = []
