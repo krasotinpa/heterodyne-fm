@@ -1,6 +1,10 @@
 package fm.heterodyne.app.audio
 
 import android.media.AudioTrack
+import fm.heterodyne.app.Journal
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,6 +52,8 @@ private object WriteState {
     var blockingCalls = 0
     var zeroReturnsRemaining = 0
     var chunkBytes = 8
+    var wakeReader = false
+    var writeEntered = CountDownLatch(1)
     val nonBlockingRequests = mutableListOf<Pair<Int, Int>>()
 }
 
@@ -65,6 +71,8 @@ class AudioTrackSinkWriteModeTest {
                 WriteState.blockingCalls++
             } else {
                 WriteState.nonBlockingRequests += offsetInBytes to sizeInBytes
+                WriteState.writeEntered.countDown()
+                if (WriteState.wakeReader) LockSupport.unpark(Thread.currentThread())
                 if (WriteState.zeroReturnsRemaining > 0) {
                     WriteState.zeroReturnsRemaining--
                     return 0
@@ -78,6 +86,8 @@ class AudioTrackSinkWriteModeTest {
         WriteState.blockingCalls = 0
         WriteState.zeroReturnsRemaining = 0
         WriteState.chunkBytes = 8
+        WriteState.wakeReader = false
+        WriteState.writeEntered = CountDownLatch(1)
         WriteState.nonBlockingRequests.clear()
     }
 
@@ -87,6 +97,7 @@ class AudioTrackSinkWriteModeTest {
         try {
             WriteState.chunkBytes = 4
             WriteState.zeroReturnsRemaining = 2
+            WriteState.wakeReader = true
             sink.write(ByteArray(26), 6, 20)
             val timing = checkNotNull(sink.lastWriteTiming())
             assertEquals(0, WriteState.blockingCalls)
@@ -101,6 +112,40 @@ class AudioTrackSinkWriteModeTest {
             assertEquals(4, timing.shortWrites)
             assertTrue("wait time must be accounted: ${timing.waitUs}", timing.waitUs >= 20_000)
         } finally { sink.release() }
+    }
+
+    @Test fun stopCancelsAStalledMonoWriteAndAllowsRestart() {
+        WriteState.zeroReturnsRemaining = Int.MAX_VALUE
+        WriteState.chunkBytes = Int.MAX_VALUE
+        val input = object : TunedFmIqInput {
+            override val tuningEpoch = 1L
+            override fun startTunedIq(sampleRate: Int, samples: (Long, ByteArray, Int) -> Unit, failed: () -> Unit) {
+                val iq = ByteArray(240_000) { 128.toByte() }
+                samples(tuningEpoch, iq, iq.size)
+            }
+            override fun stopIq() = Unit
+        }
+        val journal = object : Journal {
+            override fun tx(frame: ByteArray) = Unit
+            override fun rx(frame: ByteArray) = Unit
+            override fun event(text: String) = Unit
+        }
+        val playback = AudioPlayback({ true }, FmPcmSource(input), AudioTrackSink(), null, journal,
+            threadFactory = { Thread(it, "Fixture audio") })
+        assertTrue(playback.play())
+        try {
+            assertTrue("Mono writer never entered Android", WriteState.writeEntered.await(2, TimeUnit.SECONDS))
+            assertTrue("Stop did not join the waiting writer", playback.stop())
+            assertEquals(AudioState.Stopped, playback.snapshot.state)
+
+            WriteState.zeroReturnsRemaining = 0
+            assertTrue(playback.play())
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (playback.snapshot.state == AudioState.Starting && System.nanoTime() < deadline) Thread.sleep(5)
+            assertEquals(AudioState.Playing, playback.snapshot.state)
+            assertTrue(playback.stop())
+        } finally { playback.stop() }
+        assertEquals(AudioState.Stopped, playback.snapshot.state)
     }
 
     @Test fun stereoWriteKeepsBlockingCallsWithoutTiming() {

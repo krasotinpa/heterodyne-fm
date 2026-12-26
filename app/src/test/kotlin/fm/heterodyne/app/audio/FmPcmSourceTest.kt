@@ -21,7 +21,9 @@ class FmPcmSourceTest {
                 override fun stopIq() = Unit
             }
             var elapsedNs = 0L
-            val source = FmPcmSource(input, millis = { elapsedNs / 1_000_000 })
+            val drops = mutableListOf<Triple<Long, Long, Int>>()
+            val source = FmPcmSource(input, millis = { elapsedNs / 1_000_000 },
+                onDrop = { block, frames -> drops.add(Triple(elapsedNs, block, frames)) })
             source.open()
             try {
                 var readFrames = 0
@@ -33,6 +35,8 @@ class FmPcmSourceTest {
                 }
                 assertEquals(512_000_000L, elapsedNs)
                 val diagnostics = checkNotNull(source.diagnostics())
+                val expectedDrops = if (readBetweenBlocks) emptyList() else listOf(Triple(512_000_000L, 15L, 576))
+                assertEquals(expectedDrops, drops)
                 assertEquals(15L, diagnostics.iqBlocks)
                 assertEquals(245_760L, diagnostics.iqBytes)
                 assertEquals(if (readBetweenBlocks) 0L else 576L, diagnostics.dropped)
@@ -74,9 +78,11 @@ class FmPcmSourceTest {
         for (writerReturnFrames in listOf(0, 24_000)) {
             val delayed = writerReturnFrames > 0
             val input = Input()
-            val source = FmPcmSource(input)
-            val log = DiagnosticLog(temporary.newFolder())
             var elapsedFrames = 0L
+            fun nowNs() = elapsedFrames * 1_000_000_000 / AudioTest.RATE
+            val drops = mutableListOf<Pair<Long, Int>>()
+            val source = FmPcmSource(input, onDrop = { _, frames -> drops.add(nowNs() to frames) })
+            val log = DiagnosticLog(temporary.newFolder())
             var onWait: (Int) -> Unit = {}
             val sink = object : AudioSink {
                 private var buffered = 0L
@@ -94,9 +100,11 @@ class FmPcmSourceTest {
                         // Model steady drain, with optional delay before the writer can return.
                         val waitFrames = maxOf(framesNeeded, writerReturnFrames.toLong())
                         check(waitFrames <= buffered)
-                        elapsedFrames += waitFrames
+                        val halfway = waitFrames / 2
+                        elapsedFrames += halfway
                         buffered -= waitFrames
                         onWait(waitFrames.toInt())
+                        elapsedFrames += waitFrames - halfway
                     }
                     buffered += requestedFrames
                 }
@@ -105,8 +113,9 @@ class FmPcmSourceTest {
                 val iq = ByteArray(frames * 10) { 128.toByte() }
                 input.deliver(iq, iq.size)
             }
-            val playback = AudioPlayback({ true }, source, sink, null, log,
-                nanoTime = { elapsedFrames * 1_000_000_000 / AudioTest.RATE })
+            val probe = AudioGapProbe(capacity = 2, cpuTime = { 0L })
+            val playback = AudioPlayback({ true }, source, sink, null, log, nanoTime = ::nowNs)
+            playback.gapProbe = probe
             assertTrue(playback.play())
             try {
                 repeat(40) {
@@ -133,12 +142,20 @@ class FmPcmSourceTest {
                 assertEquals(if (delayed) 1 else 0, playback.snapshot.longPauses)
                 assertEquals(0, playback.snapshot.underruns)
                 if (delayed) {
+                    val (dropAt, frames) = drops.single()
+                    val gap = probe.records.single()
+                    assertEquals(1_200, frames)
+                    assertEquals("Drop occurs 250 ms into the write stall", 250_000_000L, dropAt - gap.startNs)
+                    assertEquals(500_000_000L, gap.endNs - gap.startNs)
                     val event = log.readTail(32768).lineSequence().single { "audio pause:" in it }
                     assertTrue(event, "audio pause: 500 мс" in event)
                     assertTrue(event, "чтение=0 мкс, запись=500000 мкс, остаток=0 мкс" in event)
                     assertTrue(event, "перед записью=48000 кадров, underrun=0" in event)
                     assertTrue(event, "SDR6 trackAfter=25248" in event)
                     assertTrue(event, "pcmAfterRead=1200 pcmQueued=24000 pcmDropped=1200 iqBlocks=42 iqBytes=744480" in event)
+                } else {
+                    assertTrue(drops.isEmpty())
+                    assertTrue(probe.records.isEmpty())
                 }
             } finally { playback.stop() }
         }
