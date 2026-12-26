@@ -32,18 +32,22 @@ class FmQualityReplayTest {
         require(output.isAbsolute && output.mkdir()) { "FM_QUALITY_OUTPUT must be a new absolute directory" }
 
         val cases = listOf(
-            Synthetic("clean", 50.0, 1.0),
-            Synthetic("weak", 4.0, 0.8),
-            Synthetic("same-snr-higher-level", 40.0, 8.0),
-            Synthetic("equal-power", 20.0, 14.1421356237),
-            Synthetic("noise-only", 0.0, 20.0),
-            Synthetic("single-interferer", 20.0, 2.0, deviationHz = 0, offsetHz = 5_000),
-            Synthetic("clipped", 170.0, 2.0),
+            Synthetic("clean", SearchReference.STATION, 50.0, 1.0),
+            Synthetic("weak", SearchReference.STATION, 4.0, 0.8),
+            Synthetic("same-snr-higher-level", SearchReference.STATION, 40.0, 8.0),
+            Synthetic("equal-power", SearchReference.STATION, 20.0, 14.1421356237),
+            Synthetic("noise-only", SearchReference.NO_STATION, 0.0, 20.0),
+            Synthetic("single-interferer", SearchReference.NO_STATION, 20.0, 2.0, deviationHz = 0, offsetHz = 5_000),
+            Synthetic("adjacent-fm", SearchReference.NO_STATION, 50.0, 1.0, deviationHz = 15_000, offsetHz = 100_000),
+            Synthetic("clipped", SearchReference.STATION, 170.0, 2.0),
         )
         var capture: ByteArray? = null
         var captureHz: Int? = null
         val path = System.getenv("FM_QUALITY_IQ")
         val frequency = System.getenv("FM_QUALITY_HZ")
+        val reference = System.getenv("FM_QUALITY_REFERENCE")
+        require(reference == null || path != null) { "FM_QUALITY_REFERENCE requires an IQ capture" }
+        val captureReference = reference?.let(SearchReference::valueOf) ?: SearchReference.UNKNOWN
         require((path == null) == (frequency == null)) { "Set both FM_QUALITY_IQ and FM_QUALITY_HZ" }
         if (path != null) {
             val input = File(path)
@@ -55,12 +59,25 @@ class FmQualityReplayTest {
             captureHz = checkNotNull(frequency).toInt().also { require(it > 0) }
         }
 
+        val thresholds = listOf(0, 6, 12, 18, 24, 30)
+        val thresholdRows = mutableListOf(
+            "input\tfrequency_hz\treference\tthreshold_db\tstop_windows\tbelow_windows\tunavailable_windows\tfalse_stop_windows\tmiss_windows",
+        )
         output.resolve("quality.tsv").bufferedWriter().use { quality ->
             output.resolve("audio.tsv").bufferedWriter().use { audio ->
                 quality.appendLine("input\tfrequency_hz\tstart_pair\tend_pair_exclusive\tstart_s\tend_s\tstatus\tsnr_db\tpower_dbfs\trail_pairs\tknown_iq_snr_db")
                 audio.appendLine("input\tiq_sha256\tiq_bytes\tpcm_frames\tref_1khz_to_residual_db\tidentical_pcm")
-                fun replay(name: String, iq: ByteArray, hz: Int, expectedSnr: Double?, synthetic: Boolean) {
+                fun replay(
+                    name: String,
+                    iq: ByteArray,
+                    hz: Int,
+                    expectedSnr: Double?,
+                    reference: SearchReference,
+                    synthetic: Boolean = true,
+                ) {
+                    val windows = mutableListOf<Double?>()
                     val meter = FmQualityMeter { reading ->
+                        windows.add(reading.snrDb)
                         quality.appendLine(listOf(
                             name, reading.frequencyHz, reading.startPair, reading.endPair,
                             reading.startPair.toDouble() / RATE, reading.endPair.toDouble() / RATE,
@@ -77,24 +94,35 @@ class FmQualityReplayTest {
                     val sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(iq))
                     val toneDb = if (synthetic) toneToResidualDb(measured) else ""
                     audio.appendLine("$name\t$sha\t${iq.size}\t${measured.size}\t$toneDb\ttrue")
+                    for (threshold in thresholds) {
+                        val counts = assessSearchThreshold(windows, threshold.toDouble(), reference)
+                        thresholdRows.add(listOf(
+                            name, hz, reference, threshold, counts.stops, counts.below,
+                            counts.unavailable, counts.falseStops, counts.misses,
+                        ).joinToString("\t") { it?.toString().orEmpty() })
+                    }
                 }
 
                 for (test in cases) {
                     val iq = toneIq(4 * RATE, test.amplitude, test.noiseSigma, test.deviationHz, test.offsetHz)
-                    // Ground truth refers to the generated, pre-quantization FM signal, never to a CW interferer.
-                    val expectedSnr = if (test.deviationHz > 0 && test.amplitude > 0) {
+                    // IQ SNR ground truth describes only the desired FM signal before quantization.
+                    val expectedSnr = if (test.reference == SearchReference.STATION) {
                         10 * log10(test.amplitude * test.amplitude / (2 * test.noiseSigma * test.noiseSigma))
                     } else null
-                    replay(test.name, iq, 90_300_000, expectedSnr, synthetic = true)
+                    replay(test.name, iq, 90_300_000, expectedSnr, test.reference)
                 }
-                if (capture != null) replay("capture", capture, checkNotNull(captureHz), null, synthetic = false)
+                if (capture != null) {
+                    replay("capture", capture, checkNotNull(captureHz), null, captureReference, synthetic = false)
+                }
             }
         }
+        output.resolve("search-thresholds.tsv").writeText(thresholdRows.joinToString("\n", postfix = "\n"))
         benchmark(output, capture ?: toneIq(8 * RATE, 20.0, 14.1421356237), captureHz ?: 90_300_000)
     }
 
     private data class Synthetic(
         val name: String,
+        val reference: SearchReference,
         val amplitude: Double,
         val noiseSigma: Double,
         val deviationHz: Int = 30_000,
