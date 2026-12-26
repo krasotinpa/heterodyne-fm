@@ -110,6 +110,9 @@ class AudioTrackSinkWriteModeTest {
             assertEquals(7, timing.calls)
             assertEquals(2, timing.zeroWrites)
             assertEquals(4, timing.shortWrites)
+            assertEquals(2, sink.writeZeroWrites)
+            assertEquals(4, sink.writeShortWrites)
+            assertEquals(timing.waitUs, sink.writeWaitUs)
             assertTrue("wait time must be accounted: ${timing.waitUs}", timing.waitUs >= 20_000)
         } finally { sink.release() }
     }

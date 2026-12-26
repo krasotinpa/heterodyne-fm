@@ -39,6 +39,8 @@ internal class FmPcmSource(
     private val millis: () -> Long = { System.nanoTime() / 1_000_000 },
     // Bench only. Called on the IQ producer at the drop with the one-based block index.
     private val onDrop: ((Long, Int) -> Unit)? = null,
+    // Optional bench snapshot after both PCM read and IQ delivery have finished.
+    private val onClosed: ((FmPcmDiagnostics) -> Unit)? = null,
 ) : AudioSource {
     init { require(capacityFrames > 0) }
     override val channels = 1
@@ -71,6 +73,7 @@ internal class FmPcmSource(
         input.stopIq()
         stream = null
         stopPending = false
+        onClosed?.invoke(previous.diagnostics())
     }
 
     // A late callback owns only its original stream, including its filter history.

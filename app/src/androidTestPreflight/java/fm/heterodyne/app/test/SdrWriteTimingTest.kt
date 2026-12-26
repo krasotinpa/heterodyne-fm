@@ -17,6 +17,7 @@ import fm.heterodyne.app.audio.AudioState
 import fm.heterodyne.app.audio.AudioTrackSink
 import fm.heterodyne.app.audio.AudioWriteTiming
 import fm.heterodyne.app.audio.AudioWriteStopped
+import fm.heterodyne.app.audio.FmPcmDiagnostics
 import fm.heterodyne.app.audio.FmPcmSource
 import fm.heterodyne.app.audio.TunedFmIqInput
 import fm.heterodyne.app.preflight.SyntheticPcmSource
@@ -64,7 +65,8 @@ class SdrWriteTimingTest {
         val onDrop: ((Long, Int) -> Unit)? = if (diagnostic) {
             { block, frames -> drops.add(PcmDrop(System.nanoTime(), block, frames)) }
         } else null
-        val pcm = FmPcmSource(input, onDrop = onDrop)
+        var pcmAtRelease: FmPcmDiagnostics? = null
+        val pcm = FmPcmSource(input, onDrop = onDrop, onClosed = { pcmAtRelease = it })
         val source = if (sdr) pcm else SyntheticPcmSource()
         val alternate = if (mode == Mode.B || mode == Mode.C) ExperimentalTrack(mode) else null
         val journal = RunJournal()
@@ -87,7 +89,6 @@ class SdrWriteTimingTest {
         var stateAtStop: AudioState
         var wallNs: Long
         var stopSinceStartUs: Long
-        var pcmAtStop = pcm.diagnostics()
         val underrunAt = mutableListOf<Pair<Long, Int>>()
         try {
             // The input worker marks the start of the IQ delivery schedule, including startup.
@@ -113,7 +114,7 @@ class SdrWriteTimingTest {
             wallNs = stopNs - if (sdr && input.originNs > 0) input.originNs else start
             stopSinceStartUs = (stopNs - start) / 1_000
             stateAtStop = playback.snapshot.state
-            pcmAtStop = pcm.diagnostics()
+            val pcmAtStop = pcm.diagnostics()
             stopped = playback.stop()
             val counters = playback.snapshot
             journal.events.forEach(::note)
@@ -130,15 +131,17 @@ class SdrWriteTimingTest {
                             "iqBlock=${drop.block} frames=${drop.frames} beforeStop=${drop.atNs <= stopNs}")
                     }
                 }
-                val latencies = if (sdr && pcmAtStop?.dropped == 0L) sink.latencies(input) else emptyList()
+                val finalPcm = pcmAtRelease
+                val latencies = if (sdr && finalPcm?.dropped == 0L) sink.latencies(input) else emptyList()
                 sink.samples.forEach { note("HEAD elapsedUs=${(it.first - start) / 1_000} frames=${it.second}") }
                 note("SUMMARY $session " +
                     "iqOriginUs=${(input.originNs - start).div(1000).takeIf { sdr }} playCalledUs=${sink.playCalledUs} " +
                     "bytes=${counters.bytes} maxGapMs=${counters.maxReadGapMs} longPauses=${counters.longPauses} " +
                     "minTrack=${counters.minBufferedFrames} underruns=${counters.underruns} " +
                     "underrunsAtRelease=${sink.underrunsAtRelease} " +
-                    "pcmQueuedAtStop=${pcmAtStop?.queued} pcmDropped=${pcmAtStop?.dropped} " +
-                    "iqBlocks=${pcmAtStop?.iqBlocks} iqBytes=${pcmAtStop?.iqBytes} expectedIqBlocks=${input.blockCount.takeIf { sdr }} " +
+                    "pcmQueuedAtStop=${pcmAtStop?.queued} pcmQueuedAtRelease=${finalPcm?.queued} " +
+                    "pcmDroppedAtStop=${pcmAtStop?.dropped} pcmDropped=${finalPcm?.dropped} " +
+                    "iqBlocks=${finalPcm?.iqBlocks} iqBytes=${finalPcm?.iqBytes} expectedIqBlocks=${input.blockCount.takeIf { sdr }} " +
                     "iqFailure=${input.failure} audioCpuUs=${audioCpuNs.takeIf { it >= 0 }?.div(1000)} " +
                     "firstHeadUs=${sink.firstHeadUs} maxWriteUs=${sink.maxWriteUs} writeTotalUs=${sink.writeTotalNs / 1000} " +
                     "waitTotalUs=${alternate?.waitNs?.div(1000) ?: sink.waitUs} " +
@@ -161,11 +164,19 @@ class SdrWriteTimingTest {
             assertTrue("30 minutes after play()", stopSinceStartUs - play >= 1_800_000_000L)
             assertTrue("30 minutes after the first playback position", stopSinceStartUs - firstHead >= 1_800_000_000L)
         }
+        val finalPcm = pcmAtRelease
         if (sdr) {
+            val terminalPcm = checkNotNull(finalPcm)
             assertEquals(null, input.failure)
-            assertEquals(input.blockCount.toLong(), pcmAtStop?.iqBlocks)
+            assertEquals(input.blockCount.toLong(), terminalPcm.iqBlocks)
+            // The fixture produces one PCM frame per five complex samples (ten IQ bytes).
+            val produced = terminalPcm.iqBytes / 10
+            assertEquals("PCM accepted, queued, pending and dropped after both workers finish", produced,
+                sink.written + terminalPcm.queued + sink.pendingWriteAtStop + terminalPcm.dropped)
         }
         if (probe != null) {
+            assertEquals("Each PCM drop is recorded",
+                checkNotNull(finalPcm).dropped, drops.sumOf { it.frames.toLong() })
             assertEquals("Gap diagnostics reconcile with the budget counter",
                 playback.snapshot.longPauses, probe.records.size + probe.overflow)
             assertTrue("Gap phases cover the whole interval",
@@ -175,7 +186,7 @@ class SdrWriteTimingTest {
             val counters = playback.snapshot
             assertTrue("ADR 0004: maxGapMs=${counters.maxReadGapMs}, pauses=${counters.longPauses}",
                 counters.maxReadGapMs <= 100 && counters.longPauses == 0)
-            if (sdr) assertEquals("SDR6 lost PCM before Stop", 0L, pcmAtStop?.dropped)
+            if (sdr) assertEquals("SDR6 lost PCM before output release", 0L, finalPcm?.dropped)
             assertEquals("Underruns in Playing and at output release", counters.underruns, sink.underrunsAtRelease)
             assertEquals("All underruns must be observed", counters.underruns, underrunAt.lastOrNull()?.second ?: 0)
             underrunAt.forEachIndexed { index, (elapsedMs, count) ->
@@ -293,6 +304,7 @@ class SdrWriteTimingTest {
     }
 
     private class TimedSink(private val delegate: AudioSink, private val origin: Long) : AudioSink by delegate {
+        private val androidTrack = delegate as? AudioTrackSink
         private var frameBytes = 2
         var written = 0L
             private set
@@ -335,10 +347,10 @@ class SdrWriteTimingTest {
             val elapsed = System.nanoTime() - begin
             writeTotalNs += elapsed
             maxWriteUs = maxOf(maxWriteUs, elapsed / 1000)
-            delegate.lastWriteTiming()?.let {
-                waitUs += it.waitUs
-                zeroWrites += it.zeroWrites
-                shortWrites += it.shortWrites
+            if (androidTrack != null) {
+                waitUs += androidTrack.writeWaitUs
+                zeroWrites += androidTrack.writeZeroWrites
+                shortWrites += androidTrack.writeShortWrites
             }
         }
 

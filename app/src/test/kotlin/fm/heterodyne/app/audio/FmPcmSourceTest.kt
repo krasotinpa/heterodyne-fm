@@ -210,7 +210,8 @@ class FmPcmSourceTest {
 
     @Test fun overflowPreservesUnreadFramesAndAClosedStreamCannotFeedTheNextRun() {
         val input = Input()
-        val source = FmPcmSource(input, capacityFrames = 7)
+        val closed = mutableListOf<Pair<Int, FmPcmDiagnostics>>()
+        val source = FmPcmSource(input, capacityFrames = 7, onClosed = { closed.add(input.stops to it) })
         val iq = ByteArray(900) { (it * 53).toByte() }
         val expected = ShortArray(90)
         assertEquals(90, FmMonoDemodulator().process(iq, iq.size, expected))
@@ -229,6 +230,7 @@ class FmPcmSourceTest {
         input.deliver(iq, iq.size)
         source.close()
         assertEquals(1, input.stops)
+        assertEquals(listOf(1 to FmPcmDiagnostics(0, 7, 166, 3, 1850)), closed)
         source.open()
         old(iq, iq.size)
         assertEquals(0, source.read(bytes))
@@ -239,5 +241,6 @@ class FmPcmSourceTest {
         assertTrue(source.read(bytes) < 0)
         source.close()
         assertEquals(2, input.stops)
+        assertEquals(2 to FmPcmDiagnostics(0, 0, 0, 1, 70), closed.last())
     }
 }

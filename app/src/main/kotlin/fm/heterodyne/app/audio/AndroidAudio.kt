@@ -41,12 +41,15 @@ class AudioTrackSink : AudioSink {
     private var writeCalls = 0
     private var maxWriteCallUs = 0L
     private var writeCpuUs = -1L
-    private var writeWaitUs = 0L
-    private var writeZeroWrites = 0
-    private var writeShortWrites = 0
+    internal var writeWaitUs = 0L
+        private set
+    internal var writeZeroWrites = 0
+        private set
+    internal var writeShortWrites = 0
+        private set
     private companion object {
         const val WRITE_RETRY_MS = 5L
-        const val WRITE_PROGRESS_TIMEOUT_NS = 2_000_000_000L
+        const val WRITE_PORTION_WAIT_LIMIT_NS = 2_000_000_000L
     }
     override fun open(channels: Int) {
         val mask = when (channels) {
@@ -114,7 +117,7 @@ class AudioTrackSink : AudioSink {
             if (mono && sent < length) {
                 if (stopWriteRequested) throw AudioWriteStopped(sent)
                 val now = System.nanoTime()
-                check(now - started < WRITE_PROGRESS_TIMEOUT_NS) { "AudioTrack write timeout" }
+                check(now - started < WRITE_PORTION_WAIT_LIMIT_NS) { "AudioTrack write timeout" }
                 // IQ arrival unparks the PCM reader, but says nothing about space in AudioTrack.
                 Thread.sleep(WRITE_RETRY_MS)
                 waitedNs += System.nanoTime() - now
