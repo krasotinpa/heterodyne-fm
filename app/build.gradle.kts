@@ -43,6 +43,8 @@ android {
         targetSdk = libs.versions.target.sdk.get().toInt()
         versionCode = 1
         versionName = appVersionName
+        val freeEdition = providers.gradleProperty("heterodyne.edition").orNull == "FREE"
+        buildConfigField("boolean", "FREE_EDITION", freeEdition.toString())
         testInstrumentationRunner = "fm.heterodyne.app.test.EmulatorOnlyRunner"
         ndk { abiFilters += "arm64-v8a" }
     }

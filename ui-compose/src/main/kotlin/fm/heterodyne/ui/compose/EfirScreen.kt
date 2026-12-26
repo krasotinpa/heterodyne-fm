@@ -442,7 +442,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                         }
                     }
                 }
-                EdgeControls(Direction.Up, state.enabled, send, LocalEditionPreview.current?.name,
+                val editionLabel = LocalEditionPreview.current?.name ?: state.appEdition?.name
+                EdgeControls(Direction.Up, state.enabled, send, editionLabel,
                     edgeModifier, edgeStepHeight, engravingHeight, compact, large, wideScale)
             }
             if (showActions) {

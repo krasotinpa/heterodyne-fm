@@ -55,8 +55,12 @@ data class RadioUiState(
     val diagnostics: DiagnosticsView,
     val enabled: Set<Control>,
     val disabledReason: DisabledReason?,
-    val actionIssue: ActionIssue?
+    val actionIssue: ActionIssue?,
+    val gpsAvailable: Boolean = false,
+    val appEdition: AppEdition? = null,
 )
+
+enum class AppEdition { FREE }
 
 data class ReceiverView(
     val selected: ReceiverId?,
@@ -130,6 +134,8 @@ data class DeveloperDetail(
 ```
 
 `StateFlow` публикует последний согласованный снимок. Новый подписчик сразу получает текущее значение. Равные значения могут сливаться, промежуточные снимки могут пропускаться. Поля и вложенные коллекции представляют неизменяемые значения. Подписка не запускает действий. Для первого кадра доступны текущие настройки и версия, Эфир, связь Disconnected, без цели и подтверждения. До чтения данных `loaded=false`, звук Stopped, `focus=None`, детали отсутствуют. Набор доступных действий рассчитывает host. UI не обрабатывает поток как Журнал. [Документация StateFlow](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-state-flow/).
+
+Адаптер приложения читает редакцию из установленной сборки. Эфир использует `appEdition` только для надписи под «Шаг +». Значение `null` оставляет место пустым.
 
 | Поле или случай | Источник и правило отображения |
 | --- | --- |

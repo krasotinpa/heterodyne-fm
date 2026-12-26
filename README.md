@@ -40,6 +40,8 @@ python3 -m unittest discover -s tests/research
 
 The [test plan](docs/test-plan.md) lists all local checks for a pull request.
 
+To build a project APK marked `FREE`, set `-Pheterodyne.edition=FREE` explicitly. See the [RuStore, sideload and debug build commands and verification steps](README.ru.md#редакция-apk).
+
 ## Hardware and limitations
 
 The tested Desay SV G7PH-23MM head unit runs Android 11 (API 30, `arm64-v8a`). It detected the Super Radio receiver on the USB port used for testing and gave the app access to it. [Head unit test report (G2)](docs/research/g2-probe-report.md)
