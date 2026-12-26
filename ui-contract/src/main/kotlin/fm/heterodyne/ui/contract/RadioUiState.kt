@@ -15,7 +15,10 @@ data class RadioUiState(
     val disabledReason: DisabledReason?,
     val actionIssue: ActionIssue?,
     val gpsAvailable: Boolean = false,
+    val appEdition: AppEdition? = null,
 )
+
+enum class AppEdition { FREE }
 
 data class ReceiverView(
     val selected: ReceiverId?,

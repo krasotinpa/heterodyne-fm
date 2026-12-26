@@ -36,7 +36,7 @@ import java.text.BreakIterator
 
 enum class EditionPreview { FREE, PRO }
 
-/** Synthetic edition supplied by the UI Sandbox. The product leaves the reserve empty. */
+/** Synthetic edition supplied by the UI Sandbox for visual checks. */
 val LocalEditionPreview = staticCompositionLocalOf<EditionPreview?> { null }
 
 @Composable
