@@ -33,8 +33,15 @@ internal data class FmPcmDiagnostics(
 )
 
 /** The sample worker demodulates; the AudioTrack thread only consumes completed mono frames. */
-internal class FmPcmSource(private val input: FmIqInput, private val capacityFrames: Int = 24_000,
-                            private val millis: () -> Long = { System.nanoTime() / 1_000_000 }) : AudioSource {
+internal class FmPcmSource(
+    private val input: FmIqInput,
+    private val capacityFrames: Int = 24_000,
+    private val millis: () -> Long = { System.nanoTime() / 1_000_000 },
+    // Bench only. Called on the IQ producer at the drop with the one-based block index.
+    private val onDrop: ((Long, Int) -> Unit)? = null,
+    // Optional bench snapshot after both PCM read and IQ delivery have finished.
+    private val onClosed: ((FmPcmDiagnostics) -> Unit)? = null,
+) : AudioSource {
     init { require(capacityFrames > 0) }
     override val channels = 1
     @Volatile private var stream: Stream? = null
@@ -47,7 +54,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
 
     override fun open() {
         check(stream == null)
-        val next = Stream(capacityFrames, millis)
+        val next = Stream(capacityFrames, millis, onDrop)
         stream = next
         if (input is TunedFmIqInput) {
             input.startTunedIq(FmMonoDemodulator.IQ_RATE, { epoch, iq, length ->
@@ -66,10 +73,15 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         input.stopIq()
         stream = null
         stopPending = false
+        onClosed?.invoke(previous.diagnostics())
     }
 
     // A late callback owns only its original stream, including its filter history.
-    private class Stream(capacity: Int, private val millis: () -> Long) {
+    private class Stream(
+        capacity: Int,
+        private val millis: () -> Long,
+        private val onDrop: ((Long, Int) -> Unit)?,
+    ) {
         private data class Epoch(val number: Long, val rds: RdsDecoder)
         @Volatile private var epoch: Epoch? = null
         private var demodulator = FmMonoDemodulator()
@@ -113,7 +125,9 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
             if (ended) return
             iqBlocks++
             iqBytes += length
-            dropped += count - keep
+            val lost = count - keep
+            dropped += lost
+            if (lost > 0) onDrop?.invoke(iqBlocks, lost)
             if (keep == 0) return
             val tail = (written % ring.size).toInt()
             val first = minOf(keep, ring.size - tail)

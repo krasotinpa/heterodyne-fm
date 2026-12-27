@@ -42,6 +42,69 @@ class AudioPlaybackTest {
         assertEquals(AudioState.Playing, playback.snapshot.state)
     }
 
+    @Test fun diagnosticGapsExposeBufferAndUnderrunDelaysWithoutJournalThrottling() {
+        var now = 0L
+        var cpu = 0L
+        var bufferCalls = 0
+        var injectDelays = false
+        val calls = mutableListOf<String>()
+        val source = FakeSource(calls)
+        val delegate = FakeSink(calls)
+        val sink = object : AudioSink by delegate {
+            override fun bufferedFrames(): Long {
+                if (++bufferCalls == 2 && injectDelays) {
+                    now += 120_000_000
+                    cpu += 2_000_000
+                }
+                return 0
+            }
+
+            override fun underruns(): Int {
+                if (bufferCalls == 4 && injectDelays) {
+                    now += 130_000_000
+                    cpu += 3_000_000
+                }
+                return 0
+            }
+        }
+        val log = DiagnosticLog(temporary.newFolder())
+        val probe = AudioGapProbe(capacity = 2, cpuTime = { cpu })
+        val playback = AudioPlayback({ true }, source, sink, FakePort(calls), log, nanoTime = { now })
+        playback.gapProbe = probe
+        assertTrue(playback.play())
+        try {
+            prefill(playback)
+            // Ignore prefill calls, including the transition to Playing.
+            bufferCalls = 0
+            injectDelays = true
+            source.afterRead = { now += 1_000_000 }
+            delegate.onWrite = { now += 2_000_000 }
+            playback.receive()
+            playback.receive()
+            source.empty = true
+            source.afterRead = { now += 150_000_000 }
+            playback.receive()
+            playback.receive()
+        } finally { assertTrue(playback.stop()) }
+
+        assertEquals(3, playback.snapshot.longPauses)
+        assertEquals(1, probe.overflow)
+        assertEquals(2, probe.records.size)
+        val (bufferGap, underrunGap) = probe.records
+        assertEquals(123_000_000L, bufferGap.endNs - bufferGap.startNs)
+        assertEquals(133_000_000L, underrunGap.endNs - underrunGap.startNs)
+        assertEquals(bufferGap.endNs, underrunGap.startNs)
+        for (gap in probe.records) {
+            assertEquals(gap.endNs - gap.startNs, gap.wallNs.sum())
+            assertEquals(1_000_000L, gap.wallNs[AudioGapProbe.Phase.READ.ordinal])
+            assertEquals(2_000_000L, gap.wallNs[AudioGapProbe.Phase.WRITE.ordinal])
+        }
+        assertEquals(120_000_000L, bufferGap.wallNs[AudioGapProbe.Phase.BUFFER_AFTER.ordinal])
+        assertEquals(2_000_000L, bufferGap.cpuNs[AudioGapProbe.Phase.BUFFER_AFTER.ordinal])
+        assertEquals(130_000_000L, underrunGap.wallNs[AudioGapProbe.Phase.UNDERRUNS.ordinal])
+        assertEquals(3_000_000L, underrunGap.cpuNs[AudioGapProbe.Phase.UNDERRUNS.ordinal])
+    }
+
     @Test fun pauseReportsReadWriteAndRemainingTimeFromTheCompletedInterval() {
         val calls = mutableListOf<String>()
         var now = 0L

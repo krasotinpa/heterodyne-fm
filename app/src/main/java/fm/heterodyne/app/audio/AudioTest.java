@@ -1,6 +1,7 @@
 package fm.heterodyne.app.audio;
 
 import java.util.function.LongSupplier;
+import fm.heterodyne.app.audio.AudioGapProbe.Phase;
 
 /**
  * G2 receive loop. The audio thread reads one URB per call.
@@ -23,9 +24,15 @@ final class AudioTest {
     long minBufferedFrames = Long.MAX_VALUE;
 
     private final LongSupplier nanoTime;
+    private final AudioGapProbe probe;
     long readNs, writeNs, framesBeforeWrite;
 
     AudioTest(AudioSource source, AudioSink sink, LongSupplier nanoTime) {
+        this(source, sink, nanoTime, null);
+    }
+
+    AudioTest(AudioSource source, AudioSink sink, LongSupplier nanoTime, AudioGapProbe probe) {
+        this.probe = probe;
         this.source = source; this.sink = sink;
         this.nanoTime = nanoTime;
         bytesPerFrame = 2 * source.getChannels();
@@ -37,8 +44,11 @@ final class AudioTest {
         framesBeforeWrite = -1;
         if (stop) return 0;
         long readStart = nanoTime.getAsLong();
+        if (probe != null) probe.enter(Phase.READ, readStart);
         int n = source.read(urb);
-        readNs = nanoTime.getAsLong() - readStart;
+        long readEnd = nanoTime.getAsLong();
+        if (probe != null) probe.enter(Phase.PREPARE, readEnd);
+        readNs = readEnd - readStart;
         if (n <= 0) return n;
         bytes += n;
         long bad = source.badPackets();
@@ -55,12 +65,16 @@ final class AudioTest {
         int whole = have / bytesPerFrame * bytesPerFrame;
         for (int i = 0; i + 1 < whole; i += 2) { long v = Frames.s16(pending, i); sumSq += v * v; samples++; }
         if (playing) {
+            if (probe != null) probe.enter(Phase.BUFFER_BEFORE, nanoTime.getAsLong());
             framesBeforeWrite = sink.bufferedFrames();
             minBufferedFrames = Math.min(minBufferedFrames, framesBeforeWrite);
         }
         long writeStart = nanoTime.getAsLong();
+        if (probe != null) probe.enter(Phase.WRITE, writeStart);
         sink.write(pending, 0, whole);
-        writeNs = nanoTime.getAsLong() - writeStart;
+        long writeEnd = nanoTime.getAsLong();
+        if (probe != null) probe.enter(Phase.AFTER_WRITE, writeEnd);
+        writeNs = writeEnd - writeStart;
         written += whole;
         if (!playing && written >= RATE * bytesPerFrame / 2) { sink.play(); playing = true; }   // 0.5 s prefilled, buffer holds 1 s
         System.arraycopy(pending, whole, pending, 0, have - whole);

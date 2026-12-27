@@ -30,6 +30,7 @@ class UsbIsoSource(private val descriptor: () -> Int) : AudioSource {
 class AudioTrackSink : AudioSink {
     @Volatile private var track: AudioTrack? = null
     @Volatile private var volume = 1f
+    @Volatile private var stopWriteRequested = false
     private var bytesPerFrame = 4
     private var writtenFrames = 0L
     private var headWraps = 0L
@@ -40,6 +41,16 @@ class AudioTrackSink : AudioSink {
     private var writeCalls = 0
     private var maxWriteCallUs = 0L
     private var writeCpuUs = -1L
+    internal var writeWaitUs = 0L
+        private set
+    internal var writeZeroWrites = 0
+        private set
+    internal var writeShortWrites = 0
+        private set
+    private companion object {
+        const val WRITE_RETRY_MS = 5L
+        const val WRITE_PORTION_WAIT_LIMIT_NS = 2_000_000_000L
+    }
     override fun open(channels: Int) {
         val mask = when (channels) {
             1 -> AudioFormat.CHANNEL_OUT_MONO
@@ -47,12 +58,16 @@ class AudioTrackSink : AudioSink {
             else -> error("Unsupported channel count: $channels")
         }
         bytesPerFrame = 2 * channels
+        stopWriteRequested = false
         val minBuffer = AudioTrack.getMinBufferSize(AudioTest.RATE, mask,
             AudioFormat.ENCODING_PCM_16BIT)
         writtenFrames = 0
         headWraps = 0
         lastHead = 0
         writeCalls = 0
+        writeWaitUs = 0
+        writeZeroWrites = 0
+        writeShortWrites = 0
         track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -65,35 +80,64 @@ class AudioTrackSink : AudioSink {
         output.setVolume(volume)
     }
     override fun setVolume(volume: Float) { this.volume = volume; track?.setVolume(volume) }
+    override fun requestStop() { stopWriteRequested = true }
     override fun write(bytes: ByteArray, offset: Int, length: Int) {
-        val measure = bytesPerFrame == 2
-        val cpuStart = if (measure) Debug.threadCpuTimeNanos() else -1
+        val mono = bytesPerFrame == 2
+        val cpuStart = if (mono) Debug.threadCpuTimeNanos() else -1
+        val started = if (mono) System.nanoTime() else 0L
         var sent = 0
         var calls = 0
         var maxCallNs = 0L
+        var waitedNs = 0L
+        var zeroWrites = 0
+        var shortWrites = 0
         while (sent < length) {
             val output = checkNotNull(track)
-            val callStart = if (measure) System.nanoTime() else 0
-            val count = output.write(bytes, offset + sent, length - sent)
-            if (measure) {
+            val callStart = if (mono) System.nanoTime() else 0
+            val count = if (mono) {
+                if (stopWriteRequested) throw AudioWriteStopped(sent)
+                // The mono SDR6 path never blocks inside an Android call: a near-full track
+                // must not stall the next PCM read and overflow the 24 000-frame ring.
+                val remaining = length - sent
+                val accepted = output.write(bytes, offset + sent, remaining, AudioTrack.WRITE_NON_BLOCKING)
+                check(accepted in 0..remaining && accepted % 2 == 0) { "AudioTrack write failed: $accepted" }
+                if (accepted == 0) zeroWrites++ else if (accepted < remaining) shortWrites++
+                accepted
+            } else {
+                val accepted = output.write(bytes, offset + sent, length - sent)
+                check(accepted > 0) { "AudioTrack write failed" }
+                accepted
+            }
+            if (mono) {
                 maxCallNs = maxOf(maxCallNs, System.nanoTime() - callStart)
                 calls++
             }
-            check(count > 0) { "AudioTrack write failed" }
             sent += count
             writtenFrames += count / bytesPerFrame
+            if (mono && sent < length) {
+                if (stopWriteRequested) throw AudioWriteStopped(sent)
+                val now = System.nanoTime()
+                check(now - started < WRITE_PORTION_WAIT_LIMIT_NS) { "AudioTrack write timeout" }
+                // IQ arrival unparks the PCM reader, but says nothing about space in AudioTrack.
+                Thread.sleep(WRITE_RETRY_MS)
+                waitedNs += System.nanoTime() - now
+            }
         }
-        if (measure) {
+        if (mono) {
             val cpuEnd = Debug.threadCpuTimeNanos()
             requestedFrames = length / bytesPerFrame
             acceptedFrames = sent / bytesPerFrame
             writeCalls = calls
             maxWriteCallUs = maxCallNs / 1_000
             writeCpuUs = if (cpuStart >= 0 && cpuEnd >= cpuStart) (cpuEnd - cpuStart) / 1_000 else -1
+            writeWaitUs = waitedNs / 1_000
+            writeZeroWrites = zeroWrites
+            writeShortWrites = shortWrites
         }
     }
     override fun lastWriteTiming(): AudioWriteTiming? = if (writeCalls == 0) null
-        else AudioWriteTiming(trackSizeAtOpen, requestedFrames, acceptedFrames, writeCalls, maxWriteCallUs, writeCpuUs)
+        else AudioWriteTiming(trackSizeAtOpen, requestedFrames, acceptedFrames, writeCalls, maxWriteCallUs, writeCpuUs,
+            waitUs = writeWaitUs, zeroWrites = writeZeroWrites, shortWrites = writeShortWrites)
     override fun play() { checkNotNull(track).play() }
     override fun bufferedFrames(): Long {
         val head = checkNotNull(track).playbackHeadPosition.toLong() and 0xffffffffL
