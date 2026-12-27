@@ -10,10 +10,12 @@ class TuneTest {
     @get:Rule val temporary = TemporaryFolder()
     private val fake = FakeTransport()
     private val stations = mutableListOf<Pair<Band, Int?>>()
+    private var beforeTransition = {}
     private var now = 0L
     private val dir by lazy { temporary.newFolder() }
     private val controller by lazy {
-        ModuleController(fake, DiagnosticLog(dir), stationChanged = { band, khz -> stations.add(band to khz) }, clock = { now }).also {
+        ModuleController(fake, DiagnosticLog(dir), stationChanged = { band, khz -> stations.add(band to khz) },
+            clock = { now }, transitionStarted = { beforeTransition() }).also {
             it.found(DeviceProfile("module"))
             it.permissionResult(it.requestPermission()!!, true)
         }
@@ -23,6 +25,71 @@ class TuneTest {
     private fun fixture(name: String) = javaClass.getResourceAsStream("/module/$name.bin")!!.use { it.readBytes() }
     private fun receive(bytes: ByteArray) { controller; fake.enqueueReceived(bytes); controller.receive() }
     private fun hex(value: String) = value.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test fun measurementReportsFramesOnBothSidesOfConfirmationAndRevokesOnContextLoss() {
+        receive(fixture("fm0"))
+        var valid = true
+        val samples = mutableListOf<ModuleRxFrame>()
+        val observer = object : ModuleRxObserver {
+            override fun frame(frame: ModuleRxFrame) { samples.add(frame) }
+            override fun interrupted(reason: ModuleRxEnd) = fail("Unexpected interruption: $reason")
+        }
+        assertEquals(TuneResult.IncompatibleState, controller.measureTune(90300, 90200, { valid }, observer))
+        assertEquals(0, fake.sendCount)
+        assertEquals(TuneResult.Sent, controller.measureTune(90300, 87500, { valid }, observer))
+        assertArrayEquals(hex("FA 55 01 00 07 80 82 20 1C 00 1C A6"), fake.sentFrames.single())
+        val status = hex("FA 55 01 00 04 24 00 C8 14")
+        val confirmation = fixture("fm28")
+        receive(status + confirmation.copyOfRange(0, 40))
+        receive(confirmation.copyOfRange(40, confirmation.size) + status)
+        assertEquals(listOf(87500, 90300, 90300), samples.map { it.confirmed?.frequencyKhz })
+        assertEquals(listOf(true, false, false), samples.map { it.transitioning })
+        assertArrayEquals(confirmation, samples[1].bytes)
+        valid = false
+        receive(status)
+        assertEquals(3, samples.size)
+        assertEquals(1, fake.sendCount)
+    }
+
+    @Test fun rateLimitedOrCancelledMeasurementDoesNotQueueAPlaySelect() {
+        receive(fixture("fm0"))
+        assertEquals(TuneResult.Sent, controller.measureTune(90300, 87500, { true }, null))
+        receive(fixture("fm28"))
+        assertEquals(TuneResult.RateLimited, controller.measureTune(87500, 90300, { true }, null))
+        now = 1200
+        assertEquals(TuneResult.IncompatibleState, controller.measureTune(87500, 90300, { false }, null))
+        controller.tick()
+        assertEquals(1, fake.sendCount)
+        assertNull(controller.snapshot.target)
+    }
+
+    @Test fun revokingMeasurementWhilePreparingTransitionCannotSendOrLeaveAPendingTarget() {
+        receive(fixture("fm0"))
+        var valid = true
+        beforeTransition = { valid = false }
+        assertEquals(TuneResult.IncompatibleState, controller.measureTune(90300, 87500, { valid }, null))
+        assertNull(controller.snapshot.target)
+        now = 1200
+        controller.tick()
+        assertEquals(0, fake.sendCount)
+        assertEquals(TuneResult.Sent, controller.measureTune(90300, 87500, { true }, null))
+        assertEquals(1, fake.sendCount)
+    }
+
+    @Test fun aSecondTuneInterruptsMeasurementBeforeAnyFurtherRxFrame() {
+        receive(fixture("fm0"))
+        var interruption: ModuleRxEnd? = null
+        val observer = object : ModuleRxObserver {
+            override fun frame(frame: ModuleRxFrame) = Unit
+            override fun interrupted(reason: ModuleRxEnd) { interruption = reason }
+        }
+        assertEquals(TuneResult.Sent, controller.measureTune(90300, 87500, { true }, observer))
+        receive(fixture("fm28"))
+        assertNull(interruption)
+        now = 1200
+        assertEquals(TuneResult.Sent, controller.tune(87500))
+        assertEquals(ModuleRxEnd.Retuned, interruption)
+    }
 
     @Test fun fmTuneUsesExactWhitelistFramesWithoutConfirmingTarget() {
         receive(fixture("fm28"))

@@ -5,7 +5,7 @@ import fm.heterodyne.app.audio.AudioSource
 import fm.heterodyne.app.audio.UsbAudioPort
 import fm.heterodyne.app.host.ReceiverPreferences
 import fm.heterodyne.app.module.DeviceProfile
-import fm.heterodyne.app.module.FakeTransport
+import fm.heterodyne.app.module.UsbTransport
 import fm.heterodyne.app.receiver.Receiver
 import fm.heterodyne.app.receiver.ReceiverFixture
 import fm.heterodyne.app.sdr.SdrBackend
@@ -21,9 +21,47 @@ class WizardEmulatorRunner : EmulatorOnlyRunner() {
 
 class WizardEmulatorApplication : FmQualityApplication() {
     internal val transitions = AtomicInteger()
+    private val moduleTransport = object : UsbTransport {
+        private var cid = 27
+        private var initial = true
+        private var sequence = 0
+        override fun open(profile: DeviceProfile) { cid = 27; initial = true; sequence = 0 }
+        override fun close() = Unit
+        override fun send(bytes: ByteArray) {
+            if (bytes[6].toInt() and 255 == 0x82) cid = bytes[8].toInt() and 255
+        }
+        override fun receive(): ByteArray {
+            val status = frame(byteArrayOf(0x24, 0, 40))
+            val station = ByteArray(65).also {
+                it[0] = 0x22
+                it[1] = 0x20
+                it[2] = cid.toByte()
+                "FIXTURE STATION ".toByteArray().copyInto(it, 9)
+            }
+            val text = ByteArray(66) { 0x20 }.also {
+                it[0] = 0x23
+                it[1] = 0
+                "FIXTURE MESSAGE\r".toByteArray().copyInto(it, 2)
+            }
+            val stationFrame = frame(station)
+            if (initial) {
+                initial = false
+                return stationFrame
+            }
+            return status + stationFrame + frame(text)
+        }
+        private fun frame(body: ByteArray): ByteArray =
+            byteArrayOf(-6, 85, (sequence++).toByte(), 0, (body.size + 1).toByte()) +
+                body + (-body.sumOf { it.toInt() and 255 }).toByte()
+    }
     private val moduleAudio = object : AudioSource, UsbAudioPort {
         override fun open() = Unit
-        override fun read(out: ByteArray) = 0
+        override fun read(out: ByteArray): Int {
+            SystemClock.sleep(10)
+            val size = minOf(out.size, 1920)
+            out.fill(0, 0, size)
+            return size
+        }
         override fun badPackets() = 0L
         override fun close() = Unit
         override fun claim() = Unit
@@ -58,7 +96,7 @@ class WizardEmulatorApplication : FmQualityApplication() {
         super.onCreate()
     }
 
-    override fun receiverFixture() = ReceiverFixture(DeviceProfile("emulator-module"), FakeTransport(), moduleAudio,
+    override fun receiverFixture() = ReceiverFixture(DeviceProfile("emulator-module"), moduleTransport, moduleAudio,
         moduleAudio, listOf(simulatedSdr))
 
     override fun receiverFixtures(): List<Receiver> = listOf(SdrReceiver(backend, {}, SystemClock::elapsedRealtime))

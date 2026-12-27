@@ -229,6 +229,16 @@ class ApplicationAdapter internal constructor(
         return true
     }
 
+    internal fun tuneForModuleMeasurement(khz: Int, sourceKhz: Int, observer: fm.heterodyne.app.module.ModuleRxObserver?,
+                                          requested: () -> Boolean, done: (TuneResult) -> Unit): Boolean {
+        if (!foreground || !parked || module.driving || !isModule || !connected ||
+            module.currentStation?.frequencyKhz != sourceKhz || !isSelectableFrequency(Band.FM, khz)) return false
+        val current = capture()
+        module.cancelAutostart()
+        module.usb.measureModuleTune(khz, sourceKhz, observer, { current() && !state.value.moving && requested() }, done)
+        return true
+    }
+
     internal fun importCatalog(read: (android.os.CancellationSignal) -> ByteArray): Boolean {
         // An external share interrupts the tap sequence and can never grant a one-time visit.
         taps.reset()
