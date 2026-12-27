@@ -229,7 +229,7 @@ class ApplicationAdapter internal constructor(
         return true
     }
 
-    internal fun tuneForModuleMeasurement(khz: Int, sourceKhz: Int, observer: ((fm.heterodyne.app.module.ModuleRxFrame) -> Unit)?,
+    internal fun tuneForModuleMeasurement(khz: Int, sourceKhz: Int, observer: fm.heterodyne.app.module.ModuleRxObserver?,
                                           requested: () -> Boolean, done: (TuneResult) -> Unit): Boolean {
         if (!foreground || !parked || module.driving || !isModule || !connected ||
             module.currentStation?.frequencyKhz != sourceKhz || !isSelectableFrequency(Band.FM, khz)) return false

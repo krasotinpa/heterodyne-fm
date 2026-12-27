@@ -1,120 +1,147 @@
 package fm.heterodyne.app.qualitywizard
 
 import fm.heterodyne.app.module.Band
+import fm.heterodyne.app.module.ModuleRxEnd
 import fm.heterodyne.app.module.ModuleRxFrame
-import fm.heterodyne.app.module.TuneTarget
+import fm.heterodyne.app.module.ModuleRxObserver
+import java.io.IOException
 import java.io.OutputStream
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 import org.json.JSONObject
 
 internal data class ModuleCaptureResult(val confirmedAt: Long?, val frames: Int, val boundary: CaptureBoundary)
 internal data class ModuleReadout(val status: String, val byte7: Int?, val name: String?, val message: String?)
 
-/** The Module worker queues frames. The file worker formats and writes them outside the lock. */
+/** The Module worker publishes complete frames without waiting for the file worker. */
 internal class ModuleCapture(
     private val khz: Int,
     private val durationMillis: Long,
     private val armedAt: Long,
     private val clock: () -> Long,
-) {
+) : ModuleRxObserver {
     private enum class Phase { Transition, Confirmation, Stable, Retuned }
     private enum class TextState { Empty, Transition, Carryover, Observed }
     private data class Text(val field: String, val value: String, val state: TextState, val terminated: Boolean)
     private data class Event(val frame: ModuleRxFrame, val phase: Phase, val byte6: Int?, val byte7: Int?, val text: Text?)
     private data class Observation(val millis: Long, val value: String)
-    private val lock = Any()
-    private val queue = ArrayDeque<Event>()
+    private data class Published(
+        val frames: Int = 0, val firstMillis: Long? = null, val end: CaptureBoundary? = null,
+        val strength: Pair<Long, Int>? = null, val name: Observation? = null, val message: Observation? = null,
+    )
+    private val slots = arrayOfNulls<Event>(512)
+    private val published = AtomicReference(Published())
+    @Volatile private var consumed = 0
     private var bytes = 0L
     @Volatile private var writer: Thread? = null
-    @Volatile private var end: CaptureBoundary? = null
-    @Volatile var firstMillis: Long? = null
-        private set
-    private var strength: Pair<Long, Int>? = null
     private val transitionalText = mutableMapOf<String, String>()
     private val currentText = mutableMapOf<String, Observation>()
-    val accepting get() = end == null
+    val firstMillis get() = published.get().firstMillis
+    val accepting get() = published.get().end == null
 
-    fun frame(frame: ModuleRxFrame) {
-        synchronized(lock) {
-            if (frame.elapsedMillis < armedAt || expired(frame.elapsedMillis)) return
-            val type = frame.bytes[5].toInt() and 255
-            val onTarget = frame.confirmed == TuneTarget(Band.FM, khz) && !frame.transitioning
-            val phase = when {
-                firstMillis != null -> if (onTarget) Phase.Stable else Phase.Retuned
-                type == 0x22 && onTarget -> Phase.Confirmation
-                else -> Phase.Transition
-            }
-            if (phase == Phase.Confirmation) firstMillis = frame.elapsedMillis
-            val byte6 = frame.bytes.getOrNull(6)?.unsigned()?.takeIf { type == 0x24 && frame.bytes.size > 7 }
-            val byte7 = frame.bytes.getOrNull(7)?.unsigned()?.takeIf { type == 0x24 && frame.bytes.size > 8 }
-            if (type == 0x24 && phase == Phase.Stable)
-                strength = byte7?.let { frame.elapsedMillis to it }
-            if (phase == Phase.Retuned) {
-                strength = null
-                currentText.clear()
-            }
-            val text = text(frame, type, phase)
-            if (queue.size >= 512 || bytes + frame.bytes.size > 2 * 1024 * 1024) {
-                end = CaptureBoundary(CaptureEnd.QueueFull, frame.elapsedMillis)
-            } else {
-                bytes += frame.bytes.size
-                queue.addLast(Event(frame, phase, byte6, byte7, text))
-                if (phase == Phase.Retuned) end = CaptureBoundary(CaptureEnd.Retuned, frame.elapsedMillis)
-            }
+    override fun frame(frame: ModuleRxFrame) {
+        val before = published.get()
+        val now = frame.elapsedMillis
+        if (now < armedAt || before.end != null) return
+        if (expire(before, now)) return
+        if (before.frames - consumed == slots.size || bytes + frame.bytes.size > 2 * 1024 * 1024) {
+            finish(CaptureEnd.QueueFull, now)
+            return
+        }
+        val type = frame.bytes[5].unsigned()
+        val onTarget = frame.confirmed?.band == Band.FM && frame.confirmed.frequencyKhz == khz && !frame.transitioning
+        val phase = when {
+            before.firstMillis != null -> if (onTarget) Phase.Stable else Phase.Retuned
+            type == 0x22 && onTarget -> Phase.Confirmation
+            else -> Phase.Transition
+        }
+        val byte6 = frame.bytes.getOrNull(6)?.unsigned()?.takeIf { type == 0x24 && frame.bytes.size > 7 }
+        val byte7 = frame.bytes.getOrNull(7)?.unsigned()?.takeIf { type == 0x24 && frame.bytes.size > 8 }
+        val retainedStrength = when {
+            phase == Phase.Retuned -> null
+            type == 0x24 && phase == Phase.Stable -> byte7?.let { now to it }
+            else -> before.strength
+        }
+        val fields = text(frame, type, phase)
+        val after = Published(before.frames + 1, before.firstMillis ?: now.takeIf { phase == Phase.Confirmation },
+            CaptureBoundary(CaptureEnd.Retuned, now).takeIf { phase == Phase.Retuned }, retainedStrength,
+            currentText["name"].takeUnless { phase == Phase.Retuned }, currentText["message"].takeUnless { phase == Phase.Retuned })
+        slots[before.frames % slots.size] = Event(frame, phase, byte6, byte7, fields)
+        if (published.compareAndSet(before, after)) bytes += frame.bytes.size
+        LockSupport.unpark(writer)
+    }
+
+    override fun interrupted(reason: ModuleRxEnd) = finish(when (reason) {
+        ModuleRxEnd.Retuned -> CaptureEnd.Retuned
+        ModuleRxEnd.UsbFailure -> CaptureEnd.UsbFailure
+    })
+
+    fun finish(reason: CaptureEnd, now: Long = clock()) {
+        while (true) {
+            val before = published.get()
+            if (before.end != null) return
+            val expired = deadline(before, now)
+            val ended = before.copy(end = expired ?: CaptureBoundary(reason, now))
+            val revoked = expired == null && (reason == CaptureEnd.Retuned || reason == CaptureEnd.UsbFailure)
+            val after = if (revoked) ended.copy(strength = null, name = null, message = null) else ended
+            if (published.compareAndSet(before, after)) break
         }
         LockSupport.unpark(writer)
     }
 
-    fun finish(reason: CaptureEnd) {
-        synchronized(lock) {
-            if (end == null) end = CaptureBoundary(reason, clock())
-        }
-        LockSupport.unpark(writer)
-    }
-
-    fun readout(now: Long): ModuleReadout = synchronized(lock) {
-        val value = strength
+    fun readout(now: Long): ModuleReadout {
+        val state = published.get()
+        val value = state.strength
         val fresh = value?.takeIf { now - it.first in 0 until 2000 }?.second
-        fun text(field: String) = currentText[field]?.takeIf { now - it.millis in 0 until 30_000 }?.value
+        fun text(field: Observation?) = field?.takeIf { now - it.millis in 0 until 30_000 }?.value
         val status = when {
             fresh != null -> "Present"
             value != null -> "Stale"
             else -> "Missing"
         }
-        ModuleReadout(status, fresh, text("name"), text("message"))
+        return ModuleReadout(status, fresh, text(state.name), text(state.message))
     }
 
     fun writeTo(output: OutputStream): ModuleCaptureResult {
         writer = Thread.currentThread()
-        var frames = 0
+        var confirmedAt: Long? = null
         try {
             while (true) {
-                val next = synchronized(lock) {
-                    expired(clock())
-                    queue.removeFirstOrNull()
-                }
-                if (next != null) {
+                val before = published.get()
+                if (consumed < before.frames) {
+                    val slot = consumed % slots.size
+                    val next = checkNotNull(slots[slot])
                     output.write((next.json().toString() + "\n").toByteArray(Charsets.UTF_8))
-                    frames++
+                    if (next.phase == Phase.Confirmation) confirmedAt = next.frame.elapsedMillis
+                    slots[slot] = null
+                    consumed++
                 } else {
-                    val boundary = synchronized(lock) { end.takeIf { queue.isEmpty() } }
-                    if (boundary != null) return ModuleCaptureResult(firstMillis, frames, boundary)
+                    before.end?.let { return ModuleCaptureResult(confirmedAt, consumed, it) }
+                    expire(before, clock())
                     LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25))
                 }
             }
+        } catch (_: IOException) {
+            val boundary = CaptureBoundary(CaptureEnd.StorageFailure, clock())
+            finish(boundary.reason, boundary.elapsedMillis)
+            return ModuleCaptureResult(confirmedAt, consumed, boundary)
         } finally {
             writer = null
         }
     }
 
-    private fun expired(now: Long): Boolean {
-        if (end != null) return true
-        val first = firstMillis
+    private fun deadline(state: Published, now: Long): CaptureBoundary? {
+        val first = state.firstMillis
         val deadline = first?.plus(durationMillis) ?: (armedAt + 8000)
-        if (now < deadline) return false
-        end = CaptureBoundary(if (first == null) CaptureEnd.TimedOut else CaptureEnd.Complete, deadline)
+        if (now < deadline) return null
+        return CaptureBoundary(if (first == null) CaptureEnd.TimedOut else CaptureEnd.Complete, deadline)
+    }
+
+    private fun expire(before: Published, now: Long): Boolean {
+        val boundary = deadline(before, now) ?: return false
+        if (published.compareAndSet(before, before.copy(end = boundary))) LockSupport.unpark(writer)
         return true
     }
 

@@ -37,6 +37,11 @@ enum class ConnectionState { Disconnected, DeviceFound, PermissionPending, Open,
 
 internal data class ModuleRxFrame(val bytes: ByteArray, val elapsedMillis: Long, val utcMillis: Long,
                                   val mode: Band?, val confirmed: TuneTarget?, val transitioning: Boolean)
+internal enum class ModuleRxEnd { Retuned, UsbFailure }
+internal interface ModuleRxObserver {
+    fun frame(frame: ModuleRxFrame)
+    fun interrupted(reason: ModuleRxEnd)
+}
 
 /** Single owner: the Android adapter serializes all calls on its worker. No radio TX queue exists. */
 class ModuleController(
@@ -73,19 +78,19 @@ class ModuleController(
     var target: TuneTarget? = null; private set
     private var confirmed: TuneTarget? = null
     override var stationRevision = 0L; private set
-    private data class Measurement(val valid: () -> Boolean, val observe: (ModuleRxFrame) -> Unit)
+    private data class Measurement(val valid: () -> Boolean, val observer: ModuleRxObserver)
     private var measurement: Measurement? = null
 
     // A measurement is an explicit FM tune. Never leave a deferred target on refusal.
     internal fun measureTune(khz: Int, sourceKhz: Int, valid: () -> Boolean,
-                             observer: ((ModuleRxFrame) -> Unit)?): TuneResult {
+                             observer: ModuleRxObserver?): TuneResult {
         if (!isSelectableFrequency(Band.FM, khz) || khz == sourceKhz) return TuneResult.InvalidFrequency
         if (state != ConnectionState.Observing || confirmed != TuneTarget(Band.FM, sourceKhz) || band != Band.FM)
             return TuneResult.IncompatibleState
         if (target != null || started != null || stepStarted != null || seeking != null || checking ||
             lastSend?.let { clock() - it < 1000 } == true) return TuneResult.RateLimited
         if (!valid()) return TuneResult.IncompatibleState
-        val result = select(Band.FM, khz)
+        val result = selectFm(khz, bandSettleMillis = 0, signal = true, valid = valid)
         if (result == TuneResult.Sent) measurement = observer?.let { Measurement(valid, it) }
         return result
     }
@@ -216,7 +221,7 @@ class ModuleController(
         measurement?.let { active ->
             if (!active.valid()) measurement = null
             else try {
-                active.observe(ModuleRxFrame(frame, clock(), System.currentTimeMillis(), band, confirmed,
+                active.observer.frame(ModuleRxFrame(frame, clock(), System.currentTimeMillis(), band, confirmed,
                     target != null || stepStarted != null || seeking != null || checking))
             } catch (_: Exception) {
                 // Diagnostic observation cannot interrupt reception or request USB cleanup.
@@ -241,6 +246,10 @@ class ModuleController(
     /** Extra BAND settling is used only by launch autostart; the R26 deadline remains shared. */
     override fun select(nextBand: Band, frequencyKhz: Int, bandSettleMillis: Long, signal: Boolean): TuneResult {
         if (!isSelectableFrequency(nextBand, frequencyKhz)) return TuneResult.InvalidFrequency
+        return selectFm(frequencyKhz, bandSettleMillis, signal)
+    }
+
+    private fun selectFm(frequencyKhz: Int, bandSettleMillis: Long, signal: Boolean, valid: () -> Boolean = { true }): TuneResult {
         advance(false)
         if (state != ConnectionState.Observing) return TuneResult.NotConnected
         if (band == null || band == Band.DAB) return TuneResult.BandNotFM
@@ -255,7 +264,7 @@ class ModuleController(
         target = TuneTarget(Band.FM, frequencyKhz)
         publish()
         selected = false
-        return dispatch()
+        return dispatch(valid)
     }
     /** Discard unsent work when the user cancels launch autostart. Sent BAND cannot be undone. */
     override fun cancelSelection() {
@@ -272,7 +281,7 @@ class ModuleController(
         if (target != null && !selected) cancelSelection()
     }
 
-    private fun dispatch(): TuneResult {
+    private fun dispatch(valid: () -> Boolean = { true }): TuneResult {
         val goal = target ?: return TuneResult.RateLimited
         if (selected || bandReply != null) return TuneResult.RateLimited
         val now = clock()
@@ -292,6 +301,10 @@ class ModuleController(
         }
         if (now < selectNotBefore) return TuneResult.RateLimited
         if (lastSend?.let { now - it < 1000 } == true) return TuneResult.RateLimited
+        if (!valid()) {
+            cancelSelection()
+            return TuneResult.IncompatibleState
+        }
         val cid = (goal.frequencyKhz - 87500) / 100
         if (started == null) started = now
         lastSend = now
@@ -374,7 +387,7 @@ class ModuleController(
         probeNeeded = false
         val sentAt = clock()
         lastCheck = sentAt; checking = true; started = sentAt
-        val result = send(0x85, 7)
+        val result = send(0x85, 7, tuningChange = false)
         if (returnProbe && result == TuneResult.Sent) this.returnProbe = ConnectionProbe(sentAt, stationRevision)
         return result
     }
@@ -386,7 +399,8 @@ class ModuleController(
         return "$command, состояние $transitionState"
     }
 
-    private fun send(vararg payload: Int): TuneResult {
+    private fun send(vararg payload: Int, tuningChange: Boolean = true): TuneResult {
+        if (tuningChange) interruptMeasurement(ModuleRxEnd.Retuned)
         // Host SEQ starts at 1 and wraps FF -> 00; RX SEQ is independent.
         sequence = (sequence + 1) and 0xff
         val body = byteArrayOf(0x80.toByte()) + payload.map { it.toByte() }.toByteArray()
@@ -423,6 +437,12 @@ class ModuleController(
 
     private fun observeFrame(direction: String, bytes: ByteArray) {
         try { frameObserved(direction, bytes.copyOf()) } catch (_: Exception) { /* Passive observer. */ }
+    }
+
+    private fun interruptMeasurement(reason: ModuleRxEnd) {
+        val active = measurement ?: return
+        measurement = null
+        try { active.observer.interrupted(reason) } catch (_: Exception) { /* Passive observer. */ }
     }
 
     private fun safeLog(event: String) = safeLog { log.event(event) }
@@ -487,7 +507,7 @@ class ModuleController(
     }
     override fun close() { try { disconnect() } finally { profile = null } }
     private fun disconnect() {
-        measurement = null
+        interruptMeasurement(ModuleRxEnd.UsbFailure)
         confirmed = null
         actionPause = null
         seekCommandPause = null

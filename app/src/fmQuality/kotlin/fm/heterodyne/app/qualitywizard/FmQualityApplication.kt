@@ -103,13 +103,13 @@ private fun WizardScreen(wizard: WizardController, radio: RadioUiState) {
                         }
                         if (selected == session.receiver) {
                             WizardButton("Новая серия по сценарию · ${otherStage(session.stage).label}", !wizard.busy) {
-                                wizard.create(otherStage(session.stage), session.id)
+                                wizard.create(otherStage(session.stage), session.receiver, session.id)
                             }
                         }
                         if (step == null && session.receiver == WizardReceiver.Module) {
                             if (selected == WizardReceiver.Sdr) {
                                 WizardButton("Повторить эту серию на SDR6 V4", !wizard.busy) {
-                                    wizard.create(session.stage, session.id, paired = true)
+                                    wizard.create(session.stage, WizardReceiver.Sdr, session.id, paired = true)
                                 }
                             } else WizardText("Сохраните ZIP, остановите приём Super Radio и вручную подключите SDR6 V4 к штатному USB. Выберите его и снова откройте эту серию.")
                         }
@@ -128,7 +128,9 @@ private fun Sessions(wizard: WizardController, selected: WizardReceiver?) {
         else "Выбран ${selected.label}. На стоящем автомобиле включите звук на малой громкости и оставьте антенну подключённой.")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Stage.entries.forEach { stage ->
-            WizardButton("Начать · ${stage.label}", !wizard.busy && selected != null) { wizard.create(stage) }
+            WizardButton("Начать · ${stage.label}", !wizard.busy && selected != null) {
+                selected?.let { wizard.create(stage, it) }
+            }
         }
     }
     wizard.sessions.forEach { session ->
@@ -148,14 +150,14 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
     var frequency by remember(saved) { mutableStateOf((saved ?: fallback)?.let(::formatFrequency).orEmpty()) }
     val previous = session.attempts.lastOrNull { it.stepId == step.id }
     var antenna by remember { mutableStateOf(partner?.antenna ?: previous?.antenna ?: step.antenna) }
-    var note by remember { mutableStateOf(previous?.note.orEmpty()) }
+    var note by remember { mutableStateOf(previous?.note ?: partner?.note.orEmpty()) }
     val target = parseFrequency(frequency)
     val source = radio.tuning.confirmed?.frequencyKhz
     val playing = radio.receiver.selected?.value == session.receiver.kind && radio.receiver.connection == Connection.Observing &&
         radio.tuning.targetKhz == null && radio.tuning.phase == TuningPhase.Idle &&
         radio.playback.status == PlaybackStatus.Playing && source != null
     val eligibleOrigin = target != null && source != target && source !in session.usedOrigins(step, target)
-    val locked = partner != null || session.steps.any { it.frequencyGroup == step.frequencyGroup && session.statuses[it.id] == Decision.Next }
+    val locked = session.frequencyLocked(step)
     WizardText("Шаг ${session.steps.indexOf(step) + 1} из ${session.steps.size} · ${step.condition.label} · повтор ${step.repeat}", title = true)
     WizardText(step.condition.instruction)
     WizardText("Настройте другую исходную частоту вручную, затем начните запись ${step.seconds} с выбранной частоты.")
@@ -213,7 +215,7 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
     WizardField(note, { note = it.take(400) }, Modifier.fillMaxWidth(), !wizard.busy, placeholder = "Положение и условия приёма")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WizardButton("Настроить и записать ${step.seconds} с", !wizard.busy && playing && eligibleOrigin &&
-            (antenna != Antenna.Other || partner != null || note.isNotBlank())) {
+            (antenna != Antenna.Other || note.isNotBlank())) {
             wizard.record(session, step, checkNotNull(source), checkNotNull(target), antenna, note)
         }
         WizardButton("Не удалось воспроизвести условие", !wizard.busy) { wizard.skip(session.id, step, antenna, note, target) }

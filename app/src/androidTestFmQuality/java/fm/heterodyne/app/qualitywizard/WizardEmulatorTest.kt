@@ -59,6 +59,11 @@ class WizardEmulatorTest {
                 app.radio.state.value.tuning.confirmed?.frequencyKhz == 90200
         }
         openWizard()
+        compose.runOnIdle {
+            app.wizard.create(Stage.City, WizardReceiver.Sdr)
+            assertFalse(app.wizard.busy)
+            assertNull(app.wizard.session)
+        }
         click("Начать · Город")
         waitText("Шаг 1 из", exact = false)
         compose.runOnIdle { assertNull(app.radio.state.value.tuning.rds) }
@@ -117,6 +122,7 @@ class WizardEmulatorTest {
         assertEquals(Antenna.SideWindow, sdr.antenna)
         click("Не уверен", first = true)
         click("Сохранить оценку")
+        click("Следующий шаг")
         click("Экспортировать ZIP в Download")
         waitText("Download/heterodyne-fm-iq-$pairId", exact = false)
         val pairedArchive = download(pairId)

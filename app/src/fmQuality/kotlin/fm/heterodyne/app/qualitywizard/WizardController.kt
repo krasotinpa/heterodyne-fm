@@ -107,12 +107,16 @@ internal class WizardController(private val app: StationsApplication) {
         perform({ store.sessions() }) { sessions = it }
     }
 
-    fun create(stage: Stage, previous: String? = null, paired: Boolean = false) {
+    fun create(stage: Stage, receiver: WizardReceiver, previous: String? = null, paired: Boolean = false) {
         if (session?.id != previous) return
-        val receiver = selectedReceiver() ?: return
+        if (selectedReceiver() != receiver) return
         if (paired && (receiver != WizardReceiver.Sdr || session?.receiver != WizardReceiver.Module)) return
         if (!paired && previous != null && session?.receiver != receiver) return
-        perform({ store.create(stage, previous, receiver, paired) }) { session = it }
+        val generation = app.module.generation
+        perform({
+            check(app.module.usb.connectionGeneration == generation && selectedReceiver() == receiver)
+            store.create(stage, previous, receiver, paired)
+        }) { session = it }
     }
 
     fun open(id: String) {
@@ -220,10 +224,11 @@ internal class WizardController(private val app: StationsApplication) {
         } catch (_: Exception) {
             stream.finish(CaptureEnd.StorageFailure)
             val failure = CaptureBoundary(CaptureEnd.StorageFailure, elapsed())
-            captured?.copy(boundary = failure) ?: ModuleCaptureResult(stream.firstMillis, 0, failure)
+            captured?.copy(boundary = failure) ?: ModuleCaptureResult(null, 0, failure)
         }
         val end = result.boundary.elapsedMillis
-        val observed = stream.readout(end)
+        val observed = if (result.boundary.reason == CaptureEnd.StorageFailure) ModuleReadout("Missing", null, null, null)
+            else stream.readout(end)
         val telemetry = telemetry(active, result.confirmedAt, end, cpuStart)
             .put("module_readout", JSONObject().put("status", observed.status).put("byte7", observed.byte7)
                 .put("name", observed.name).put("message", observed.message))
@@ -233,7 +238,7 @@ internal class WizardController(private val app: StationsApplication) {
     private fun tune(receiver: WizardReceiver, target: Int, source: Int, active: Recording?,
                      valid: () -> Boolean, done: (TuneResult) -> Unit): Boolean = when (receiver) {
         WizardReceiver.Sdr -> app.radio.tuneForSdrMeasurement(target, source, active?.iq, valid, done)
-        WizardReceiver.Module -> app.radio.tuneForModuleMeasurement(target, source, active?.rx?.let { it::frame }, valid, done)
+        WizardReceiver.Module -> app.radio.tuneForModuleMeasurement(target, source, active?.rx, valid, done)
     }
 
     fun stopRecording(id: Long? = activeRecordingId) {

@@ -22,7 +22,7 @@ internal data class AttemptView(
     val note: String, val rating: Rating?, val boundary: CaptureEnd?, val bytes: Long?, val railPairs: Long?,
     val decision: Decision?, val moduleReadout: ModuleReadout?,
 )
-internal data class PairedStep(val khz: Int, val antenna: Antenna)
+internal data class PairedStep(val khz: Int, val antenna: Antenna, val note: String = "")
 internal data class WizardSession(
     val id: String, val stage: Stage, val created: String, val frequencies: Map<String, Int>,
     val steps: List<MeasureStep>, val attempts: List<AttemptView>, val statuses: Map<String, Decision>,
@@ -31,6 +31,10 @@ internal data class WizardSession(
     val next get() = steps.firstOrNull { it.id !in statuses }
     val pending get() = attempts.lastOrNull()?.takeIf { it.decision == null }
     val skipped get() = steps.filter { statuses[it.id] == Decision.Skip }
+
+    fun frequencyLocked(step: MeasureStep) = steps.any {
+        it.frequencyGroup == step.frequencyGroup && (statuses[it.id] == Decision.Next || it.id in pairedSteps)
+    }
 
     fun usedOrigins(step: MeasureStep, target: Int) = if (!step.needsDistinctOrigins) emptySet() else attempts
         .filter { attempt -> attempt.decision == Decision.Next && attempt.targetKhz == target &&
@@ -49,7 +53,8 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         else check(source == null || source.receiver == receiver)
         val pairedSteps = JSONObject()
         if (paired) checkNotNull(source).attempts.filter { it.decision == Decision.Next }.forEach { attempt ->
-            pairedSteps.put(attempt.stepId, JSONObject().put("khz", checkNotNull(attempt.targetKhz)).put("antenna", attempt.antenna.name))
+            pairedSteps.put(attempt.stepId, JSONObject().put("khz", checkNotNull(attempt.targetKhz))
+                .put("antenna", attempt.antenna.name).put("note", attempt.note))
         }
         val id = UUID.randomUUID().toString()
         val data = JSONObject().put("format_version", FORMAT_VERSION).put("scenario_id", SCENARIO_ID)
@@ -105,6 +110,7 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         check(view.pending == null && current.id == step)
         require(isSelectableFrequency(Band.FM, source) && isSelectableFrequency(Band.FM, target) && source != target)
         require(source !in view.usedOrigins(current, target))
+        require(antenna != Antenna.Other || note.isNotBlank())
         check(view.pairedSteps[step]?.let { it.antenna == antenna && it.khz == target } != false)
         saveFrequency(data, view, current, target)
         val row = data.addAttempt(current, antenna, note).put("source_khz", source).put("requested_khz", target)
@@ -263,8 +269,7 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
     private fun saveFrequency(data: JSONObject, view: WizardSession, step: MeasureStep, frequency: Int) {
         require(isSelectableFrequency(Band.FM, frequency))
         check(view.pairedSteps[step.id]?.let { it.khz == frequency } != false)
-        val locked = view.steps.any { it.frequencyGroup == step.frequencyGroup && view.statuses[it.id] == Decision.Next }
-        check(!locked || view.frequencies[step.frequencyGroup] == frequency)
+        check(!view.frequencyLocked(step) || view.frequencies[step.frequencyGroup] == frequency)
         data.getJSONObject("frequencies_khz").put(step.frequencyGroup, frequency)
     }
 
@@ -309,7 +314,7 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
             decisions.keys().asSequence().associateWith { Decision.valueOf(decisions.getString(it)) },
             WizardReceiver.entries.single { it.label == getString("receiver") }, optString("paired_session_id").takeIf { has("paired_session_id") },
             pairedSteps.keys().asSequence().associateWith { id -> pairedSteps.getJSONObject(id).let {
-                PairedStep(it.getInt("khz"), Antenna.valueOf(it.getString("antenna")))
+                PairedStep(it.getInt("khz"), Antenna.valueOf(it.getString("antenna")), it.optString("note"))
             } })
     }
 

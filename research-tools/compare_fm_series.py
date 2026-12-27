@@ -151,32 +151,37 @@ def text_samples(attempt, receiver, field):
     target = frequency(attempt.get("requested_khz"))
     if receiver == RECEIVERS[0]:
         rows = [row for row in raw if f"{field}_state" in row]
-        observed = [(number(row.get("elapsed_ms")), row.get(field)) for row in rows
-                    if row.get(f"{field}_state") in {"Observed", "Empty"} and target is not None
-                    and row.get("attributed_khz") == target]
+        observed = [(number(row.get("elapsed_ms")), row.get(field), row.get(f"{field}_state")) for row in rows
+                    if target is not None and (row.get("attributed_khz") == target and row.get(f"{field}_state") in
+                    {"Observed", "Empty", "Carryover"} or row.get("phase") == "Confirmation" and row.get("confirmed_khz") == target)]
         carryover = sum(row.get(f"{field}_state") == "Carryover" for row in rows)
         fragments = sum(bool(row.get(field)) and row.get(f"{field}_state") == "Observed"
                         and not row.get(f"{field}_cr") for row in rows) if field == "message" else 0
     else:
         key = "ps" if field == "name" else "radio_text"
-        observed = [(number(row.get("observed_elapsed_ms")), row.get(key))
+        observed = [(number(row.get("observed_elapsed_ms")), row.get(key), "Observed")
                     for row in (attempt.get("telemetry") or {}).get("rds", [])]
         carryover, fragments = 0, 0
-    times = [(stamp - start, value if isinstance(value, str) else "") for stamp, value in observed
+    times = [(stamp - start, value if isinstance(value, str) else "", state) for stamp, value, state in observed
              if stamp is not None and start is not None and end is not None and start <= stamp <= end]
     return times, carryover, fragments
 
 
 def text_summary(series, receiver):
     samples, carryover, fragments = series
-    latest, first, repeats, changes, missing, losses = "", None, 0, 0, 0, []
+    latest, first, repeats, changes, missing, present, losses = "", None, 0, 0, 0, 0, []
     values = set()
-    for elapsed, text in samples:
+    for elapsed, text, state in samples:
+        if state in {"Transition", "Carryover"}:
+            if text:
+                latest = text
+            continue
         if not text:
             missing += 1
             if latest:
                 losses.append(elapsed)
         else:
+            present += 1
             values.add(text)
             first = elapsed if first is None else first
             if latest == text:
@@ -185,7 +190,7 @@ def text_summary(series, receiver):
                 changes += 1
                 losses.append(elapsed)
         latest = text
-    parts = [f"наличие {len(samples) - missing}/{len(samples)}", f"первое непустое {seconds(first)}",
+    parts = [f"наличие {present}/{present + missing}", f"первое непустое {seconds(first)}",
              f"изменений {changes}", f"повторов {repeats}", f"исчезновение/замена {seconds(losses[0] if losses else None)}"]
     if receiver == RECEIVERS[0]:
         parts += [f"повтор прежнего поля {carryover}", f"фрагментов {fragments}"]
@@ -214,10 +219,19 @@ def audio_summary(attempt):
     before = telemetry.get("audio_before") or {}
     after = telemetry.get("audio_last_sample") or {}
     audio = []
+    counts = []
     for key, label in (("underruns", "исчерпания буфера"), ("long_pauses", "паузы чтения")):
         a, b = number(before.get(key)), number(after.get(key))
         if a is not None and b is not None and b >= a:
-            audio.append(f"{label} {b - a}")
+            counts.append(f"{label} {b - a}")
+    if counts:
+        a = number(before.get("elapsed_ms"))
+        b = number(after.get("elapsed_ms"))
+        if start is not None and a is not None and b is not None and b >= a:
+            offsets = f"{seconds(a - start)[:-2]}…{seconds(b - start)}".replace("-", "−")
+            audio.append(f"счётчики звука {offsets} от подтверждения ({', '.join(counts)})")
+        else:
+            audio.append(f"счётчики звука, границы относительно подтверждения недоступны ({', '.join(counts)})")
     for mark in telemetry.get("markers", []):
         stamp = number(mark.get("elapsed_ms"))
         if start is not None and stamp is not None and interval is not None and 0 <= stamp - start <= interval:
@@ -339,9 +353,10 @@ def report_group(out, module, sdr, point, antenna_confirmed):
         out.append(f"### {label}")
         out.append("")
         if handover is not None and handover < 0:
-            out.append("Несопоставимо · серии пересекаются по времени")
+            status = "Несопоставимо · серии пересекаются по времени"
         else:
-            out.append(difference_reason(left, right, antenna_confirmed))
+            status = difference_reason(left, right, antenna_confirmed)
+        out.append(status)
         if left and right:
             offset = difference(when(left.get("created_utc")), when(right.get("created_utc")))
             out.append(f"Разница времени начала попыток {seconds(offset)}.")
@@ -364,7 +379,7 @@ def report_group(out, module, sdr, point, antenna_confirmed):
                     summary, values = text_summary(text_samples(row, receiver, field), receiver)
                     out.append(f"- {term}, {receiver}: {summary}.")
                     seen.append(values)
-            if len(seen) == 2 and all(seen):
+            if len(seen) == 2 and all(seen) and status.startswith(("Сопоставимо", "Условно сопоставимо")):
                 out.append(f"- {term}, совпавших разных строк {len(seen[0] & seen[1])} в последовательных наблюдениях.")
         out.append("")
     for rows, receiver in zip(positions, RECEIVERS):

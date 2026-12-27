@@ -47,6 +47,8 @@ class CompareFmSeriesTest(unittest.TestCase):
                  "attributed_khz": 90300},
                 {"phase": "Stable", "elapsed_ms": 1600, "type": 36, "byte6": 0, "byte7": 99, "length": 9,
                  "attributed_khz": 90300},
+                {"phase": "Stable", "elapsed_ms": 1700, "type": 34, "name": "PRIVATE_NEW", "name_state": "Observed",
+                 "attributed_khz": 90300},
             ]
             raw = "".join(json.dumps(row) + "\n" for row in frames).encode()
             row = self.attempt()
@@ -65,6 +67,7 @@ class CompareFmSeriesTest(unittest.TestCase):
             self.assertIn("Недоступно", report)
             self.assertIn("60,0 с", report)
             self.assertIn("повтор прежнего поля 1", report)
+            self.assertIn("исчезновение/замена 0,7 с", report)
             self.assertIn("фрагментов 1", report)
             self.assertIn("без единиц", report)
             self.assertIn("Repeat", report)
@@ -82,6 +85,25 @@ class CompareFmSeriesTest(unittest.TestCase):
             self.assertIn("Несопоставимо", report)
             self.assertIn("разное положение", report)
             self.assertIn("целостность", report)
+
+    def test_comparison_does_not_count_equal_text_for_different_frequencies(self):
+        import runpy
+        report = runpy.run_path(str(SCRIPT))["report"]
+        row = self.attempt(telemetry={"audio_before": {"elapsed_ms": 750, "long_pauses": 1},
+                                      "audio_last_sample": {"elapsed_ms": 31500, "long_pauses": 3}})
+        row["analysis"] = ([{"phase": "Stable", "elapsed_ms": 1700, "attributed_khz": 90300,
+                             "name": "PRIVATE", "name_state": "Observed"}], [], None)
+        other = self.attempt(requested_khz=90400, telemetry={
+            "rds": [{"observed_elapsed_ms": 1400, "ps": "PRIVATE"}]})
+        other["capture"]["confirmed_khz"] = 90400
+        other["analysis"] = ([], [], None)
+        data = [{"stage": "City", "receiver": name, "session_id": ident, "attempts": [item]}
+                for name, ident, item in (("Super Radio", "one", row), ("SDR6 V4", "two", other))]
+        data[1]["paired_session_id"] = "one"
+        output = report(data, True)
+        self.assertIn("разная частота", output)
+        self.assertNotIn("совпавших разных строк", output)
+        self.assertIn("счётчики звука −0,2…30,5 с от подтверждения", output)
 
     def test_known_signal_and_clipping_use_the_modelled_m2m4_window(self):
         import runpy

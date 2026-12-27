@@ -2,10 +2,13 @@ package fm.heterodyne.app.qualitywizard
 
 import fm.heterodyne.app.module.Band
 import fm.heterodyne.app.module.FrameDecoder
+import fm.heterodyne.app.module.ModuleRxEnd
 import fm.heterodyne.app.module.ModuleRxFrame
 import fm.heterodyne.app.module.TuneTarget
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -60,6 +63,40 @@ class ModuleCaptureTest {
         assertEquals("Missing", capture.readout(121).status)
         now = 8100
         assertEquals(CaptureEnd.TimedOut, capture.writeTo(ByteArrayOutputStream()).boundary.reason)
+    }
+
+    @Test fun interruptionBeforeDeadlineEndsTheWindowEvenWhenNoFurtherRxArrives() {
+        var now = 100L
+        val capture = ModuleCapture(90300, 30_000, now, { now })
+        capture.frame(sample(name("FIRST"), 120, 90300))
+        capture.frame(sample(status(31), 29000, 90300))
+        now = 30000
+        capture.interrupted(ModuleRxEnd.Retuned)
+        now = 31000
+        assertNull(capture.readout(now).byte7)
+        val result = capture.writeTo(ByteArrayOutputStream())
+        assertEquals(CaptureEnd.Retuned, result.boundary.reason)
+        assertEquals(30000L, result.boundary.elapsedMillis)
+        assertEquals(2, result.frames)
+    }
+
+    @Test fun aWriteErrorReportsOnlyThePersistedFramePrefix() {
+        val capture = ModuleCapture(90300, 30_000, 100, { 200 })
+        capture.frame(sample(name("FIRST"), 120, 90300))
+        capture.frame(sample(status(31), 170, 90300))
+        val written = ByteArrayOutputStream()
+        val failed = object : OutputStream() {
+            override fun write(b: Int) = error("Expected whole frame writes")
+            override fun write(b: ByteArray) {
+                if (written.size() > 0) throw IOException("modelled write failure")
+                written.write(b)
+            }
+        }
+        val result = capture.writeTo(failed)
+        assertEquals(CaptureEnd.StorageFailure, result.boundary.reason)
+        assertEquals(120L, result.confirmedAt)
+        assertEquals(1, result.frames)
+        assertFalse(capture.accepting)
     }
 
     @Test fun historicalReplayKeepsRepeatedNameBlankTextAndLaterReplacementDistinct() {

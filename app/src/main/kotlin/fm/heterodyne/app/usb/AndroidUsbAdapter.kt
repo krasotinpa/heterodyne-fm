@@ -121,7 +121,7 @@ class AndroidUsbAdapter(
         return selected.measurementRds(epoch).takeIf { receiver === selected }
     }
 
-    internal fun measureModuleTune(khz: Int, sourceKhz: Int, observer: ((ModuleRxFrame) -> Unit)?,
+    internal fun measureModuleTune(khz: Int, sourceKhz: Int, observer: ModuleRxObserver?,
                                    valid: () -> Boolean, done: (TuneResult) -> Unit) {
         worker.execute {
             val selected = receiver as? ModuleController

@@ -51,6 +51,45 @@ class WizardStoreTest {
         }
     }
 
+    @Test fun aMissingFirstRepeatCannotOverrideTheFrequencyFromALaterPairedRepeat() {
+        val source = store.create(Stage.City, receiver = WizardReceiver.Module)
+        val first = checkNotNull(source.next)
+        val second = checkNotNull(store.skip(source.id, first.id, Antenna.Usual, "", null).next)
+        val attempt = store.begin(source.id, second.id, 90200, 90300, Antenna.Other, "Model position", 100)
+        store.rxFile(source.id, attempt.id).writeText("{}\n")
+        store.completeModule(source.id, attempt.id, ModuleCaptureResult(120, 1, CaptureBoundary(CaptureEnd.Complete, 30120)), JSONObject())
+        store.rate(source.id, attempt.id, Rating(Quality.Clear, Presence.STATION, Basis.Heard))
+        var module = store.decide(source.id, attempt.id, Decision.Next)
+        while (module.next != null) {
+            val next = checkNotNull(module.next)
+            module = store.skip(module.id, next.id, next.antenna, "", null)
+        }
+        val linked = store.create(Stage.City, module.id, WizardReceiver.Sdr, paired = true)
+        assertEquals("Model position", linked.pairedSteps.getValue(second.id).note)
+        assertThrows(IllegalStateException::class.java) {
+            store.begin(linked.id, first.id, 90200, 90400, Antenna.Usual, "", 100)
+        }
+        val afterSkip = store.skip(linked.id, first.id, Antenna.Usual, "", 90300)
+        store.skip(linked.id, checkNotNull(afterSkip.next).id, Antenna.Other, "", 90300)
+        assertEquals(module.attempts, store.load(module.id).attempts)
+    }
+
+    @Test fun moduleMetadataWriteFailurePreservesRxAndRecoversTheOriginalAttempt() {
+        val session = store.create(Stage.City, receiver = WizardReceiver.Module)
+        val attempt = store.begin(session.id, checkNotNull(session.next).id, 90200, 90300, Antenna.Usual, "", 100)
+        val rx = store.rxFile(session.id, attempt.id)
+        val raw = """{"phase":"Confirmation","confirmed_khz":90300,"elapsed_ms":120}""" + "\n"
+        rx.writeText(raw)
+        val blocked = checkNotNull(rx.parentFile).resolve("session.json.new")
+        assertTrue(blocked.mkdir())
+        val result = ModuleCaptureResult(120, 1, CaptureBoundary(CaptureEnd.Complete, 30120))
+        assertThrows(java.io.IOException::class.java) { store.completeModule(session.id, attempt.id, result, JSONObject()) }
+        assertEquals(raw, rx.readText())
+        assertEquals(attempt.id, store.load(session.id).pending?.id)
+        assertTrue(blocked.delete())
+        assertEquals(CaptureEnd.ProcessInterrupted, store.load(session.id, recover = true).pending?.boundary)
+    }
+
     @Test fun resumesPendingAttemptRetainsOriginalOnRepeatAndExportsOneVerifiedArchive() {
         val started = store.create(Stage.City)
         val step = checkNotNull(started.next)
@@ -119,7 +158,7 @@ class WizardStoreTest {
         iq.writeBytes(byteArrayOf(123, 124, 125, 126))
         store.complete(session.id, attempt.id, CaptureResult(0, null, tune, null, null,
             CaptureBoundary(CaptureEnd.StorageFailure, 200)), JSONObject())
-        val temporary = iq.parentFile.resolve("session.json.new")
+        val temporary = checkNotNull(iq.parentFile).resolve("session.json.new")
         assertTrue(temporary.mkdir())
         val rating = Rating(Quality.Clear, Presence.STATION, Basis.Recognized)
         assertThrows(java.io.IOException::class.java) { store.rate(session.id, attempt.id, rating) }
