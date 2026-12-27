@@ -14,7 +14,6 @@ import androidx.core.content.IntentCompat
 import fm.heterodyne.app.stations.CatalogSizeExceeded
 import fm.heterodyne.app.stations.ZIP_LIMIT
 import fm.heterodyne.app.stations.boundedBytes
-import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.RadioUi
 import java.io.FileNotFoundException
 
@@ -59,6 +58,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         drivingHandler.removeCallbacks(drivingTick)
+        stations.radioScreenStopped()
         if (!isChangingConfigurations) {
             stations.radio.foreground(false)
             drivingMonitor.stop()
@@ -104,7 +104,7 @@ open class MainActivity : ComponentActivity() {
 
     @Composable
     protected open fun RenderRadio(radio: RadioUi, onToolsClosed: () -> Unit) {
-        RadioContent(radio, onToolsClosed = onToolsClosed)
+        stations.RenderRadio(radio, onToolsClosed)
     }
 }
 

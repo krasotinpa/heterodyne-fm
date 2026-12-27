@@ -106,6 +106,21 @@ class AndroidUsbAdapter(
             postOutcome(result, valid) { done(reason) }
         }
     }
+    internal fun measureSdrTune(khz: Int, sourceKhz: Int, observer: fm.heterodyne.app.sdr.SdrIqObserver?,
+                                valid: () -> Boolean, done: (TuneResult) -> Unit) {
+        worker.execute {
+            val playing = (receiver as? MonoFmReceiver)?.takeIf { it.audioCounters.state == AudioState.Playing }
+            val result = if (valid() && playing != null) playing.observeTune(khz, sourceKhz, observer, valid)
+                else TuneResult.IncompatibleState
+            main.post { done(result) }
+        }
+    }
+
+    internal fun measurementRds(epoch: Long): fm.heterodyne.app.rds.RdsReadout? {
+        val selected = receiver as? MonoFmReceiver ?: return null
+        return selected.measurementRds(epoch).takeIf { receiver === selected }
+    }
+
     private val manager by lazy { context.getSystemService(UsbManager::class.java) }
     private val log by lazy {
         AsyncDiagnosticLog(create = {
@@ -650,6 +665,13 @@ private class MonoFmReceiver(private val control: Receiver, private val source: 
         val khz = snapshot.confirmed?.frequencyKhz ?: return null
         val fields = source.rds?.display ?: return null
         return ReceiverRds(khz, fields.ps, fields.radioText, fields.lastGroupMillis)
+    }
+    fun observeTune(khz: Int, sourceKhz: Int, observer: fm.heterodyne.app.sdr.SdrIqObserver?, valid: () -> Boolean) =
+        (control as? SdrReceiver)?.observeTune(khz, valid, observer, sourceKhz) ?: TuneResult.IncompatibleState
+    fun measurementRds(epoch: Long): fm.heterodyne.app.rds.RdsReadout? {
+        val sdr = control as? SdrReceiver ?: return null
+        if (sdr.tuningEpoch != epoch) return null
+        return source.rds.takeIf { sdr.tuningEpoch == epoch }
     }
     val rdsGroups get() = source.rds?.let { RdsGroupRate(it.accepted, it.possible) }
     override val audioCounters get() = playback.snapshot

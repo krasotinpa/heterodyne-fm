@@ -48,9 +48,13 @@ class SdrReceiverTest {
     private var tuned = true
     private var duringOpen: (AtomicBoolean) -> Unit = {}
     private var duringClose: () -> Unit = {}
+    private var duringCurrent: () -> Unit = {}
     private var read: () -> Long = { -1 }
     private val usb = object : SdrBackend {
-        override fun current(deviceId: String) = present && deviceId == candidate.id
+        override fun current(deviceId: String): Boolean {
+            duringCurrent()
+            return present && deviceId == candidate.id
+        }
         override fun open(deviceId: String, frequencyKhz: Int, attached: AtomicBoolean): Boolean {
             calls.add("open $frequencyKhz")
             duringOpen(attached)
@@ -141,6 +145,66 @@ class SdrReceiverTest {
         assertEquals(TuneResult.NotConnected, radio.select(Band.FM, 87500))
         radio.close()
         assertEquals(listOf("open 87500", "tune 108000", "tune 87500", "tune 87500", "tune 90300", "close false"), calls)
+    }
+
+    @Test fun measurementStartsAtConfirmedTuningAndStopsBeforeSequenceGap() {
+        connect()
+        assertEquals(TuneResult.Sent, radio.select(Band.FM, 90200))
+        val firstRead = CountDownLatch(1)
+        val measuring = AtomicBoolean(false)
+        val sequence = java.util.concurrent.atomic.AtomicLong()
+        val end = CountDownLatch(1)
+        val failure = CountDownLatch(1)
+        val stopped = mutableListOf<SdrIqEnd>()
+        val captured = mutableListOf<Long>()
+        var tuning: SdrIqTune? = null
+        try {
+            read = {
+                firstRead.countDown()
+                val next = sequence.getAndIncrement()
+                if (measuring.get() && captured.isNotEmpty()) sequence.getAndIncrement() else next
+            }
+            radio.startTunedIq(240_000, { _, _, _ -> }, failure::countDown)
+            assertTrue(firstRead.await(1, TimeUnit.SECONDS))
+            val observer = object : SdrIqObserver {
+                override fun tuned(tune: SdrIqTune) {
+                    tuning = tune
+                    measuring.set(true)
+                }
+                override fun samples(sequence: Long, elapsedMillis: Long, iq: ByteArray): Boolean {
+                    captured.add(sequence)
+                    return true
+                }
+                override fun ended(reason: SdrIqEnd, elapsedMillis: Long, expected: Long?, actual: Long?) {
+                    stopped.add(reason)
+                    measuring.set(false)
+                    end.countDown()
+                }
+            }
+            assertEquals(TuneResult.Sent, radio.observeTune(90300, { true }, observer, sourceKhz = 90200))
+            assertTrue("measurement terminates at the first missing block", end.await(1, TimeUnit.SECONDS))
+            assertEquals(SdrIqTune(90200, 90300, 0, 0, 2), tuning)
+            assertEquals(1, captured.size)
+            assertEquals(listOf(SdrIqEnd.SequenceGap), stopped)
+            assertEquals(1L, failure.count)
+        } finally { radio.stopIq() }
+    }
+
+    @Test fun measurementRequiresLiveAudioCurrentOriginAndAccessAtTheUsbCall() {
+        connect()
+        assertEquals(TuneResult.IncompatibleState, radio.observeTune(90300, { true }, null, sourceKhz = 90200))
+        assertEquals(TuneResult.Sent, radio.select(Band.FM, 90200))
+        val sequence = java.util.concurrent.atomic.AtomicLong()
+        read = sequence::getAndIncrement
+        radio.startTunedIq(240_000, { _, _, _ -> }, {})
+        try {
+            assertEquals(TuneResult.IncompatibleState, radio.observeTune(90300, { true }, null, sourceKhz = 90100))
+            assertEquals(TuneResult.IncompatibleState, radio.observeTune(90300, { false }, null, sourceKhz = 90200))
+            var allowed = true
+            duringCurrent = { allowed = false }
+            assertEquals(TuneResult.IncompatibleState, radio.observeTune(90300, { allowed }, null, sourceKhz = 90200))
+            assertEquals(listOf("open 90200"), calls)
+        } finally { radio.stopIq() }
     }
 
     @Test fun failedServiceStartClosesAnAlreadyTunedReceiver() {

@@ -1,0 +1,178 @@
+package fm.heterodyne.app.qualitywizard
+
+import android.Manifest
+import android.content.ContentUris
+import android.provider.MediaStore
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import fm.heterodyne.app.MainActivity
+import fm.heterodyne.ui.contract.Admission
+import fm.heterodyne.ui.contract.Connection
+import fm.heterodyne.ui.contract.PlaybackStatus
+import fm.heterodyne.ui.contract.RadioAction
+import fm.heterodyne.ui.contract.ScreenMode
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class WizardEmulatorTest {
+    companion object {
+        @BeforeClass @JvmStatic fun grantVirtualLocationPermission() {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val pkg = instrumentation.targetContext.packageName
+            for (permission in listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) {
+                instrumentation.uiAutomation.grantRuntimePermission(pkg, permission)
+            }
+        }
+    }
+
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val app get() = context.applicationContext as WizardEmulatorApplication
+    private val session get() = compose.runOnIdle { checkNotNull(app.wizard.session) }
+
+    @Test fun liveRecordingIsRatedRepeatedAndExportedThroughMediaStore() {
+        startRadio()
+        openWizard()
+        click("Начать · Город")
+        click("Настроить и записать 10 с")
+        waitText("Как звучал эфир?")
+        val first = checkNotNull(session.pending)
+        assertEquals(CaptureEnd.Complete, first.boundary)
+        compose.onNodeWithText("Пар на границе амплитуды", substring = true).assertDoesNotExist()
+        click("Чистый звук")
+        click("Станция присутствует")
+        click("Узнал Станцию на слух")
+        click("Сохранить оценку")
+        waitText("Пар на границе амплитуды", exact = false)
+        click("Повторить измерение")
+        waitText("Шаг 1 из", exact = false)
+        click("90,4 МГц")
+        waitText("Подтверждённая частота 90,4 МГц.")
+        click("Настроить и записать 10 с")
+        waitForCaptureProgress()
+        click("Прервать запись")
+        waitText("Как звучал эфир?")
+        val repeated = checkNotNull(session.pending)
+        assertNotEquals(first.id, repeated.id)
+        assertEquals(CaptureEnd.Cancelled, repeated.boundary)
+        assertTrue(checkNotNull(repeated.bytes) in 1 until 4_800_000)
+        click("Не уверен", first = true)
+        click("Сохранить оценку")
+        waitText("Запись остановлена.")
+        click("Экспортировать ZIP в Download")
+        val id = session.id
+        waitText("Download/heterodyne-fm-iq-$id", exact = false)
+        val archive = download(id)
+        val capture = archive.getValue("rx/${first.id}.cu8")
+        assertEquals(4_800_000, capture.size)
+        assertArrayEquals(byteArrayOf(0, -1, 126, 126), capture.copyOf(4))
+        assertEquals(repeated.bytes, archive.getValue("rx/${repeated.id}.cu8").size.toLong())
+        val record = JSONObject(archive.getValue("session.json").toString(Charsets.UTF_8)).getJSONArray("attempts").getJSONObject(0)
+        assertEquals("Repeat", record.getString("decision"))
+        assertEquals(90300, record.getJSONObject("capture").getInt("confirmed_khz"))
+        assertEquals(64, record.getJSONObject("capture").getString("sha256").length)
+    }
+
+    @Test fun recreatingDuringLiveCapturePreservesItsPrefixAndRejectsAnOldScreenAction() {
+        startRadio()
+        openWizard()
+        click("Начать · Загородная точка")
+        waitText("Шаг 1 из", exact = false)
+        val oldScreen = session
+        click("Настроить и записать 10 с")
+        waitForCaptureProgress()
+        compose.activityRule.scenario.recreate()
+        openWizard()
+        click("Открыть · Загородная точка", exact = false)
+        waitText("Как звучал эфир?")
+        val interrupted = checkNotNull(session.pending)
+        assertEquals(CaptureEnd.Cancelled, interrupted.boundary)
+        assertTrue(checkNotNull(interrupted.bytes) in 1 until 4_800_000)
+        click("Не уверен", first = true)
+        click("Сохранить оценку")
+        waitText("Запись остановлена.")
+        click("Не удалось воспроизвести условие")
+        waitText("Шаг 2 из", exact = false)
+        compose.runOnIdle {
+            val commands = app.transitions.get()
+            app.wizard.listen(oldScreen, 90300, 90400)
+            assertFalse(app.wizard.busy)
+            assertEquals(commands, app.transitions.get())
+            app.module.updateDriving(true)
+            try {
+                assertFalse(app.radio.tuneForSdrMeasurement(90400, 90300, null, { true }) {})
+            } finally { app.module.updateDriving(false) }
+        }
+    }
+
+    private fun startRadio() {
+        compose.waitUntil(15_000) { app.radio.state.value.receiver.connection == Connection.Observing }
+        if (app.radio.state.value.mode == ScreenMode.Parking)
+            assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.ExitParking) })
+        assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.TuneFrequency(90200)) })
+        compose.waitUntil(15_000) {
+            val state = app.radio.state.value
+            state.playback.status == PlaybackStatus.Playing && state.tuning.confirmed?.frequencyKhz == 90200
+        }
+    }
+
+    private fun openWizard() {
+        if (compose.onAllNodesWithText("Мастер качества FM").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription("Стоянка").assertIsDisplayed().performClick()
+        }
+        click("Мастер качества FM")
+    }
+
+    private fun download(session: String): Map<String, ByteArray> {
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val output = context.contentResolver.query(collection, arrayOf("_id", "is_pending", "mime_type"), "_display_name LIKE ?",
+            arrayOf("heterodyne-fm-iq-$session-%"), null)?.use { rows ->
+            assertTrue(rows.moveToFirst())
+            assertEquals(0, rows.getInt(1))
+            assertEquals("application/zip", rows.getString(2))
+            ContentUris.withAppendedId(collection, rows.getLong(0))
+        } ?: error("Missing archive")
+        return context.contentResolver.openInputStream(output)?.use { input ->
+            ZipInputStream(input).use { zip -> buildMap<String, ByteArray> {
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    put(entry.name, zip.readBytes())
+                }
+            } }
+        } ?: error("Unreadable archive")
+    }
+
+    private fun waitText(value: String, exact: Boolean = true) = compose.waitUntil(25_000) {
+        compose.onAllNodesWithText(value, substring = !exact).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun waitForCaptureProgress() = compose.waitUntil(25_000) {
+        app.wizard.measuring && app.wizard.progressBytes > 0 &&
+            compose.onAllNodesWithText("из 10 с", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun click(value: String, exact: Boolean = true, first: Boolean = false) {
+        val action = hasText(value, substring = !exact) and hasClickAction() and isEnabled()
+        compose.waitUntil(25_000) { compose.onAllNodes(action).fetchSemanticsNodes().isNotEmpty() }
+        val node = if (first) compose.onAllNodes(action)[0] else compose.onNode(action)
+        runCatching { node.performScrollTo() }
+        node.performClick()
+    }
+}
