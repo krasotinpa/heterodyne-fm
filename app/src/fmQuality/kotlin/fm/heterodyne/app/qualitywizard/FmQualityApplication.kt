@@ -23,13 +23,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fm.heterodyne.app.StationsApplication
-import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.Connection
 import fm.heterodyne.ui.contract.PlaybackStatus
 import fm.heterodyne.ui.contract.RadioUi
 import fm.heterodyne.ui.contract.RadioUiState
 import fm.heterodyne.ui.contract.ScreenMode
+import fm.heterodyne.ui.contract.TuningPhase
 import kotlinx.coroutines.delay
 
 open class FmQualityApplication : StationsApplication() {
@@ -72,11 +72,12 @@ private val shape = RoundedCornerShape(8.dp)
 @Composable
 private fun WizardScreen(wizard: WizardController, radio: RadioUiState) {
     val session = wizard.session
+    val selected = WizardReceiver.selected(radio.receiver.selected?.value)
     Column(Modifier.fillMaxSize().background(paper).padding(horizontal = 22.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             WizardButton("К радио", !wizard.busy || wizard.measuring, onClick = wizard::hide)
             if (session != null) WizardButton("Все сеансы", !wizard.busy, onClick = wizard::dashboard)
-            WizardText(if (session == null) "Мастер качества FM" else "${session.stage.label} · SDR6 V4", title = true)
+            WizardText(if (session == null) "Мастер качества FM" else "${session.stage.label} · ${session.receiver.label}", title = true)
         }
         val step = session?.next
         val pending = session?.pending
@@ -86,8 +87,8 @@ private fun WizardScreen(wizard: WizardController, radio: RadioUiState) {
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 wizard.message?.let { WizardText(it) }
                 when {
-                    session == null -> Sessions(wizard)
-                    wizard.measuring && step != null -> RecordingStep(wizard, step)
+                    session == null -> Sessions(wizard, selected)
+                    wizard.measuring && step != null -> RecordingStep(wizard, step, session.receiver)
                     pending != null -> key(pending.id) { Assessment(wizard, session, pending) }
                     step != null -> key(session.id, step.id) { PrepareStep(wizard, session, step, radio) }
                     else -> WizardText("Сценарий пройден. Пропущено наблюдений ${session.skipped.size}.")
@@ -100,8 +101,17 @@ private fun WizardScreen(wizard: WizardController, radio: RadioUiState) {
                                 wizard.reopen(session.id, skipped)
                             }
                         }
-                        WizardButton("Новая серия по сценарию · ${otherStage(session.stage).label}", !wizard.busy) {
-                            wizard.create(otherStage(session.stage), session.id)
+                        if (selected == session.receiver) {
+                            WizardButton("Новая серия по сценарию · ${otherStage(session.stage).label}", !wizard.busy) {
+                                wizard.create(otherStage(session.stage), session.id)
+                            }
+                        }
+                        if (step == null && session.receiver == WizardReceiver.Module) {
+                            if (selected == WizardReceiver.Sdr) {
+                                WizardButton("Повторить эту серию на SDR6 V4", !wizard.busy) {
+                                    wizard.create(session.stage, session.id, paired = true)
+                                }
+                            } else WizardText("Сохраните ZIP, остановите приём Super Radio и вручную подключите SDR6 V4 к штатному USB. Выберите его и снова откройте эту серию.")
                         }
                     }
                 }
@@ -113,40 +123,43 @@ private fun WizardScreen(wizard: WizardController, radio: RadioUiState) {
 private fun otherStage(stage: Stage) = if (stage == Stage.City) Stage.Outskirts else Stage.City
 
 @Composable
-private fun Sessions(wizard: WizardController) {
-    WizardText("На стоящем автомобиле включите SDR6 V4 на малой громкости и оставьте антенну подключённой.")
+private fun Sessions(wizard: WizardController, selected: WizardReceiver?) {
+    WizardText(if (selected == null) "Выберите Приёмник в разделе «Приём и звук»."
+        else "Выбран ${selected.label}. На стоящем автомобиле включите звук на малой громкости и оставьте антенну подключённой.")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Stage.entries.forEach { stage ->
-            WizardButton("Начать · ${stage.label}", !wizard.busy) { wizard.create(stage) }
+            WizardButton("Начать · ${stage.label}", !wizard.busy && selected != null) { wizard.create(stage) }
         }
     }
     wizard.sessions.forEach { session ->
-        WizardButton("Открыть · ${session.stage.label} · ${session.created.take(19).replace('T', ' ')} UTC · ${session.statuses.size}/${session.steps.size} · ${session.id.take(8)}",
+        WizardButton("Открыть · ${session.stage.label} · ${session.receiver.label} · ${session.created.take(19).replace('T', ' ')} UTC · ${session.statuses.size}/${session.steps.size} · ${session.id.take(8)}",
             !wizard.busy) { wizard.open(session.id) }
     }
 }
 
 @Composable
 private fun PrepareStep(wizard: WizardController, session: WizardSession, step: MeasureStep, radio: RadioUiState) {
-    val saved = session.frequencies[step.frequencyGroup]
+    val partner = session.pairedSteps[step.id]
+    val saved = partner?.khz ?: session.frequencies[step.frequencyGroup]
     val fallback = when (step.condition) {
         Condition.Antenna, Condition.Dynamic -> session.frequencies[Condition.Strong.name]
         else -> null
     }
     var frequency by remember(saved) { mutableStateOf((saved ?: fallback)?.let(::formatFrequency).orEmpty()) }
     val previous = session.attempts.lastOrNull { it.stepId == step.id }
-    var antenna by remember { mutableStateOf(previous?.antenna ?: step.antenna) }
+    var antenna by remember { mutableStateOf(partner?.antenna ?: previous?.antenna ?: step.antenna) }
     var note by remember { mutableStateOf(previous?.note.orEmpty()) }
     val target = parseFrequency(frequency)
     val source = radio.tuning.confirmed?.frequencyKhz
-    val playing = radio.receiver.selected?.value == SdrProfile.kind.value && radio.receiver.connection == Connection.Observing &&
+    val playing = radio.receiver.selected?.value == session.receiver.kind && radio.receiver.connection == Connection.Observing &&
+        radio.tuning.targetKhz == null && radio.tuning.phase == TuningPhase.Idle &&
         radio.playback.status == PlaybackStatus.Playing && source != null
     val eligibleOrigin = target != null && source != target && source !in session.usedOrigins(step, target)
-    val locked = session.steps.any { it.frequencyGroup == step.frequencyGroup && session.statuses[it.id] == Decision.Next }
+    val locked = partner != null || session.steps.any { it.frequencyGroup == step.frequencyGroup && session.statuses[it.id] == Decision.Next }
     WizardText("Шаг ${session.steps.indexOf(step) + 1} из ${session.steps.size} · ${step.condition.label} · повтор ${step.repeat}", title = true)
     WizardText(step.condition.instruction)
     WizardText("Настройте другую исходную частоту вручную, затем начните запись ${step.seconds} с выбранной частоты.")
-    if (!playing) WizardText("Вернитесь в Эфир, включите звук SDR6 V4 и снова откройте мастер на Стоянке.")
+    if (!playing) WizardText("Для записи выберите ${session.receiver.label}, включите звук в Эфире и дождитесь подтверждения частоты.")
     else WizardText("Подтверждённая частота ${formatFrequency(checkNotNull(source))} МГц.")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         WizardText("Частота цели, МГц")
@@ -189,7 +202,8 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
         if (!eligibleOrigin) WizardText("Выберите исходную частоту, отличную от цели и прошлых повторов.")
     }
     WizardText("Антенна · ${antenna.label}")
-    if (step.condition !in listOf(Condition.Antenna, Condition.Dynamic)) {
+    if (partner != null) WizardText("Повторите сохранённые частоту и положение антенны серии Super Radio.")
+    if (partner == null && step.condition !in listOf(Condition.Antenna, Condition.Dynamic)) {
         Antenna.entries.filter { it != Antenna.Moving }.chunked(3).forEach { group ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 group.forEach { option -> WizardButton(option.label, !wizard.busy, antenna == option) { antenna = option } }
@@ -199,7 +213,7 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
     WizardField(note, { note = it.take(400) }, Modifier.fillMaxWidth(), !wizard.busy, placeholder = "Положение и условия приёма")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WizardButton("Настроить и записать ${step.seconds} с", !wizard.busy && playing && eligibleOrigin &&
-            (antenna != Antenna.Other || note.isNotBlank())) {
+            (antenna != Antenna.Other || partner != null || note.isNotBlank())) {
             wizard.record(session, step, checkNotNull(source), checkNotNull(target), antenna, note)
         }
         WizardButton("Не удалось воспроизвести условие", !wizard.busy) { wizard.skip(session.id, step, antenna, note, target) }
@@ -207,15 +221,15 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
 }
 
 @Composable
-private fun RecordingStep(wizard: WizardController, step: MeasureStep) {
+private fun RecordingStep(wizard: WizardController, step: MeasureStep, receiver: WizardReceiver) {
     val id = wizard.activeRecordingId ?: return
     WizardText("${step.condition.label} · повтор ${step.repeat}", title = true)
     WizardText(wizard.recordingDescription)
     WizardText(step.condition.instruction)
-    val seconds = wizard.progressBytes / (2 * IQ_RATE)
-    WizardText(if (wizard.firstBlock) "Запись $seconds из ${step.seconds} с" else "Ожидание настройки и первого блока…")
+    val millis = if (receiver == WizardReceiver.Module) wizard.moduleElapsedMillis else wizard.progressBytes * 1000 / (2 * IQ_RATE)
+    WizardText(if (wizard.firstBlock) "Запись ${(millis / 1000).coerceAtMost(step.seconds.toLong())} из ${step.seconds} с" else "Ожидание подтверждения настройки…")
     Box(Modifier.fillMaxWidth().height(8.dp).background(Color(0xff354454), shape)) {
-        Box(Modifier.fillMaxWidth((wizard.progressBytes.toFloat() / step.bytes).coerceIn(0f, 1f))
+        Box(Modifier.fillMaxWidth((millis.toFloat() / (step.seconds * 1000)).coerceIn(0f, 1f))
             .fillMaxHeight().background(Color(0xff80caff), shape))
     }
     if (step.condition == Condition.Dynamic) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,8 +288,19 @@ private fun Assessment(wizard: WizardController, session: WizardSession, attempt
         else -> "Запись остановлена."
     }
     WizardText(explanation)
-    if ((attempt.bytes ?: 0L) < step.bytes) WizardText("Недостаточная длительность. Сохранено ${attempt.bytes ?: 0L} байт CU8.")
-    if ((attempt.railPairs ?: 0) > 0) WizardText("Пар на границе амплитуды CU8 — ${attempt.railPairs}. Повторите при возможности.")
+    if (session.receiver == WizardReceiver.Sdr) {
+        if ((attempt.bytes ?: 0L) < step.bytes) WizardText("Недостаточная длительность. Сохранено ${attempt.bytes ?: 0L} байт CU8.")
+        if ((attempt.railPairs ?: 0) > 0) WizardText("Пар на границе амплитуды CU8 — ${attempt.railPairs}. Повторите при возможности.")
+    } else attempt.moduleReadout?.let { observed ->
+        WizardText("Наблюдения на момент завершения записи")
+        observed.name?.let { WizardText("Имя Super Radio (Не подтверждено) · $it") }
+        observed.message?.let { WizardText("Сообщение Super Radio (Не подтверждено) · $it") }
+        WizardText(when (observed.status) {
+            "Present" -> "Поле +7 · ${observed.byte7} (без единиц)"
+            "Stale" -> "Поле +7 · показание устарело"
+            else -> "Поле +7 · нет данных"
+        })
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (attempt.boundary == CaptureEnd.Complete) WizardButton("Следующий шаг", !wizard.busy) {
             wizard.decide(session.id, attempt.id, Decision.Next)

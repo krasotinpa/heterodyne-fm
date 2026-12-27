@@ -20,7 +20,9 @@ import fm.heterodyne.ui.contract.Admission
 import fm.heterodyne.ui.contract.Connection
 import fm.heterodyne.ui.contract.PlaybackStatus
 import fm.heterodyne.ui.contract.RadioAction
+import fm.heterodyne.ui.contract.ReceiverId
 import fm.heterodyne.ui.contract.ScreenMode
+import fm.heterodyne.ui.contract.SettingChange
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -46,6 +48,81 @@ class WizardEmulatorTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val app get() = context.applicationContext as WizardEmulatorApplication
     private val session get() = compose.runOnIdle { checkNotNull(app.wizard.session) }
+
+    @Test fun moduleRatingPrecedesTechnicalFieldsAndTheCompletedSeriesCanBeRepeatedOnSdr() {
+        if (app.radio.state.value.mode != ScreenMode.Parking) dispatch(RadioAction.EnterParking)
+        selectReceiver(WizardReceiver.Module)
+        dispatch(RadioAction.ExitParking)
+        dispatch(RadioAction.Start)
+        compose.waitUntil(15_000) {
+            app.radio.state.value.playback.status == PlaybackStatus.Playing &&
+                app.radio.state.value.tuning.confirmed?.frequencyKhz == 90200
+        }
+        openWizard()
+        click("Начать · Город")
+        waitText("Шаг 1 из", exact = false)
+        compose.runOnIdle { assertNull(app.radio.state.value.tuning.rds) }
+        click("У бокового стекла")
+        click("Настроить и записать 30 с")
+        compose.waitUntil(45_000) { app.wizard.session?.pending != null && !app.wizard.measuring }
+        waitText("Как звучал эфир?")
+        val first = checkNotNull(session.pending)
+        assertEquals(CaptureEnd.Complete, first.boundary)
+        compose.onNodeWithText("Не подтверждено", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Поле +7", substring = true).assertDoesNotExist()
+        click("Чистый звук")
+        click("Станция присутствует")
+        click("Узнал Станцию на слух")
+        click("Сохранить оценку")
+        waitText("Сообщение Super Radio (Не подтверждено) · FIXTURE MESSAGE")
+        waitText("Поле +7 · 40 (без единиц)")
+        click("Следующий шаг")
+        waitText("Шаг 2 из", exact = false)
+        while (session.next != null) {
+            val before = session
+            val step = checkNotNull(before.next)
+            compose.runOnIdle { app.wizard.skip(before.id, step, step.antenna, "", null) }
+            compose.waitUntil(10_000) { app.wizard.session?.next != step }
+        }
+        val id = session.id
+        click("Экспортировать ZIP в Download")
+        waitText("Download/heterodyne-fm-rx-$id", exact = false)
+        val archive = download(id, "rx")
+        val frames = archive.getValue("rx/${first.id}.jsonl").toString(Charsets.UTF_8)
+            .lineSequence().filter { it.isNotBlank() }.map(::JSONObject).toList()
+        assertTrue(frames.any { it.optString("phase") == "Confirmation" })
+        assertTrue(frames.any { it.optInt("attributed_khz") == 90300 && it.optInt("byte7") == 40 })
+        assertFalse(archive.keys.any { it.endsWith(".cu8") })
+        click("К радио")
+        dispatch(RadioAction.ExitParking)
+        dispatch(RadioAction.Stop)
+        dispatch(RadioAction.EnterParking)
+        selectReceiver(WizardReceiver.Sdr)
+        openWizard()
+        click(id.take(8), exact = false)
+        click("Повторить эту серию на SDR6 V4")
+        waitText("Антенна · У бокового стекла")
+        assertEquals(id, session.pairedSessionId)
+        assertEquals(PairedStep(90300, Antenna.SideWindow), session.pairedSteps.values.single())
+        assertEquals(WizardReceiver.Sdr, session.receiver)
+        val pairId = session.id
+        click("К радио")
+        startRadio()
+        openWizard()
+        click(pairId.take(8), exact = false)
+        click("Настроить и записать 30 с")
+        compose.waitUntil(45_000) { app.wizard.session?.pending != null && !app.wizard.measuring }
+        val sdr = checkNotNull(session.pending)
+        assertEquals(CaptureEnd.Complete, sdr.boundary)
+        assertEquals(Antenna.SideWindow, sdr.antenna)
+        click("Не уверен", first = true)
+        click("Сохранить оценку")
+        click("Экспортировать ZIP в Download")
+        waitText("Download/heterodyne-fm-iq-$pairId", exact = false)
+        val pairedArchive = download(pairId)
+        assertEquals(14_400_000, pairedArchive.getValue("rx/${sdr.id}.cu8").size)
+        assertEquals(id, JSONObject(pairedArchive.getValue("session.json").toString(Charsets.UTF_8)).getString("paired_session_id"))
+    }
 
     @Test fun liveRecordingIsRatedRepeatedAndExportedThroughMediaStore() {
         startRadio()
@@ -124,12 +201,26 @@ class WizardEmulatorTest {
 
     private fun startRadio() {
         compose.waitUntil(15_000) { app.radio.state.value.receiver.connection == Connection.Observing }
+        if (app.radio.state.value.receiver.selected?.value != WizardReceiver.Sdr.kind) {
+            if (app.radio.state.value.mode != ScreenMode.Parking) dispatch(RadioAction.EnterParking)
+            selectReceiver(WizardReceiver.Sdr)
+        }
         if (app.radio.state.value.mode == ScreenMode.Parking)
             assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.ExitParking) })
         assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.TuneFrequency(90200)) })
         compose.waitUntil(15_000) {
             val state = app.radio.state.value
             state.playback.status == PlaybackStatus.Playing && state.tuning.confirmed?.frequencyKhz == 90200
+        }
+    }
+
+    private fun dispatch(action: RadioAction) = assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(action) })
+
+    private fun selectReceiver(receiver: WizardReceiver) {
+        dispatch(RadioAction.ChangeSetting(SettingChange.Receiver(ReceiverId(receiver.kind))))
+        compose.waitUntil(15_000) {
+            app.radio.state.value.receiver.connection == Connection.Observing &&
+                app.radio.state.value.receiver.selected?.value == receiver.kind
         }
     }
 
@@ -140,10 +231,10 @@ class WizardEmulatorTest {
         click("Мастер качества FM")
     }
 
-    private fun download(session: String): Map<String, ByteArray> {
+    private fun download(session: String, kind: String = "iq"): Map<String, ByteArray> {
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val output = context.contentResolver.query(collection, arrayOf("_id", "is_pending", "mime_type"), "_display_name LIKE ?",
-            arrayOf("heterodyne-fm-iq-$session-%"), null)?.use { rows ->
+            arrayOf("heterodyne-fm-$kind-$session-%"), null)?.use { rows ->
             assertTrue(rows.moveToFirst())
             assertEquals(0, rows.getInt(1))
             assertEquals("application/zip", rows.getString(2))

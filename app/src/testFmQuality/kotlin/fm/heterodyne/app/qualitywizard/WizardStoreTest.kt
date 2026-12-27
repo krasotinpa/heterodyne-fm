@@ -16,6 +16,41 @@ class WizardStoreTest {
     private val identity = BuildIdentity("test", "42".repeat(32))
     private val store get() = WizardStore(folder.root, identity) { "2026-12-27T12:00:00Z" }
 
+    @Test fun aLinkedSdrSeriesKeepsTheModuleScenarioAndOriginalAntennaAcrossReload() {
+        val module = store.create(Stage.City, receiver = WizardReceiver.Module)
+        val step = checkNotNull(module.next)
+        val pending = store.begin(module.id, step.id, 90200, 90300, Antenna.Windshield, "model", 100)
+        val source = store.rxFile(module.id, pending.id)
+        source.writeText("{}\n")
+        store.completeModule(module.id, pending.id, ModuleCaptureResult(120, 1, CaptureBoundary(CaptureEnd.Complete, 30120)), JSONObject())
+        store.rate(module.id, pending.id, Rating(Quality.Clear, Presence.STATION, Basis.Heard))
+        var complete = store.decide(module.id, pending.id, Decision.Next)
+        while (complete.next != null) {
+            val next = checkNotNull(complete.next)
+            complete = store.skip(module.id, next.id, next.antenna, "", null)
+        }
+        val linked = store.create(Stage.City, module.id, WizardReceiver.Sdr, paired = true)
+        val restored = store.load(linked.id)
+        assertEquals(WizardReceiver.Sdr, restored.receiver)
+        assertEquals(module.id, restored.pairedSessionId)
+        assertEquals(module.steps, restored.steps)
+        assertEquals(30, restored.next?.seconds)
+        assertEquals(Antenna.Windshield, restored.pairedSteps.getValue(step.id).antenna)
+        assertThrows(IllegalStateException::class.java) {
+            store.begin(restored.id, step.id, 90200, 90300, Antenna.Center, "", 100)
+        }
+        assertThrows(IllegalStateException::class.java) { store.saveTarget(restored.id, step.id, 90400) }
+        val zipBytes = ByteArrayOutputStream().also { store.export(module.id, it) }
+        ZipInputStream(ByteArrayInputStream(zipBytes.toByteArray())).use { zip ->
+            assertEquals("session.json", zip.nextEntry?.name)
+            val document = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+            assertEquals("Super Radio", document.getString("receiver"))
+            assertFalse(document.has("iq_format"))
+            assertEquals("rx/${pending.id}.jsonl", zip.nextEntry?.name)
+            assertEquals("{}\n", zip.readBytes().toString(Charsets.UTF_8))
+        }
+    }
+
     @Test fun resumesPendingAttemptRetainsOriginalOnRepeatAndExportsOneVerifiedArchive() {
         val started = store.create(Stage.City)
         val step = checkNotNull(started.next)

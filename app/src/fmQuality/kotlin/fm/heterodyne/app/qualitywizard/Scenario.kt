@@ -3,6 +3,8 @@ package fm.heterodyne.app.qualitywizard
 import fm.heterodyne.app.audio.FmMonoDemodulator
 import fm.heterodyne.app.module.Band
 import fm.heterodyne.app.module.isSelectableFrequency
+import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.sdr.SdrProfile
 
 internal const val IQ_RATE = FmMonoDemodulator.IQ_RATE
 internal const val APPLIED_GAIN = "AUTO"
@@ -10,6 +12,14 @@ internal const val RECEIVER = "SDR6 V4"
 internal const val FORMAT_VERSION = 1
 internal const val SCENARIO_ID = "sdr6-fm-calibration-v1"
 internal val nearbyKhz = listOf(90300, 90200, 90400, 90100, 90500)
+
+internal enum class WizardReceiver(val label: String, val kind: String) {
+    Sdr(RECEIVER, SdrProfile.kind.value), Module("Super Radio", ReceiverKind.Module.value);
+
+    companion object {
+        fun selected(kind: String?) = entries.firstOrNull { it.kind == kind }
+    }
+}
 
 internal enum class Stage(val label: String) { City("Город"), Outskirts("Загородная точка") }
 internal enum class Condition(val label: String, val instruction: String) {

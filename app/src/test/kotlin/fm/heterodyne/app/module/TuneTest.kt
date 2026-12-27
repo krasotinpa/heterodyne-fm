@@ -24,6 +24,39 @@ class TuneTest {
     private fun receive(bytes: ByteArray) { controller; fake.enqueueReceived(bytes); controller.receive() }
     private fun hex(value: String) = value.split(" ").map { it.toInt(16).toByte() }.toByteArray()
 
+    @Test fun measurementReportsFramesOnBothSidesOfConfirmationAndRevokesOnContextLoss() {
+        receive(fixture("fm0"))
+        var valid = true
+        val samples = mutableListOf<ModuleRxFrame>()
+        assertEquals(TuneResult.IncompatibleState, controller.measureTune(90300, 90200, { valid }, samples::add))
+        assertEquals(0, fake.sendCount)
+        assertEquals(TuneResult.Sent, controller.measureTune(90300, 87500, { valid }, samples::add))
+        assertArrayEquals(hex("FA 55 01 00 07 80 82 20 1C 00 1C A6"), fake.sentFrames.single())
+        val status = hex("FA 55 01 00 04 24 00 C8 14")
+        val confirmation = fixture("fm28")
+        receive(status + confirmation.copyOfRange(0, 40))
+        receive(confirmation.copyOfRange(40, confirmation.size) + status)
+        assertEquals(listOf(87500, 90300, 90300), samples.map { it.confirmed?.frequencyKhz })
+        assertEquals(listOf(true, false, false), samples.map { it.transitioning })
+        assertArrayEquals(confirmation, samples[1].bytes)
+        valid = false
+        receive(status)
+        assertEquals(3, samples.size)
+        assertEquals(1, fake.sendCount)
+    }
+
+    @Test fun rateLimitedOrCancelledMeasurementDoesNotQueueAPlaySelect() {
+        receive(fixture("fm0"))
+        assertEquals(TuneResult.Sent, controller.measureTune(90300, 87500, { true }, null))
+        receive(fixture("fm28"))
+        assertEquals(TuneResult.RateLimited, controller.measureTune(87500, 90300, { true }, null))
+        now = 1200
+        assertEquals(TuneResult.IncompatibleState, controller.measureTune(87500, 90300, { false }, null))
+        controller.tick()
+        assertEquals(1, fake.sendCount)
+        assertNull(controller.snapshot.target)
+    }
+
     @Test fun fmTuneUsesExactWhitelistFramesWithoutConfirmingTarget() {
         receive(fixture("fm28"))
         listOf(87500 to "FA 55 01 00 07 80 82 20 00 00 00 DE",

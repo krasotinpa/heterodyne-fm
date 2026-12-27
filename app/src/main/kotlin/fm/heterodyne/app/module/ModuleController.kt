@@ -35,6 +35,9 @@ class TransportFailure(val errno: Int) : java.io.IOException()
 
 enum class ConnectionState { Disconnected, DeviceFound, PermissionPending, Open, Observing }
 
+internal data class ModuleRxFrame(val bytes: ByteArray, val elapsedMillis: Long, val utcMillis: Long,
+                                  val mode: Band?, val confirmed: TuneTarget?, val transitioning: Boolean)
+
 /** Single owner: the Android adapter serializes all calls on its worker. No radio TX queue exists. */
 class ModuleController(
     private val transport: UsbTransport,
@@ -70,6 +73,22 @@ class ModuleController(
     var target: TuneTarget? = null; private set
     private var confirmed: TuneTarget? = null
     override var stationRevision = 0L; private set
+    private data class Measurement(val valid: () -> Boolean, val observe: (ModuleRxFrame) -> Unit)
+    private var measurement: Measurement? = null
+
+    // A measurement is an explicit FM tune. Never leave a deferred target on refusal.
+    internal fun measureTune(khz: Int, sourceKhz: Int, valid: () -> Boolean,
+                             observer: ((ModuleRxFrame) -> Unit)?): TuneResult {
+        if (!isSelectableFrequency(Band.FM, khz) || khz == sourceKhz) return TuneResult.InvalidFrequency
+        if (state != ConnectionState.Observing || confirmed != TuneTarget(Band.FM, sourceKhz) || band != Band.FM)
+            return TuneResult.IncompatibleState
+        if (target != null || started != null || stepStarted != null || seeking != null || checking ||
+            lastSend?.let { clock() - it < 1000 } == true) return TuneResult.RateLimited
+        if (!valid()) return TuneResult.IncompatibleState
+        val result = select(Band.FM, khz)
+        if (result == TuneResult.Sent) measurement = observer?.let { Measurement(valid, it) }
+        return result
+    }
     private var actionPause: CommandPause? = null
     private var actionPauseUntil = 0L
     private var seekCommandPause: CommandPause? = null
@@ -119,6 +138,7 @@ class ModuleController(
     }
     /** The adapter calls this on its serialized worker, including during idle reads. */
     fun tick() {
+        if (measurement?.valid?.invoke() == false) measurement = null
         beforeTick()
         advance(true)
         if (actionPause != null && clock() >= actionPauseUntil && seeking == null) {
@@ -191,6 +211,16 @@ class ModuleController(
                 Band.AM -> stationChanged(Band.AM, 522 + 9 * cid)
                 Band.DAB -> stationChanged(Band.DAB, null)
                 null -> Unit
+            }
+        }
+        measurement?.let { active ->
+            if (!active.valid()) measurement = null
+            else try {
+                active.observe(ModuleRxFrame(frame, clock(), System.currentTimeMillis(), band, confirmed,
+                    target != null || stepStarted != null || seeking != null || checking))
+            } catch (_: Exception) {
+                // Diagnostic observation cannot interrupt reception or request USB cleanup.
+                measurement = null
             }
         }
     }
@@ -457,6 +487,7 @@ class ModuleController(
     }
     override fun close() { try { disconnect() } finally { profile = null } }
     private fun disconnect() {
+        measurement = null
         confirmed = null
         actionPause = null
         seekCommandPause = null
