@@ -1,0 +1,118 @@
+package fm.heterodyne.app.sdrdiagnostics
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import fm.heterodyne.app.MediaStoreDownloads
+import fm.heterodyne.app.StationsApplication
+import fm.heterodyne.app.audio.SdrAudioMode
+import fm.heterodyne.ui.compose.RadioContent
+import fm.heterodyne.ui.contract.PlaybackStatus
+import fm.heterodyne.ui.contract.RadioUi
+import fm.heterodyne.ui.contract.RadioUiState
+import fm.heterodyne.ui.contract.ScreenMode
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+open class SdrDiagnosticsApplication : StationsApplication() {
+    @Composable
+    internal override fun RenderRadio(radio: RadioUi, onToolsClosed: () -> Unit) {
+        val state by radio.state.collectAsState()
+        Column(Modifier.fillMaxSize()) {
+            if (state.parked()) SdrAudioControls(radio, state)
+            RadioContent(radio, Modifier.weight(1f), onToolsClosed)
+        }
+    }
+
+    @Composable
+    private fun SdrAudioControls(radio: RadioUi, state: RadioUiState) {
+        var mode by remember { mutableStateOf(SdrAudioMode.read(this)) }
+        var trace by remember { mutableStateOf<File?>(null) }
+        var exporting by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf<String?>(null) }
+        val scope = rememberCoroutineScope()
+        val stopped = state.stopped()
+        LaunchedEffect(stopped) {
+            if (stopped) while (true) {
+                trace = withContext(Dispatchers.IO) {
+                    File(filesDir, "sdr-audio").listFiles { file -> file.extension == "txt" }?.maxByOrNull { it.name }
+                }
+                delay(500)
+            }
+        }
+        fun canUseNow() = radio.state.value.parked() && radio.state.value.stopped() && !exporting
+
+        Column(Modifier.fillMaxWidth().background(Color(0xff171c23)).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (choice in SdrAudioMode.entries) {
+                    DiagnosticButton("Режим ${choice.label}", stopped && !exporting) {
+                        if (canUseNow()) {
+                            choice.select(this@SdrDiagnosticsApplication)
+                            mode = choice
+                        }
+                    }
+                }
+                DiagnosticText("Выбран ${mode.label}")
+                DiagnosticButton("Экспортировать трассу в Download", stopped && !exporting && trace != null) {
+                    val completed = trace
+                    if (completed != null && canUseNow()) {
+                        exporting = true
+                        scope.launch {
+                            try {
+                                message = withContext(Dispatchers.IO) { export(completed) }
+                            } catch (_: IOException) {
+                                message = "Не удалось сохранить трассу"
+                            } catch (_: SecurityException) {
+                                message = "Нет доступа к Download"
+                            } finally {
+                                exporting = false
+                            }
+                        }
+                    }
+                }
+            }
+            if (!stopped) DiagnosticText("Остановите звук перед сменой режима или экспортом")
+            else trace?.let { DiagnosticText("Последняя трасса · ${it.name}") }
+            if (exporting) DiagnosticText("Сохранение в Download…")
+            else message?.let { DiagnosticText(it) }
+        }
+    }
+
+    private fun export(trace: File): String {
+        val name = "heterodyne-sdr6-pauses-${UUID.randomUUID()}-${trace.name}"
+        MediaStoreDownloads(contentResolver).write(name) { out -> trace.inputStream().use { it.copyTo(out) } }
+        return "Download/$name"
+    }
+}
+
+private fun RadioUiState.parked() = mode == ScreenMode.Parking && !moving
+private fun RadioUiState.stopped() = playback.status in setOf(PlaybackStatus.Stopped, PlaybackStatus.Failed)
+
+@Composable
+private fun DiagnosticText(label: String, enabled: Boolean = true) {
+    BasicText(label, style = TextStyle(color = if (enabled) Color(0xfff1f3f5) else Color(0xff9caab6), fontSize = 17.sp))
+}
+
+@Composable
+private fun DiagnosticButton(label: String, enabled: Boolean, click: () -> Unit) {
+    Box(Modifier.heightIn(min = 48.dp).border(1.dp, Color(0xff8493a3)).clickable(enabled = enabled, role = Role.Button, onClick = click)
+        .padding(8.dp), contentAlignment = Alignment.Center) {
+        DiagnosticText(label, enabled)
+    }
+}

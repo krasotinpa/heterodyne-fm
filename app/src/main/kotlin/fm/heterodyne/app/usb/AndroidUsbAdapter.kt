@@ -21,6 +21,7 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import fm.heterodyne.app.AsyncDiagnosticLog
+import fm.heterodyne.app.BuildConfig
 import fm.heterodyne.app.DiagnosticLog
 import fm.heterodyne.app.audio.*
 import fm.heterodyne.app.module.*
@@ -221,8 +222,24 @@ class AndroidUsbAdapter(
     private val routedReceivers by lazy {
         (additionalReceivers + listOfNotNull(sdr)).map { control ->
             if (control is FmIqInput) {
-                val source = FmPcmSource(control, millis = android.os.SystemClock::elapsedRealtime)
-                MonoFmReceiver(control, source, createPlayback(source, null))
+                val diagnostic = BuildConfig.SDR_AUDIO_DIAGNOSTICS && control is SdrReceiver
+                val source = if (diagnostic) FmPcmSource(control, millis = android.os.SystemClock::elapsedRealtime,
+                    iqTrace = { control.audioTrace = it })
+                else FmPcmSource(control, millis = android.os.SystemClock::elapsedRealtime)
+                val playback = createPlayback(source, null)
+                if (diagnostic) {
+                    playback.diagnosticTrace = {
+                        val mode = SdrAudioMode.read(context)
+                        log.event("SDR6 audio diagnostics mode=${mode.label}")
+                        SdrAudioTrace(java.io.File(context.filesDir, "sdr-audio"), mode)
+                    }
+                    playback.diagnosticSave = { trace, completed, state -> journalReader.execute {
+                        runCatching { trace.save(completed, state) }.fold(
+                            { log.event("SDR6 audio diagnostics saved=${it.name}") },
+                            { log.event("SDR6 audio diagnostics save failed: ${it.javaClass.simpleName}") })
+                    } }
+                }
+                MonoFmReceiver(control, source, playback)
             } else control
         }
     }

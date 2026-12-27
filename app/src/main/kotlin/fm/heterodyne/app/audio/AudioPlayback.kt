@@ -2,6 +2,7 @@ package fm.heterodyne.app.audio
 
 import fm.heterodyne.app.Journal
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.LockSupport
 import java.util.function.LongSupplier
 
 enum class AudioState { Stopped, Starting, Playing, Failed }
@@ -87,6 +88,9 @@ class AudioPlayback(
     private var lastReadStartedPlaying = false
     private var trackAfter = 0L
     private val fmSource = source as? FmPcmSource
+    internal var diagnosticTrace: (() -> SdrAudioTrace)? = null
+    internal var diagnosticSave: ((SdrAudioTrace, Long, AudioState) -> Unit)? = null
+    private var trace: SdrAudioTrace? = null // Set by the worker before starting the audio thread.
     private data class FmPause(
         val pcm: FmPcmDiagnostics, val trackAfter: Long?, val write: AudioWriteTiming?,
     )
@@ -118,6 +122,7 @@ class AudioPlayback(
         safeLog("Audio start")
         publish(AudioCounters(state = AudioState.Starting))
         try {
+            trace = diagnosticTrace?.invoke()
             if (port != null) {
                 claimed = true
                 port.claim()
@@ -132,8 +137,12 @@ class AudioPlayback(
                     try {
                         openAudio()
                         while (!stopRequested) readAudio()
-                    } catch (_: Throwable) { failed = true }
-                    finally { closeAudio() }
+                    } catch (problem: Throwable) {
+                        if (problem !is SdrWriteStopped || !stopRequested) {
+                            failed = true
+                            trace?.failure = problem.message ?: problem.javaClass.simpleName
+                        }
+                    } finally { closeAudio() }
                 }).also { it.start() }
             }
             return true
@@ -144,19 +153,29 @@ class AudioPlayback(
     }
 
     private fun openAudio() {
+        val diagnostic = trace
+        diagnostic?.start()
+        fmSource?.trace = diagnostic
+        val androidSink = if (diagnostic != null) sink as AudioTrackSink else null
+        androidSink?.sdrTrace = diagnostic
         sourceOpened = true
         source.open()
         sinkOpened = true
         sink.open(source.channels)
-        receiver = AudioTest(source, sink, nanoTime)
+        val adaptive = if (diagnostic?.mode == SdrAudioMode.B45TR) {
+            B45TMono(checkNotNull(fmSource), checkNotNull(androidSink), diagnostic) { stopRequested }
+        } else null
+        receiver = AudioTest(source, sink, nanoTime, adaptive)
     }
 
     private fun readAudio() {
         val loop = checkNotNull(receiver)
+        if (!loop.awaitRead() || trace != null && stopRequested) return
         val now = nanoTime.asLong
         val sampledGap = lastReadStartedPlaying && loop.playing
         val gapNs = if (sampledGap) now - lastRead else 0
         val gap = gapNs / 1_000_000
+        trace?.audio("outer", now, a = gapNs, b = if (loop.playing) 1L else 0L)
         lastRead = now
         lastReadStartedPlaying = loop.playing
         if (loop.playing && playingSince == null) playingSince = now
@@ -176,7 +195,8 @@ class AudioPlayback(
         val maxGap = maxOf(snapshot.maxReadGapMs, gap)
         if (count < 0) {
             moduleDetached = count == -19
-            failed = !moduleDetached
+            failed = !moduleDetached && (trace == null || !stopRequested)
+            if (failed) trace?.failure = "PCM source ended"
             stopRequested = true
             return
         }
@@ -241,11 +261,16 @@ class AudioPlayback(
     fun stop(): Boolean = finish()
 
     private fun closeAudio() {
-        if (sourceOpened) try { source.close() } catch (_: Throwable) { failed = true }
-        sourceOpened = false
-        if (sinkOpened) try { sink.release() } catch (_: Throwable) { failed = true }
-        sinkOpened = false
-        receiver = null
+        try {
+            if (sourceOpened) try { source.close() } catch (_: Throwable) { failed = true }
+            sourceOpened = false
+            if (sinkOpened) try { sink.release() } catch (_: Throwable) { failed = true }
+            sinkOpened = false
+            receiver = null
+        } finally {
+            if (trace != null) (sink as AudioTrackSink).sdrTrace = null
+            trace?.stopAudio()
+        }
     }
 
     private fun finish(detached: Boolean = moduleDetached, failed: Boolean = false): Boolean {
@@ -253,6 +278,11 @@ class AudioPlayback(
         if (!active) return true
         stopRequested = true
         val running = thread
+        if (trace != null) {
+            trace?.stopRequested()
+            (sink as AudioTrackSink).sdrStop = true
+            if (running != null) LockSupport.unpark(running)
+        }
         if (running != null) {
             try { running.join(2000) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
             if (running.isAlive) {
@@ -264,6 +294,7 @@ class AudioPlayback(
             }
             thread = null
         }
+        val stopCompleted = if (trace != null) System.nanoTime() else 0L
         active = false
         receiver?.stop = true
         receiver = null
@@ -283,7 +314,10 @@ class AudioPlayback(
         }
         if (cleanupFailed) safeLog("Audio error")
         safeLog("Audio stop")
-        publish(snapshot.copy(state = if (cleanupFailed) AudioState.Failed else AudioState.Stopped))
+        val state = if (cleanupFailed) AudioState.Failed else AudioState.Stopped
+        trace?.let { diagnosticSave?.invoke(it, stopCompleted, state) }
+        trace = null
+        publish(snapshot.copy(state = state))
         return true
     }
 
