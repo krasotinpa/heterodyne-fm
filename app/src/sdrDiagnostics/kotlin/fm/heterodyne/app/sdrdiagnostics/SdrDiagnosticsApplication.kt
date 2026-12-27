@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fm.heterodyne.app.DownloadStore
 import fm.heterodyne.app.MediaStoreDownloads
 import fm.heterodyne.app.StationsApplication
 import fm.heterodyne.app.audio.SdrAudioMode
@@ -25,7 +26,9 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,6 +50,7 @@ open class SdrDiagnosticsApplication : StationsApplication() {
         var message by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
         val stopped = state.stopped()
+        val shownTrace = trace
         LaunchedEffect(stopped) {
             if (stopped) while (true) {
                 trace = withContext(Dispatchers.IO) {
@@ -69,13 +73,17 @@ open class SdrDiagnosticsApplication : StationsApplication() {
                     }
                 }
                 DiagnosticText("Выбран ${mode.label}")
-                DiagnosticButton("Экспортировать трассу в Download", stopped && !exporting && trace != null) {
-                    val completed = trace
-                    if (completed != null && canUseNow()) {
+                DiagnosticButton("Экспортировать трассу в Download", stopped && !exporting && shownTrace != null) {
+                    if (shownTrace != null && shownTrace == trace && canUseNow()) {
                         exporting = true
                         scope.launch {
                             try {
-                                message = withContext(Dispatchers.IO) { export(completed) }
+                                message = withContext(Dispatchers.IO) {
+                                    val job = currentCoroutineContext()
+                                    exportSdrTrace(shownTrace, MediaStoreDownloads(contentResolver)) {
+                                        job.isActive && shownTrace == trace && radio.state.value.let { it.parked() && it.stopped() }
+                                    } ?: "Экспорт остановлен"
+                                }
                             } catch (_: IOException) {
                                 message = "Не удалось сохранить трассу"
                             } catch (_: SecurityException) {
@@ -88,18 +96,29 @@ open class SdrDiagnosticsApplication : StationsApplication() {
                 }
             }
             if (!stopped) DiagnosticText("Остановите звук перед сменой режима или экспортом")
-            else trace?.let { DiagnosticText("Последняя трасса · ${it.name}") }
+            else shownTrace?.let { DiagnosticText("Последняя трасса · ${it.name}") }
             if (exporting) DiagnosticText("Сохранение в Download…")
             else message?.let { DiagnosticText(it) }
         }
     }
 
-    private fun export(trace: File): String {
-        val name = "heterodyne-sdr6-pauses-${UUID.randomUUID()}-${trace.name}"
-        MediaStoreDownloads(contentResolver).write(name) { out -> trace.inputStream().use { it.copyTo(out) } }
-        return "Download/$name"
-    }
 }
+
+internal fun exportSdrTrace(trace: File, downloads: DownloadStore, allowed: () -> Boolean): String? {
+    if (!allowed()) return null
+    val name = "heterodyne-sdr6-pauses-${UUID.randomUUID()}-${trace.name}"
+    try {
+        downloads.write(name) { out ->
+            if (!allowed()) throw ExportRevoked()
+            trace.inputStream().use { it.copyTo(out) }
+            // MediaStore publishes only after this callback returns without an exception.
+            if (!allowed()) throw ExportRevoked()
+        }
+    } catch (_: ExportRevoked) { return null }
+    return "Download/$name"
+}
+
+private class ExportRevoked : IOException()
 
 private fun RadioUiState.parked() = mode == ScreenMode.Parking && !moving
 private fun RadioUiState.stopped() = playback.status in setOf(PlaybackStatus.Stopped, PlaybackStatus.Failed)

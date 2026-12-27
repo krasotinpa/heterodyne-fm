@@ -39,6 +39,31 @@ class SdrDiagnosticsTest {
 
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun timedOutStopPersistsPartialTraceAndOpenReadGap() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as SdrDiagnosticsEmulatorApplication
+        val traces = File(context.filesDir, "sdr-audio")
+        val previous = traces.list().orEmpty().toSet()
+        compose.waitUntil(15_000) { app.radio.state.value.receiver.connection == Connection.Observing }
+        if (app.radio.state.value.mode != ScreenMode.Parking)
+            assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.EnterParking) })
+        compose.onNodeWithText("Режим B45T+R").performClick()
+        assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.ExitParking) })
+        assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.TuneFrequency(90200)) })
+        compose.waitUntil(15_000) { app.radio.state.value.playback.status == PlaybackStatus.Playing }
+        android.os.SystemClock.sleep(700)
+        app.delayNextReadMillis.set(3_800L)
+        compose.waitUntil(2_000) { app.delayNextReadMillis.get() == 0L }
+        android.os.SystemClock.sleep(700)
+        assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.Stop) })
+        compose.waitUntil(8_000) { traces.list().orEmpty().any { it.endsWith(".txt") && it !in previous } }
+        val report = traces.listFiles().orEmpty().single { it.extension == "txt" && it.name !in previous }.readText()
+        assertTrue(report.contains("state=Failed failure=Audio stop timeout"))
+        assertTrue(report.contains("stop_join_ns=0"))
+        assertTrue(report.contains("pcm_produced=null accepted=null"))
+        assertTrue(Regex("open_read_gap_ns=(\\d+)").find(report)!!.groupValues[1].toLong() > 100_000_000L)
+    }
+
     @Test fun bothModesStopAndAResumesWithSeparateCompleteTraces() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

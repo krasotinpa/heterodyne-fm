@@ -54,5 +54,5 @@ class SdrDiagnosticsEmulatorApplication : SdrDiagnosticsApplication() {
     }
     override fun receiverFixture() = ReceiverFixture(DeviceProfile("emulator-module"), FakeTransport(), moduleAudio,
         moduleAudio, listOf(simulatedSdr))
-    override fun receiverFixtures(): List<Receiver> = listOf(SdrReceiver(backend, {}, SystemClock::elapsedRealtime))
+    override fun receiverFixtures(): List<Receiver> = listOf(SdrReceiver(backend, {}, SystemClock::elapsedRealtime, stopWaitMillis = 4_000L))
 }

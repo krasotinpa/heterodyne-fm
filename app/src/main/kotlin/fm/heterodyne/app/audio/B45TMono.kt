@@ -1,10 +1,10 @@
 package fm.heterodyne.app.audio
 
+import fm.heterodyne.app.audio.AudioTest.PORTION_BYTES
 import java.util.concurrent.locks.LockSupport
 
 private const val RETRY_NS = 5_000_000L
 private const val DEADLINE_NS = 2_000_000_000L
-private const val PORTION_BYTES = 2_496
 
 /** Operates on AudioTest's existing portion. Ages belong to frames until Android accepts them. */
 internal class B45TMono(
@@ -27,7 +27,7 @@ internal class B45TMono(
         verifyNoOverflow()
         val begin = System.nanoTime()
         val depth = source.depth
-        val due = b45tReadDue(begin, trace.lastReadStart, depth, trace.headMoved) {
+        val due = b45tReadDue(begin, source.lastAdaptiveReadStart, depth, sink.playbackPositionStarted) {
             (sink.bufferFrames - sink.bufferedFrames()).coerceAtLeast(0L)
         }
         if (due > begin) {
@@ -43,7 +43,7 @@ internal class B45TMono(
         extra = 0
         var used = length
         var sent = 0
-        ages.fill(trace.lastReadStart, 0, used / 2)
+        ages.fill(source.lastAdaptiveReadStart, 0, used / 2)
         try {
             while (used > 0) {
                 if (stopped()) throw SdrWriteStopped()
@@ -59,10 +59,10 @@ internal class B45TMono(
                 if (used == 0) break
                 if (stopped()) throw SdrWriteStopped()
                 verifyNoOverflow()
-                if (used < PORTION_BYTES && source.depth > 0L && System.nanoTime() - trace.lastReadStart >= REFILL_NS) {
+                if (used < PORTION_BYTES && source.depth > 0L && System.nanoTime() - source.lastAdaptiveReadStart >= REFILL_NS) {
                     val size = source.readSdr(portion, used, PORTION_BYTES - used, wait = false, refill = true)
                     check(size > 0) { "PCM source ended during refill" }
-                    ages.fill(trace.lastReadStart, used / 2, (used + size) / 2)
+                    ages.fill(source.lastAdaptiveReadStart, used / 2, (used + size) / 2)
                     used += size
                     extra += size
                 }

@@ -140,13 +140,14 @@ class AudioPlayback(
                     } catch (problem: Throwable) {
                         if (problem !is SdrWriteStopped || !stopRequested) {
                             failed = true
-                            trace?.failure = problem.message ?: problem.javaClass.simpleName
+                            trace?.recordFailure(problem)
                         }
                     } finally { closeAudio() }
                 }).also { it.start() }
             }
             return true
-        } catch (_: Throwable) {
+        } catch (problem: Throwable) {
+            trace?.recordFailure(problem)
             finish(failed = true)
             return false
         }
@@ -156,6 +157,7 @@ class AudioPlayback(
         val diagnostic = trace
         diagnostic?.start()
         fmSource?.trace = diagnostic
+        fmSource?.adaptiveReads = diagnostic?.mode == SdrAudioMode.B45TR
         val androidSink = if (diagnostic != null) sink as AudioTrackSink else null
         androidSink?.sdrTrace = diagnostic
         sourceOpened = true
@@ -175,7 +177,7 @@ class AudioPlayback(
         val sampledGap = lastReadStartedPlaying && loop.playing
         val gapNs = if (sampledGap) now - lastRead else 0
         val gap = gapNs / 1_000_000
-        trace?.audio("outer", now, a = gapNs, b = if (loop.playing) 1L else 0L)
+        trace?.outerRead(now, gapNs, loop.playing)
         lastRead = now
         lastReadStartedPlaying = loop.playing
         if (loop.playing && playingSince == null) playingSince = now
@@ -196,7 +198,7 @@ class AudioPlayback(
         if (count < 0) {
             moduleDetached = count == -19
             failed = !moduleDetached && (trace == null || !stopRequested)
-            if (failed) trace?.failure = "PCM source ended"
+            if (failed) trace?.recordFailure(IllegalStateException("PCM source ended"))
             stopRequested = true
             return
         }
@@ -258,13 +260,20 @@ class AudioPlayback(
     fun onModuleDetached(): Boolean { moduleDetached = true; return finish(detached = true) }
 
     /** False means the shared descriptor must remain open, even if the thread exits later. */
-    fun stop(): Boolean = finish()
+    fun stop(): Boolean = finish(requested = true)
 
     private fun closeAudio() {
+        trace?.closeReadWindow()
         try {
-            if (sourceOpened) try { source.close() } catch (_: Throwable) { failed = true }
+            if (sourceOpened) try { source.close() } catch (problem: Throwable) {
+                failed = true
+                trace?.recordFailure(problem)
+            }
             sourceOpened = false
-            if (sinkOpened) try { sink.release() } catch (_: Throwable) { failed = true }
+            if (sinkOpened) try { sink.release() } catch (problem: Throwable) {
+                failed = true
+                trace?.recordFailure(problem)
+            }
             sinkOpened = false
             receiver = null
         } finally {
@@ -273,13 +282,13 @@ class AudioPlayback(
         }
     }
 
-    private fun finish(detached: Boolean = moduleDetached, failed: Boolean = false): Boolean {
+    private fun finish(detached: Boolean = moduleDetached, failed: Boolean = false, requested: Boolean = false): Boolean {
         if (timedOut) return false
         if (!active) return true
         stopRequested = true
         val running = thread
         if (trace != null) {
-            trace?.stopRequested()
+            if (requested) trace?.stopRequested()
             (sink as AudioTrackSink).sdrStop = true
             if (running != null) LockSupport.unpark(running)
         }
@@ -288,6 +297,7 @@ class AudioPlayback(
             if (running.isAlive) {
                 timedOut = true
                 safeLog("Audio stop timeout")
+                trace?.let { diagnosticSave?.invoke(it, 0L, AudioState.Failed) }
                 publish(snapshot.copy(state = AudioState.Failed))
                 focus?.let { onMain(it::stop) }
                 return false
@@ -310,7 +320,10 @@ class AudioPlayback(
         claimed = false
         sinkOpened = false
         for (release in releases) {
-            try { release() } catch (_: Throwable) { cleanupFailed = true }
+            try { release() } catch (problem: Throwable) {
+                cleanupFailed = true
+                trace?.recordFailure(problem)
+            }
         }
         if (cleanupFailed) safeLog("Audio error")
         safeLog("Audio stop")

@@ -8,12 +8,13 @@ import java.util.function.LongSupplier;
  */
 final class AudioTest {
     static final int RATE = 48000;
+    static final int PORTION_BYTES = 8 * 312;
     private final int bytesPerFrame;
 
     final AudioSource source;
     final AudioSink sink;
     volatile boolean stop;
-    final byte[] urb = new byte[8 * 312];
+    final byte[] urb = new byte[PORTION_BYTES];
     final int decide = RATE * 4 / 10;      // 0.1 s of Module stereo decides the frame offset
     final byte[] pending = new byte[decide + urb.length];
     int have = 0, offset = -1, realigned = -1;

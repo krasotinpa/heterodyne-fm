@@ -34,6 +34,7 @@ class AudioTrackSink : AudioSink {
     internal var sdrTrace: SdrAudioTrace? = null
     @Volatile internal var sdrStop = false
     internal val bufferFrames get() = trackSizeAtOpen
+    internal val playbackPositionStarted get() = lastHead != 0L || headWraps != 0L
     private var writtenFrames = 0L
     private var headWraps = 0L
     private var lastHead = 0L
@@ -53,6 +54,11 @@ class AudioTrackSink : AudioSink {
         sdrStop = false
         val minBuffer = AudioTrack.getMinBufferSize(AudioTest.RATE, mask,
             AudioFormat.ENCODING_PCM_16BIT)
+        val oneSecond = AudioTest.RATE * bytesPerFrame
+        val diagnostic = sdrTrace
+        if (diagnostic != null) {
+            check(minBuffer in 1..oneSecond) { "AudioTrack minimum is $minBuffer bytes; comparison requires 48000 mono frames" }
+        }
         writtenFrames = 0
         headWraps = 0
         lastHead = 0
@@ -62,11 +68,14 @@ class AudioTrackSink : AudioSink {
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(AudioTest.RATE)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(mask).build())
-            .setBufferSizeInBytes(maxOf(minBuffer, AudioTest.RATE * bytesPerFrame)) // 1 s
+            .setBufferSizeInBytes(maxOf(minBuffer, oneSecond))
             .setTransferMode(AudioTrack.MODE_STREAM).build()
         val output = checkNotNull(track)
         if (channels == 1) trackSizeAtOpen = output.bufferSizeInFrames
-        sdrTrace?.audio("track_open", System.nanoTime(), a = trackSizeAtOpen.toLong())
+        if (diagnostic != null) {
+            diagnostic.audio("track_open", System.nanoTime(), a = trackSizeAtOpen.toLong())
+            check(trackSizeAtOpen == AudioTest.RATE) { "AudioTrack returned $trackSizeAtOpen frames; comparison requires 48000" }
+        }
         output.setVolume(volume)
     }
     override fun setVolume(volume: Float) { this.volume = volume; track?.setVolume(volume) }
@@ -160,7 +169,6 @@ class AudioTrackSink : AudioSink {
         lastHead = head
         val buffered = (writtenFrames - headWraps - head).coerceAtLeast(0)
         trace?.let {
-            if (head != 0L) it.headMoved = true
             it.trackFrames = buffered
             it.audio("track_depth", begin, System.nanoTime(), buffered, headWraps + head, writtenFrames)
         }

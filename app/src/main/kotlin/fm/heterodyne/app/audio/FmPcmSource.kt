@@ -48,12 +48,16 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         private set
 
     var trace: SdrAudioTrace? = null // Assigned by AudioPlayback before opening the source.
+    var adaptiveReads = false
+    var lastAdaptiveReadStart = 0L
+        private set
     val depth get() = checkNotNull(stream).depth
     val dropped get() = checkNotNull(stream).dropped
     val ended get() = checkNotNull(stream).ended
 
     override fun open() {
         check(stream == null)
+        lastAdaptiveReadStart = 0L
         val next = Stream(capacityFrames, millis, trace)
         stream = next
         iqTrace?.invoke(trace)
@@ -64,12 +68,15 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         } else input.startIq(FmMonoDemodulator.IQ_RATE, next::accept, next::end)
     }
 
-    override fun read(out: ByteArray) = readSdr(out, 0, out.size, wait = trace?.mode != SdrAudioMode.B45TR)
+    override fun read(out: ByteArray) = readSdr(out, 0, out.size, wait = !adaptiveReads)
 
     fun readSdr(out: ByteArray, offset: Int, limit: Int, wait: Boolean, refill: Boolean = false): Int {
         val current = checkNotNull(stream)
-        val activeTrace = trace ?: return current.read(out, offset, limit, wait)
+        val activeTrace = trace
+        if (!adaptiveReads && activeTrace == null) return current.read(out, offset, limit, wait)
         val begin = System.nanoTime()
+        if (adaptiveReads) lastAdaptiveReadStart = begin
+        if (activeTrace == null) return current.read(out, offset, limit, wait)
         activeTrace.readStarted(begin)
         val before = current.depth
         val count = current.read(out, offset, limit, wait)
@@ -86,6 +93,7 @@ internal class FmPcmSource(private val input: FmIqInput, private val capacityFra
         input.stopIq()
         iqTrace?.invoke(null)
         trace?.finalPcm = previous.diagnostics()
+        trace = null
         stream = null
         stopPending = false
     }
