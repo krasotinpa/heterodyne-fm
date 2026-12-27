@@ -31,6 +31,10 @@ val verifyBundledCatalog by tasks.registering {
 }
 tasks.named("preBuild").configure { dependsOn(verifyBundledCatalog) }
 
+val testedVariant = providers.gradleProperty("heterodyne.testBuildType").getOrElse("debug").also {
+    require(it in listOf("debug", "preflight", "fmQuality"))
+}
+
 android {
     namespace = "fm.heterodyne.app"
     compileSdk = libs.versions.compile.sdk.get().toInt()
@@ -45,7 +49,8 @@ android {
         versionName = appVersionName
         val freeEdition = providers.gradleProperty("heterodyne.edition").orNull == "FREE"
         buildConfigField("boolean", "FREE_EDITION", freeEdition.toString())
-        testInstrumentationRunner = "fm.heterodyne.app.test.EmulatorOnlyRunner"
+        testInstrumentationRunner = if (testedVariant == "fmQuality") "fm.heterodyne.app.qualitywizard.WizardEmulatorRunner"
+            else "fm.heterodyne.app.test.EmulatorOnlyRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -73,9 +78,7 @@ android {
         }
     }
 
-    testBuildType = providers.gradleProperty("heterodyne.testBuildType").getOrElse("debug").also {
-        require(it in listOf("debug", "preflight", "fmQuality"))
-    }
+    testBuildType = testedVariant
 
     externalNativeBuild {
         ndkBuild { path = file("src/main/jni/Android.mk") }

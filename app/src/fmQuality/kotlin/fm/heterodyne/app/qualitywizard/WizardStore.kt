@@ -121,6 +121,7 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         check(!row.has("capture"))
         val file = iqFile(session, attempt)
         val length = if (file.isFile) file.length() else 0L
+        val checkpoint = row.optJSONObject("first_block_checkpoint")
         val boundary = result.boundary
         val tune = result.tune
         val capture = JSONObject().put("end_reason", boundary.reason.name).put("ended_elapsed_ms", boundary.elapsedMillis)
@@ -130,7 +131,8 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
             .put("rail_pairs", result.railPairs.takeIf { length > 0 && length == result.bytes })
             .put("insufficient_duration", length != row.getLong("duration_seconds") * IQ_RATE * 2)
             .tune(tune)
-            .put("first_block", result.first?.json()).put("last_block", result.last?.json())
+            .put("first_block", result.first?.json() ?: checkpoint?.optJSONObject("first_block"))
+            .put("last_block", result.last?.json())
         row.remove("first_block_checkpoint")
         row.put("capture", capture).put("ended_utc", utc()).put("telemetry", telemetry)
         data.log("end", attempt)
@@ -140,7 +142,7 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
     fun rate(session: String, attempt: String, value: Rating): WizardSession {
         val data = read(session)
         val row = data.pending(attempt)
-        check(row.has("capture"))
+        check(row.has("capture") && !row.has("rating"))
         val rating = value.normalized()
         row.put("rating", JSONObject().put("quality", rating.quality.name).put("presence", rating.presence.name)
             .put("basis", rating.basis.name)).put("rated_utc", utc())

@@ -29,6 +29,9 @@ class WizardStoreTest {
         assertEquals(4L, recovered.pending?.bytes)
         val rating = Rating(Quality.Unsure, Presence.STATION, Basis.Recognized)
         store.rate(started.id, pending.id, rating)
+        assertThrows(IllegalStateException::class.java) {
+            store.rate(started.id, pending.id, Rating(Quality.Clear, Presence.STATION, Basis.Recognized))
+        }
         val repeated = store.decide(started.id, pending.id, Decision.Repeat)
         assertEquals(step.id, repeated.next?.id)
         assertEquals(Presence.UNKNOWN, repeated.attempts.single().rating?.presence)
@@ -69,6 +72,37 @@ class WizardStoreTest {
         assertNotEquals(started.id, followUp.id)
         assertEquals(90300, followUp.frequencies[Condition.Strong.name])
         assertEquals(started.steps, followUp.steps)
+    }
+
+    @Test fun failedAssessmentWriteKeepsTheOriginalAttemptAndItsCheckpointAfterReopening() {
+        val session = store.create(Stage.City)
+        val step = checkNotNull(session.next)
+        val attempt = store.begin(session.id, step.id, 90200, 90300, Antenna.Usual, "", 100)
+        val tune = SdrIqTune(90200, 90300, 110, 125)
+        store.checkpoint(session.id, attempt.id, tune, IqBlock(21, 152), "2026-12-27T12:00:00Z", 100)
+        val iq = store.iqFile(session.id, attempt.id)
+        iq.writeBytes(byteArrayOf(123, 124, 125, 126))
+        store.complete(session.id, attempt.id, CaptureResult(0, null, tune, null, null,
+            CaptureBoundary(CaptureEnd.StorageFailure, 200)), JSONObject())
+        val temporary = iq.parentFile.resolve("session.json.new")
+        assertTrue(temporary.mkdir())
+        val rating = Rating(Quality.Clear, Presence.STATION, Basis.Recognized)
+        assertThrows(java.io.IOException::class.java) { store.rate(session.id, attempt.id, rating) }
+        val reopened = checkNotNull(store.load(session.id, recover = true).pending)
+        assertEquals(attempt.id, reopened.id)
+        assertNull(reopened.rating)
+        assertEquals(CaptureEnd.StorageFailure, reopened.boundary)
+        assertTrue(temporary.delete())
+        assertEquals(rating, store.rate(session.id, attempt.id, rating).pending?.rating)
+        val output = ByteArrayOutputStream()
+        store.export(session.id, output)
+        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+            assertEquals("session.json", zip.nextEntry?.name)
+            val capture = JSONObject(zip.readBytes().toString(Charsets.UTF_8)).getJSONArray("attempts")
+                .getJSONObject(0).getJSONObject("capture")
+            assertEquals(152, capture.getJSONObject("first_block").getInt("elapsed_ms"))
+        }
+        assertArrayEquals(byteArrayOf(123, 124, 125, 126), iq.readBytes())
     }
 
     @Test fun staleStepOrAttemptCannotOverwriteACompletedOrDifferentSession() {

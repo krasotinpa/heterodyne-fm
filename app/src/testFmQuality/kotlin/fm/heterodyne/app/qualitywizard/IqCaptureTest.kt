@@ -42,6 +42,27 @@ class IqCaptureTest {
         assertArrayEquals(byteArrayOf(100, 101), output.toByteArray())
     }
 
+    @Test fun storageFailureRetainsTheLastWrittenBlockAndClosesTheInput() {
+        val capture = IqCapture(10) { 200 }
+        capture.tuned(tune)
+        capture.samples(40, 135, byteArrayOf(125, 126))
+        capture.samples(41, 150, byteArrayOf(127, 128.toByte()))
+        val raw = ByteArrayOutputStream()
+        val result = capture.writeTo(object : java.io.OutputStream() {
+            override fun write(one: Int) = error("Expected a block")
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                if (raw.size() > 0) throw java.io.IOException("Disk full")
+                raw.write(bytes, offset, length)
+            }
+        })
+        assertEquals(CaptureEnd.StorageFailure, result.boundary.reason)
+        assertEquals(2L, result.bytes)
+        assertEquals(IqBlock(40, 135), result.first)
+        assertEquals(IqBlock(40, 135), result.last)
+        assertFalse(capture.samples(42, 170, byteArrayOf(12, 14)))
+        assertArrayEquals(byteArrayOf(125, 126), raw.toByteArray())
+    }
+
     @Test fun noSamplesDoNotReportMeasuredZero() {
         val capture = IqCapture(10) { 200 }
         capture.ended(SdrIqEnd.UsbFailure, 150)

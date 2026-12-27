@@ -12,12 +12,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import fm.heterodyne.app.BuildConfig
 import fm.heterodyne.app.MainActivity
-import fm.heterodyne.app.sdr.SdrIqTune
-import java.io.File
-import java.time.Instant
+import fm.heterodyne.ui.contract.Admission
+import fm.heterodyne.ui.contract.Connection
+import fm.heterodyne.ui.contract.PlaybackStatus
+import fm.heterodyne.ui.contract.RadioAction
+import fm.heterodyne.ui.contract.ScreenMode
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.BeforeClass
@@ -39,10 +41,17 @@ class WizardEmulatorTest {
 
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val app get() = context.applicationContext as WizardEmulatorApplication
+    private val session get() = compose.runOnIdle { checkNotNull(app.wizard.session) }
 
-    @Test fun recordedSampleIsRatedRepeatedAndExportedThroughMediaStore() {
-        val (session, attempt) = sample(Stage.City, interrupted = false)
-        openWizard(session)
+    @Test fun liveRecordingIsRatedRepeatedAndExportedThroughMediaStore() {
+        startRadio()
+        openWizard()
+        click("Начать · Город")
+        click("Настроить и записать 10 с")
+        waitText("Как звучал эфир?")
+        val first = checkNotNull(session.pending)
+        assertEquals(CaptureEnd.Complete, first.boundary)
         compose.onNodeWithText("Пар на границе амплитуды", substring = true).assertDoesNotExist()
         click("Чистый звук")
         click("Станция присутствует")
@@ -51,17 +60,92 @@ class WizardEmulatorTest {
         waitText("Пар на границе амплитуды", exact = false)
         click("Повторить измерение")
         waitText("Шаг 1 из", exact = false)
+        click("90,4 МГц")
+        waitText("Подтверждённая частота 90,4 МГц.")
+        click("Настроить и записать 10 с")
+        waitText("Запись 1 из 10 с")
+        click("Прервать запись")
+        waitText("Как звучал эфир?")
+        val repeated = checkNotNull(session.pending)
+        assertNotEquals(first.id, repeated.id)
+        assertEquals(CaptureEnd.Cancelled, repeated.boundary)
+        assertTrue(checkNotNull(repeated.bytes) in 1 until 4_800_000)
+        click("Не уверен", first = true)
+        click("Сохранить оценку")
+        waitText("Запись остановлена.")
         click("Экспортировать ZIP в Download")
-        waitText("Download/heterodyne-fm-iq-$session", exact = false)
-        val uri = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val output = context.contentResolver.query(uri, arrayOf("_id", "is_pending", "mime_type"), "_display_name LIKE ?",
+        val id = session.id
+        waitText("Download/heterodyne-fm-iq-$id", exact = false)
+        val archive = download(id)
+        val capture = archive.getValue("rx/${first.id}.cu8")
+        assertEquals(4_800_000, capture.size)
+        assertArrayEquals(byteArrayOf(0, -1, 126, 126), capture.copyOf(4))
+        assertEquals(repeated.bytes, archive.getValue("rx/${repeated.id}.cu8").size.toLong())
+        val record = JSONObject(archive.getValue("session.json").toString(Charsets.UTF_8)).getJSONArray("attempts").getJSONObject(0)
+        assertEquals("Repeat", record.getString("decision"))
+        assertEquals(90300, record.getJSONObject("capture").getInt("confirmed_khz"))
+        assertEquals(64, record.getJSONObject("capture").getString("sha256").length)
+    }
+
+    @Test fun recreatingDuringLiveCapturePreservesItsPrefixAndRejectsAnOldScreenAction() {
+        startRadio()
+        openWizard()
+        click("Начать · Загородная точка")
+        val oldScreen = session
+        click("Настроить и записать 10 с")
+        waitText("Запись 1 из 10 с")
+        compose.activityRule.scenario.recreate()
+        openWizard()
+        click("Открыть · Загородная точка", exact = false)
+        waitText("Как звучал эфир?")
+        val interrupted = checkNotNull(session.pending)
+        assertEquals(CaptureEnd.Cancelled, interrupted.boundary)
+        assertTrue(checkNotNull(interrupted.bytes) in 1 until 4_800_000)
+        click("Не уверен", first = true)
+        click("Сохранить оценку")
+        waitText("Запись остановлена.")
+        click("Не удалось воспроизвести условие")
+        waitText("Шаг 2 из", exact = false)
+        compose.runOnIdle {
+            val commands = app.transitions.get()
+            app.wizard.listen(oldScreen, 90300, 90400)
+            assertFalse(app.wizard.busy)
+            assertEquals(commands, app.transitions.get())
+            app.module.updateDriving(true)
+            try {
+                assertFalse(app.radio.tuneForSdrMeasurement(90400, 90300, null, { true }) {})
+            } finally { app.module.updateDriving(false) }
+        }
+    }
+
+    private fun startRadio() {
+        compose.waitUntil(15_000) { app.radio.state.value.receiver.connection == Connection.Observing }
+        if (app.radio.state.value.mode == ScreenMode.Parking)
+            assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.ExitParking) })
+        assertEquals(Admission.Accepted, runBlocking { app.radio.dispatch(RadioAction.TuneFrequency(90200)) })
+        compose.waitUntil(15_000) {
+            val state = app.radio.state.value
+            state.playback.status == PlaybackStatus.Playing && state.tuning.confirmed?.frequencyKhz == 90200
+        }
+    }
+
+    private fun openWizard() {
+        if (compose.onAllNodesWithText("Мастер качества FM").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription("Стоянка").assertIsDisplayed().performClick()
+        }
+        click("Мастер качества FM")
+    }
+
+    private fun download(session: String): Map<String, ByteArray> {
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val output = context.contentResolver.query(collection, arrayOf("_id", "is_pending", "mime_type"), "_display_name LIKE ?",
             arrayOf("heterodyne-fm-iq-$session-%"), null)?.use { rows ->
             assertTrue(rows.moveToFirst())
             assertEquals(0, rows.getInt(1))
             assertEquals("application/zip", rows.getString(2))
-            ContentUris.withAppendedId(uri, rows.getLong(0))
+            ContentUris.withAppendedId(collection, rows.getLong(0))
         } ?: error("Missing archive")
-        val archive = context.contentResolver.openInputStream(output)?.use { input ->
+        return context.contentResolver.openInputStream(output)?.use { input ->
             ZipInputStream(input).use { zip -> buildMap<String, ByteArray> {
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -69,38 +153,9 @@ class WizardEmulatorTest {
                 }
             } }
         } ?: error("Unreadable archive")
-        val capture = archive.getValue("rx/$attempt.cu8")
-        assertEquals(4_800_000, capture.size)
-        assertArrayEquals(byteArrayOf(0, -1, 126, 126), capture.copyOf(4))
-        val record = JSONObject(archive.getValue("session.json").toString(Charsets.UTF_8)).getJSONArray("attempts").getJSONObject(0)
-        assertEquals("Repeat", record.getString("decision"))
-        assertEquals(64, record.getJSONObject("capture").getString("sha256").length)
     }
 
-    @Test fun interruptedSampleResumesAfterRecreationAndCanBeSkippedAndReopened() {
-        val (session, _) = sample(Stage.Outskirts, interrupted = true)
-        openWizard(session)
-        compose.activityRule.scenario.recreate()
-        openWizard(session)
-        click("Не уверен", first = true)
-        click("Сохранить оценку")
-        waitText("Сохранён участок до завершения процесса приложения.")
-        click("Не удалось воспроизвести условие")
-        waitText("Шаг 2 из", exact = false)
-    }
-
-    private fun openWizard(session: String) {
-        if (compose.onAllNodesWithText("Мастер качества FM").fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithContentDescription("Стоянка").assertIsDisplayed().performClick()
-        }
-        click("Мастер качества FM")
-        val stage = store().load(session).stage.label
-        waitText("Открыть · $stage", exact = false)
-        click("Открыть · $stage", exact = false)
-        waitText("Как звучал эфир?")
-    }
-
-    private fun waitText(value: String, exact: Boolean = true) = compose.waitUntil(15_000) {
+    private fun waitText(value: String, exact: Boolean = true) = compose.waitUntil(25_000) {
         compose.onAllNodesWithText(value, substring = !exact).fetchSemanticsNodes().isNotEmpty()
     }
 
@@ -110,39 +165,5 @@ class WizardEmulatorTest {
             else compose.onNodeWithText(value, substring = !exact)
         runCatching { node.performScrollTo() }
         node.performClick()
-    }
-
-    private fun store() = WizardStore(File(context.filesDir, "fm-quality"),
-        BuildIdentity(BuildConfig.VERSION_NAME, File(context.applicationInfo.sourceDir).sha256())) { Instant.now().toString() }
-
-    private fun sample(stage: Stage, interrupted: Boolean): Pair<String, String> {
-        val store = store()
-        val session = store.create(stage)
-        val step = checkNotNull(session.next)
-        val attempt = store.begin(session.id, step.id, 90200, 90300, Antenna.Usual, "Модельный поток", 100)
-        val file = store.iqFile(session.id, attempt.id)
-        if (interrupted) file.writeBytes(byteArrayOf(0, -1, 126, 126))
-        else {
-            val capture = IqCapture(step.bytes) { 200 }
-            capture.tuned(SdrIqTune(90200, 90300, 100, 110))
-            val source = ByteArray(16_384) { 126 }.apply { this[0] = 0; this[1] = -1 }
-            val producer = Thread {
-                var sequence = 0L
-                var ongoing = true
-                while (ongoing) {
-                    if (capture.receivedBytes - file.length() > 200_000) Thread.yield()
-                    else ongoing = capture.samples(sequence++, 120 + sequence * 34, source)
-                }
-            }
-            val result = file.outputStream().use { out ->
-                producer.start()
-                capture.writeTo(out)
-            }
-            producer.join(5000)
-            assertFalse(producer.isAlive)
-            assertEquals(CaptureEnd.Complete, result.boundary.reason)
-            store.complete(session.id, attempt.id, result, JSONObject())
-        }
-        return session.id to attempt.id
     }
 }

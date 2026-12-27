@@ -32,8 +32,8 @@ import fm.heterodyne.ui.contract.RadioUiState
 import fm.heterodyne.ui.contract.ScreenMode
 import kotlinx.coroutines.delay
 
-class FmQualityApplication : StationsApplication() {
-    private val wizard by lazy { WizardController(this) }
+open class FmQualityApplication : StationsApplication() {
+    internal val wizard by lazy { WizardController(this) }
 
     override fun radioScreenStopped() = wizard.hide()
 
@@ -121,7 +121,7 @@ private fun Sessions(wizard: WizardController) {
         }
     }
     wizard.sessions.forEach { session ->
-        WizardButton("Открыть · ${session.stage.label} · ${session.created.take(16).replace('T', ' ')} UTC · ${session.statuses.size}/${session.steps.size}",
+        WizardButton("Открыть · ${session.stage.label} · ${session.created.take(19).replace('T', ' ')} UTC · ${session.statuses.size}/${session.steps.size} · ${session.id.take(8)}",
             !wizard.busy) { wizard.open(session.id) }
     }
 }
@@ -156,7 +156,7 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
             wizard.saveTarget(session.id, step, checkNotNull(target))
         }
         WizardButton("Прослушать цель", !wizard.busy && playing && target != null && source != target) {
-            wizard.listen(checkNotNull(target))
+            wizard.listen(session, checkNotNull(source), checkNotNull(target))
         }
     }
     if (!locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -182,7 +182,7 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             nearbyKhz.filter { it != target && it !in origins }.forEach { origin ->
                 WizardButton("${formatFrequency(origin)} МГц", !wizard.busy && source != origin, selected = source == origin) {
-                    wizard.listen(origin)
+                    wizard.listen(session, checkNotNull(source), origin)
                 }
             }
         }
@@ -200,7 +200,7 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WizardButton("Настроить и записать ${step.seconds} с", !wizard.busy && playing && eligibleOrigin &&
             (antenna != Antenna.Other || note.isNotBlank())) {
-            wizard.record(session.id, step, checkNotNull(target), antenna, note)
+            wizard.record(session, step, checkNotNull(source), checkNotNull(target), antenna, note)
         }
         WizardButton("Не удалось воспроизвести условие", !wizard.busy) { wizard.skip(session.id, step, antenna, note, target) }
     }
@@ -208,6 +208,7 @@ private fun PrepareStep(wizard: WizardController, session: WizardSession, step: 
 
 @Composable
 private fun RecordingStep(wizard: WizardController, step: MeasureStep) {
+    val id = wizard.activeRecordingId ?: return
     WizardText("${step.condition.label} · повтор ${step.repeat}", title = true)
     WizardText(wizard.recordingDescription)
     WizardText(step.condition.instruction)
@@ -218,10 +219,10 @@ private fun RecordingStep(wizard: WizardController, step: MeasureStep) {
             .fillMaxHeight().background(Color(0xff80caff), shape))
     }
     if (step.condition == Condition.Dynamic) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WizardButton("Звук ухудшился", wizard.firstBlock) { wizard.mark("degraded") }
-        WizardButton("Звук восстановился", wizard.firstBlock) { wizard.mark("recovered") }
+        WizardButton("Звук ухудшился", wizard.firstBlock) { wizard.mark(id, "degraded") }
+        WizardButton("Звук восстановился", wizard.firstBlock) { wizard.mark(id, "recovered") }
     }
-    WizardButton("Прервать запись", onClick = wizard::stopRecording)
+    WizardButton("Прервать запись") { wizard.stopRecording(id) }
 }
 
 @Composable

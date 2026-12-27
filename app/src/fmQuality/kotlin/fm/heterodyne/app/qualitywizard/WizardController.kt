@@ -30,7 +30,7 @@ import org.json.JSONObject
 /** Main owns controls; the file worker owns all edits, recording and export. */
 internal class WizardController(private val app: StationsApplication) {
     private class Access { @Volatile var open = true }
-    private class Recording(val stream: IqCapture, val generation: Long, val startAudio: AudioCounters,
+    private class Recording(val id: Long, val stream: IqCapture, val generation: Long, val startAudio: AudioCounters,
                             val initialElapsed: Long, val initialCpu: Long, val initialUtc: String) {
         @Volatile var marks = emptyList<Mark>()
         @Volatile var rds = emptyList<RdsSample>()
@@ -47,6 +47,8 @@ internal class WizardController(private val app: StationsApplication) {
     }
     private var access: Access? = null
     private var recording: Recording? = null
+    private var captureId = 0L
+    val activeRecordingId get() = recording?.id
     var visible by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
@@ -110,17 +112,20 @@ internal class WizardController(private val app: StationsApplication) {
     fun skip(id: String, step: MeasureStep, antenna: Antenna, note: String, target: Int?) =
         edit(id, { store.skip(id, step.id, antenna, note, target) })
     fun reopen(id: String, step: MeasureStep) = edit(id, { store.reopen(id, step.id) })
-    fun rate(id: String, attempt: String, rating: Rating) = edit(id, { store.rate(id, attempt, rating) })
+    fun rate(id: String, attempt: String, rating: Rating) {
+        val pending = session?.pending ?: return
+        if (pending.id == attempt && pending.rating == null) edit(id, { store.rate(id, attempt, rating) })
+    }
     fun decide(id: String, attempt: String, decision: Decision) = edit(id, { store.decide(id, attempt, decision) })
 
     private fun edit(id: String, block: () -> WizardSession) {
         if (session?.id == id) perform({ block() }) { session = it }
     }
 
-    fun listen(target: Int) {
+    fun listen(view: WizardSession, renderedSource: Int, target: Int) {
         val token = currentAccess() ?: return
         val source = activeFrequency() ?: return
-        if (busy || source == target) return
+        if (busy || session !== view || view.pending != null || view.next == null || source != renderedSource || source == target) return
         busy = true
         message = "Настройка…"
         if (!app.radio.tuneForSdrMeasurement(target, source, null, { usable(token) }) { result ->
@@ -134,15 +139,15 @@ internal class WizardController(private val app: StationsApplication) {
         }
     }
 
-    fun record(id: String, step: MeasureStep, target: Int, antenna: Antenna, note: String) {
+    fun record(view: WizardSession, step: MeasureStep, renderedSource: Int, target: Int, antenna: Antenna, note: String) {
         val token = currentAccess() ?: return
         val source = activeFrequency() ?: return
-        val view = session ?: return
-        if (busy || view.id != id || view.next != step || view.pending != null || source == target ||
+        val id = view.id
+        if (busy || session !== view || view.next != step || view.pending != null || source != renderedSource || source == target ||
             source in view.usedOrigins(step, target)) return
         val now = elapsed()
         val stream = IqCapture(step.bytes, now + 8_000 + step.seconds * 1000, ::elapsed)
-        val active = Recording(stream, app.module.generation, app.module.audioCounters, now, Process.getElapsedCpuTime(), utc())
+        val active = Recording(++captureId, stream, app.module.generation, app.module.audioCounters, now, Process.getElapsedCpuTime(), utc())
         recording = active
         measuring = true
         firstBlock = false
@@ -151,6 +156,7 @@ internal class WizardController(private val app: StationsApplication) {
         perform({
             val attempt = store.begin(id, step.id, source, target, antenna, note, now)
             val cpuStart = Debug.threadCpuTimeNanos()
+            var captured: CaptureResult? = null
             val result = try {
                 FileOutputStream(store.iqFile(id, attempt.id)).use { file ->
                     main.post {
@@ -161,15 +167,17 @@ internal class WizardController(private val app: StationsApplication) {
                                     if (answer == TuneResult.TransportError) CaptureEnd.UsbFailure else CaptureEnd.Cancelled)
                             }) stream.finish(CaptureEnd.Cancelled)
                     }
-                    val captured = stream.writeTo(file) { tune, first ->
+                    val written = stream.writeTo(file) { tune, first ->
                         store.checkpoint(id, attempt.id, tune, first, active.initialUtc, active.initialElapsed)
                     }
+                    captured = written
                     file.fd.sync()
-                    captured
+                    written
                 }
             } catch (_: Exception) {
-                stream.finish(CaptureEnd.StorageFailure)
-                CaptureResult(0, null, stream.tune, null, null, CaptureBoundary(CaptureEnd.StorageFailure, elapsed()))
+                val failure = CaptureBoundary(CaptureEnd.StorageFailure, elapsed())
+                stream.finish(failure.reason, failure.elapsedMillis)
+                captured?.copy(boundary = failure) ?: CaptureResult(0, null, stream.tune, null, null, failure)
             }
             // Finish metadata even when the owner leaves the screen after arming.
             store.complete(id, attempt.id, result, telemetry(active, result, cpuStart))
@@ -179,7 +187,9 @@ internal class WizardController(private val app: StationsApplication) {
         }) { session = it }
     }
 
-    fun stopRecording() { recording?.stream?.finish(CaptureEnd.Cancelled) }
+    fun stopRecording(id: Long? = activeRecordingId) {
+        recording?.takeIf { it.id == id }?.stream?.finish(CaptureEnd.Cancelled)
+    }
 
     fun tick() {
         val active = recording ?: return
@@ -199,8 +209,8 @@ internal class WizardController(private val app: StationsApplication) {
             active.rds += RdsSample(now, rds.pi, rds.ps, rds.rt, rds.accepted, rds.possible)
     }
 
-    fun mark(event: String) {
-        val active = recording ?: return
+    fun mark(id: Long, event: String) {
+        val active = recording?.takeIf { it.id == id } ?: return
         if (!parked() || !active.stream.accepting || active.stream.firstMillis == null) return
         active.marks += Mark(event, elapsed(), active.stream.receivedBytes / 2, utc())
     }

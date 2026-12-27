@@ -109,17 +109,16 @@ class AndroidUsbAdapter(
     internal fun measureSdrTune(khz: Int, sourceKhz: Int, observer: fm.heterodyne.app.sdr.SdrIqObserver?,
                                 valid: () -> Boolean, done: (TuneResult) -> Unit) {
         worker.execute {
-            val result = if (valid() && receiver?.audioCounters?.state == AudioState.Playing)
-                selectedSdr()?.observeTune(khz, valid, observer, sourceKhz) ?: TuneResult.NotConnected
-            else TuneResult.IncompatibleState
+            val playing = (receiver as? MonoFmReceiver)?.takeIf { it.audioCounters.state == AudioState.Playing }
+            val result = if (valid() && playing != null) playing.observeTune(khz, sourceKhz, observer, valid)
+                else TuneResult.IncompatibleState
             main.post { done(result) }
         }
     }
 
     internal fun measurementRds(epoch: Long): fm.heterodyne.app.rds.RdsReadout? {
-        val control = selectedSdr()?.takeIf { it.tuningEpoch == epoch } ?: return null
-        val readout = (receiver as? MonoFmReceiver)?.takeIf { it.kind == SdrProfile.kind }?.diagnosticRds
-        return readout.takeIf { selectedSdr() === control && control.tuningEpoch == epoch }
+        val selected = receiver as? MonoFmReceiver ?: return null
+        return selected.measurementRds(epoch).takeIf { receiver === selected }
     }
 
     private val manager by lazy { context.getSystemService(UsbManager::class.java) }
@@ -667,7 +666,13 @@ private class MonoFmReceiver(private val control: Receiver, private val source: 
         val fields = source.rds?.display ?: return null
         return ReceiverRds(khz, fields.ps, fields.radioText, fields.lastGroupMillis)
     }
-    val diagnosticRds get() = source.rds
+    fun observeTune(khz: Int, sourceKhz: Int, observer: fm.heterodyne.app.sdr.SdrIqObserver?, valid: () -> Boolean) =
+        (control as? SdrReceiver)?.observeTune(khz, valid, observer, sourceKhz) ?: TuneResult.IncompatibleState
+    fun measurementRds(epoch: Long): fm.heterodyne.app.rds.RdsReadout? {
+        val sdr = control as? SdrReceiver ?: return null
+        if (sdr.tuningEpoch != epoch) return null
+        return source.rds.takeIf { sdr.tuningEpoch == epoch }
+    }
     val rdsGroups get() = source.rds?.let { RdsGroupRate(it.accepted, it.possible) }
     override val audioCounters get() = playback.snapshot
     override fun playAudio() = !source.stopPending && playback.play()

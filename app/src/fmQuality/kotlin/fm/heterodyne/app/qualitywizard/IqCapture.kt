@@ -3,6 +3,7 @@ package fm.heterodyne.app.qualitywizard
 import fm.heterodyne.app.sdr.SdrIqEnd
 import fm.heterodyne.app.sdr.SdrIqObserver
 import fm.heterodyne.app.sdr.SdrIqTune
+import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
@@ -32,53 +33,57 @@ internal class IqCapture(
         var elapsedMillis = 0L
     }
 
+    private data class Published(
+        val blocks: Long = 0, val bytes: Long = 0, val firstMillis: Long? = null, val end: CaptureBoundary? = null,
+    )
+
     private val slots = Array(32) { Slot() } // ~1.09 s at the unchanged 240,000 pair/s rate.
-    private val boundary = AtomicReference<CaptureBoundary>()
-    @Volatile private var published = 0L
+    // Publication and close share one atomic state. A cancellation either includes the entire block or rejects it.
+    private val published = AtomicReference(Published())
     @Volatile private var consumed = 0L
     @Volatile private var writer: Thread? = null
     @Volatile var tune: SdrIqTune? = null
         private set
-    @Volatile var firstMillis: Long? = null
-        private set
-    @Volatile var receivedBytes = 0L
-        private set
-    val accepting get() = boundary.get() == null
+    val firstMillis get() = published.get().firstMillis
+    val receivedBytes get() = published.get().bytes
+    val accepting get() = published.get().end == null
 
     init { require(targetBytes > 0 && targetBytes % 2 == 0L) }
 
     override fun tuned(tune: SdrIqTune) { this.tune = tune }
 
     override fun samples(sequence: Long, elapsedMillis: Long, iq: ByteArray): Boolean {
-        if (boundary.get() != null) return false
+        val before = published.get()
+        if (before.end != null) return false
         if (elapsedMillis >= deadlineMillis) {
             finish(CaptureEnd.TimedOut, elapsedMillis)
             return false
         }
-        if (published - consumed == slots.size.toLong()) {
+        if (before.blocks - consumed == slots.size.toLong()) {
             finish(CaptureEnd.QueueFull, elapsedMillis, sequence, sequence)
             return false
         }
-        val slot = slots[(published % slots.size).toInt()]
-        slot.size = minOf(targetBytes - receivedBytes, iq.size.toLong()).toInt()
+        val slot = slots[(before.blocks % slots.size).toInt()]
+        slot.size = minOf(targetBytes - before.bytes, iq.size.toLong()).toInt()
         require(slot.size in 2..slot.data.size && slot.size % 2 == 0)
         iq.copyInto(slot.data, endIndex = slot.size)
         slot.sequence = sequence
         slot.elapsedMillis = elapsedMillis
-        if (boundary.get() != null) return false
-        if (firstMillis == null) firstMillis = elapsedMillis
-        receivedBytes += slot.size
-        published++
-        if (receivedBytes == targetBytes) finish(CaptureEnd.Complete, elapsedMillis)
-        else LockSupport.unpark(writer)
-        return receivedBytes < targetBytes
+        val total = before.bytes + slot.size
+        val end = if (total == targetBytes) CaptureBoundary(CaptureEnd.Complete, elapsedMillis) else null
+        if (!published.compareAndSet(before, Published(before.blocks + 1, total, before.firstMillis ?: elapsedMillis, end)))
+            return false
+        LockSupport.unpark(writer)
+        return end == null
     }
 
     override fun ended(reason: SdrIqEnd, elapsedMillis: Long, expected: Long?, actual: Long?) =
         finish(CaptureEnd.valueOf(reason.name), elapsedMillis, expected, actual)
 
     fun finish(reason: CaptureEnd, elapsedMillis: Long = clock(), expected: Long? = null, actual: Long? = null) {
-        boundary.compareAndSet(null, CaptureBoundary(reason, elapsedMillis, expected, actual))
+        published.updateAndGet { state ->
+            if (state.end == null) state.copy(end = CaptureBoundary(reason, elapsedMillis, expected, actual)) else state
+        }
         LockSupport.unpark(writer)
     }
 
@@ -90,8 +95,9 @@ internal class IqCapture(
         var last: IqBlock? = null
         try {
             while (true) {
-                val end = boundary.get()
-                if (consumed == published) {
+                val state = published.get()
+                val end = state.end
+                if (consumed == state.blocks) {
                     if (end != null) return CaptureResult(bytes, rails.takeIf { bytes > 0 }, tune, first, last, end)
                     if (clock() >= deadlineMillis) finish(CaptureEnd.TimedOut)
                     LockSupport.parkNanos(20_000_000)
@@ -110,6 +116,11 @@ internal class IqCapture(
                 last = IqBlock(slot.sequence, slot.elapsedMillis)
                 consumed++
             }
+        } catch (_: IOException) {
+            val failedAt = clock()
+            finish(CaptureEnd.StorageFailure, failedAt)
+            return CaptureResult(bytes, rails.takeIf { bytes > 0 }, tune, first, last,
+                CaptureBoundary(CaptureEnd.StorageFailure, failedAt))
         } finally { writer = null }
     }
 

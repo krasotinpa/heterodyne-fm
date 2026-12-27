@@ -17,6 +17,7 @@ import fm.heterodyne.app.host.DrivingSpeedSource
 /** Wires process-wide storage, module control and diagnostics. */
 open class StationsApplication : Application() {
     protected open fun receiverFixture(): fm.heterodyne.app.receiver.ReceiverFixture? = null
+    protected open fun receiverFixtures(): List<fm.heterodyne.app.receiver.Receiver> = emptyList()
     protected open fun onlineCatalog(): fm.heterodyne.app.stations.CatalogReader = fm.heterodyne.app.stations.HttpsCatalogReader()
     lateinit var session: StationsSession
         private set
@@ -50,8 +51,10 @@ open class StationsApplication : Application() {
         session = StationsSession(this, main, onlineCatalog = ::onlineCatalog)
         val fixture = receiverFixture()
         // The preflight application must never discover or open a physical SDR.
-        val profiles = if (fixture == null) ReceiverProfiles.Module.withProfile(SdrProfile) else ReceiverProfiles.Module
-        module = StationsModule(this, main, session, profiles = profiles, fixture = fixture) {
+        val fakeReceivers = if (fixture == null) emptyList() else receiverFixtures()
+        val profiles = if (fixture == null || fakeReceivers.any { it.kind == SdrProfile.kind })
+            ReceiverProfiles.Module.withProfile(SdrProfile) else ReceiverProfiles.Module
+        module = StationsModule(this, main, session, profiles = profiles, additionalReceivers = fakeReceivers, fixture = fixture) {
             startForegroundService(Intent(this, PlaybackService::class.java))
         }
         diagnostics = StationsDiagnostics(this, main, module.usb)

@@ -109,7 +109,7 @@ internal class SdrReceiver(
     override fun select(nextBand: Band, frequencyKhz: Int, bandSettleMillis: Long, signal: Boolean): TuneResult =
         select(nextBand, frequencyKhz, null, null, null)
 
-    internal fun observeTune(frequencyKhz: Int, valid: () -> Boolean, observer: SdrIqObserver?, sourceKhz: Int? = null): TuneResult =
+    internal fun observeTune(frequencyKhz: Int, valid: () -> Boolean, observer: SdrIqObserver?, sourceKhz: Int): TuneResult =
         select(Band.FM, frequencyKhz, observer, valid, sourceKhz)
 
     private fun select(nextBand: Band, frequencyKhz: Int, observer: SdrIqObserver?, valid: (() -> Boolean)?,
@@ -122,7 +122,7 @@ internal class SdrReceiver(
             if (stopping) return TuneResult.IncompatibleState
             val sourceKhz = confirmed?.frequencyKhz
             if (valid != null && (!opened || capture?.isAlive != true || sourceKhz == null ||
-                    (requiredSourceKhz != null && sourceKhz != requiredSourceKhz) || !valid()))
+                    sourceKhz != requiredSourceKhz || !valid()))
                 return TuneResult.IncompatibleState
             if (!current(device)) return fault()
             if (valid?.invoke() == false) return TuneResult.IncompatibleState
