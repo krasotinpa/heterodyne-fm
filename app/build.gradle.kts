@@ -32,7 +32,7 @@ val verifyBundledCatalog by tasks.registering {
 tasks.named("preBuild").configure { dependsOn(verifyBundledCatalog) }
 
 val testedVariant = providers.gradleProperty("heterodyne.testBuildType").getOrElse("debug").also {
-    require(it in listOf("debug", "preflight", "fmQuality"))
+    require(it in listOf("debug", "preflight", "fmQuality", "sdrDiagnostics"))
 }
 
 android {
@@ -49,8 +49,12 @@ android {
         versionName = appVersionName
         val freeEdition = providers.gradleProperty("heterodyne.edition").orNull == "FREE"
         buildConfigField("boolean", "FREE_EDITION", freeEdition.toString())
-        testInstrumentationRunner = if (testedVariant == "fmQuality") "fm.heterodyne.app.qualitywizard.WizardEmulatorRunner"
-            else "fm.heterodyne.app.test.EmulatorOnlyRunner"
+        buildConfigField("boolean", "SDR_AUDIO_DIAGNOSTICS", "false")
+        testInstrumentationRunner = when (testedVariant) {
+            "fmQuality" -> "fm.heterodyne.app.qualitywizard.WizardEmulatorRunner"
+            "sdrDiagnostics" -> "fm.heterodyne.app.test.SdrDiagnosticsEmulatorRunner"
+            else -> "fm.heterodyne.app.test.EmulatorOnlyRunner"
+        }
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -67,6 +71,13 @@ android {
         create("fmQuality") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".fmquality"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
+        create("sdrDiagnostics") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".sdrdiagnostics"
+            buildConfigField("boolean", "SDR_AUDIO_DIAGNOSTICS", "true")
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "debug"
         }
@@ -137,6 +148,7 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     "preflightImplementation"(libs.compose.ui.test.manifest)
     "fmQualityImplementation"(libs.compose.ui.test.manifest)
+    "sdrDiagnosticsImplementation"(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)
     testImplementation(testFixtures(project(":ui-contract")))
     testImplementation(libs.json)

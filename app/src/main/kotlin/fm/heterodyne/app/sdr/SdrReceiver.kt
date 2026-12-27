@@ -5,6 +5,7 @@ import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import fm.heterodyne.app.audio.AudioCounters
 import fm.heterodyne.app.audio.FmMonoDemodulator
+import fm.heterodyne.app.audio.SdrAudioTrace
 import fm.heterodyne.app.audio.TunedFmIqInput
 import fm.heterodyne.app.module.*
 import fm.heterodyne.app.receiver.*
@@ -47,6 +48,7 @@ internal class SdrReceiver(
     @Volatile private var opened = false
     @Volatile private var capture: Thread? = null
     @Volatile private var stopping = false
+    var audioTrace: SdrAudioTrace? = null // Set before startTunedIq; receive keeps its own session.
     override val state get() = binding?.takeIf { it.attached.get() }?.phase ?: ConnectionState.Disconnected
     override val transitionState get() = snapshot.state
     override val snapshot get(): TransitionSnapshot {
@@ -195,10 +197,11 @@ internal class SdrReceiver(
         require(sampleRate == FmMonoDemodulator.IQ_RATE)
         check(capture == null)
         if (!opened || state != ConnectionState.Observing) { failed(); return }
-        capture = Thread({ receive(samples, failed) }, "SDR6-IQ").also { it.start() }
+        val trace = audioTrace
+        capture = Thread({ receive(samples, failed, trace) }, "SDR6-IQ").also { it.start() }
     }
 
-    private fun receive(samples: (Long, ByteArray, Int) -> Unit, failed: () -> Unit) {
+    private fun receive(samples: (Long, ByteArray, Int) -> Unit, failed: () -> Unit, trace: SdrAudioTrace?) {
         val data = ByteArray(16384)
         var blocks = 0L
         var expected = 0L
@@ -208,7 +211,9 @@ internal class SdrReceiver(
             while (!stopping && state == ConnectionState.Observing) {
                 io.withLock {
                     if (stopping || state != ConnectionState.Observing) return@withLock
+                    val begin = if (trace != null) System.nanoTime() else 0L
                     val sequence = usb.read(data)
+                    trace?.iq("usb_read", begin, System.nanoTime(), sequence, expected, data.size.toLong())
                     if (sequence < expected) {
                         errors++
                         detached()
@@ -235,6 +240,7 @@ internal class SdrReceiver(
             try {
                 if (!stopping) failed()
             } finally {
+                trace?.iq("iq_end", System.nanoTime(), a = blocks, b = lost, c = errors)
                 event("IQ blocks=$blocks lostBlocks=$lost readErrors=$errors")
                 io.withLock {
                     endMeasurement(if (state == ConnectionState.Observing) SdrIqEnd.Stopped else SdrIqEnd.UsbFailure)
