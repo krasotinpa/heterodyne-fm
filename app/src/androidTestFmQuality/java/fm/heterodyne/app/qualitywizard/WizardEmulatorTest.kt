@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.ContentUris
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -63,7 +66,7 @@ class WizardEmulatorTest {
         click("90,4 МГц")
         waitText("Подтверждённая частота 90,4 МГц.")
         click("Настроить и записать 10 с")
-        waitText("Запись 1 из 10 с")
+        waitForCaptureProgress()
         click("Прервать запись")
         waitText("Как звучал эфир?")
         val repeated = checkNotNull(session.pending)
@@ -94,7 +97,7 @@ class WizardEmulatorTest {
         waitText("Шаг 1 из", exact = false)
         val oldScreen = session
         click("Настроить и записать 10 с")
-        waitText("Запись 1 из 10 с")
+        waitForCaptureProgress()
         compose.activityRule.scenario.recreate()
         openWizard()
         click("Открыть · Загородная точка", exact = false)
@@ -160,10 +163,15 @@ class WizardEmulatorTest {
         compose.onAllNodesWithText(value, substring = !exact).fetchSemanticsNodes().isNotEmpty()
     }
 
+    private fun waitForCaptureProgress() = compose.waitUntil(25_000) {
+        app.wizard.measuring && app.wizard.progressBytes > 0 &&
+            compose.onAllNodesWithText("из 10 с", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
     private fun click(value: String, exact: Boolean = true, first: Boolean = false) {
-        waitText(value, exact)
-        val node = if (first) compose.onAllNodesWithText(value, substring = !exact)[0]
-            else compose.onNodeWithText(value, substring = !exact)
+        val action = hasText(value, substring = !exact) and hasClickAction() and isEnabled()
+        compose.waitUntil(25_000) { compose.onAllNodes(action).fetchSemanticsNodes().isNotEmpty() }
+        val node = if (first) compose.onAllNodes(action)[0] else compose.onNode(action)
         runCatching { node.performScrollTo() }
         node.performClick()
     }
