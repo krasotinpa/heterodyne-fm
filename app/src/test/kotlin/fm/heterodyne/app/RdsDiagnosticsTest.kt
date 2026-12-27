@@ -17,6 +17,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class RdsDiagnosticsTest {
+    @Test fun moduleTextInNormalAppCannotReplaceTheCatalogStationName() {
+        with(AdapterFixture()) {
+            try {
+                connect()
+                val station = radio.state.value.stations.catalog.first()
+                val cid = (station.frequencyKhz - 87500) / 100
+                fun frame(bytes: ByteArray) = byteArrayOf(-6, 85, 0, 0, (bytes.size + 1).toByte()) + bytes +
+                    (-bytes.sumOf { it.toInt() and 255 }).toByte()
+                val stationBody = ByteArray(65).also {
+                    it[0] = 0x22
+                    it[1] = 0x20
+                    it[2] = cid.toByte()
+                    "RAW MODULE NAME".toByteArray().copyInto(it, 9)
+                }
+                val messageBody = ByteArray(66).also {
+                    it[0] = 0x23
+                    "RAW MODULE MESSAGE".toByteArray().copyInto(it, 2)
+                }
+                transport.enqueueReceived(frame(stationBody) + frame(messageBody))
+                poll(); idleMain()
+                val state = radio.state.value
+                assertEquals(StationView(station.frequencyKhz, station.name), state.tuning.confirmed)
+                assertFalse(Feature.Rds in state.receiver.features)
+                assertNull(state.tuning.rds)
+            } finally { close() }
+        }
+    }
+
     @Test fun acceptedTestReceiverPublishesFreshFieldsAndParkingSavesThePsPreference() {
         val kind = ReceiverKind("rds-stand")
         val backend = FakeReceiver(kind)

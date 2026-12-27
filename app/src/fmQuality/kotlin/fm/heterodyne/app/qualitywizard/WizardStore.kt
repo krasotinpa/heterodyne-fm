@@ -20,15 +20,21 @@ internal data class BuildIdentity(val version: String, val sha256: String)
 internal data class AttemptView(
     val id: String, val stepId: String, val sourceKhz: Int?, val targetKhz: Int?, val antenna: Antenna,
     val note: String, val rating: Rating?, val boundary: CaptureEnd?, val bytes: Long?, val railPairs: Long?,
-    val decision: Decision?,
+    val decision: Decision?, val moduleReadout: ModuleReadout?,
 )
+internal data class PairedStep(val khz: Int, val antenna: Antenna, val note: String = "")
 internal data class WizardSession(
     val id: String, val stage: Stage, val created: String, val frequencies: Map<String, Int>,
     val steps: List<MeasureStep>, val attempts: List<AttemptView>, val statuses: Map<String, Decision>,
+    val receiver: WizardReceiver, val pairedSessionId: String?, val pairedSteps: Map<String, PairedStep>,
 ) {
     val next get() = steps.firstOrNull { it.id !in statuses }
     val pending get() = attempts.lastOrNull()?.takeIf { it.decision == null }
     val skipped get() = steps.filter { statuses[it.id] == Decision.Skip }
+
+    fun frequencyLocked(step: MeasureStep) = steps.any {
+        it.frequencyGroup == step.frequencyGroup && (statuses[it.id] == Decision.Next || it.id in pairedSteps)
+    }
 
     fun usedOrigins(step: MeasureStep, target: Int) = if (!step.needsDistinctOrigins) emptySet() else attempts
         .filter { attempt -> attempt.decision == Decision.Next && attempt.targetKhz == target &&
@@ -38,19 +44,32 @@ internal data class WizardSession(
 
 /** The file worker owns this store. Every edit addresses the original session, step or attempt. */
 internal class WizardStore(private val root: File, private val build: BuildIdentity, private val utc: () -> String) {
-    fun create(stage: Stage, previous: String? = null): WizardSession {
+    fun create(stage: Stage, previous: String? = null, receiver: WizardReceiver = WizardReceiver.Sdr,
+               paired: Boolean = false): WizardSession {
         val from = previous?.let(::read)
+        val source = from?.view()
+        if (paired) check(source?.receiver == WizardReceiver.Module && source.stage == stage &&
+            source.next == null && source.pending == null && receiver == WizardReceiver.Sdr)
+        else check(source == null || source.receiver == receiver)
+        val pairedSteps = JSONObject()
+        if (paired) checkNotNull(source).attempts.filter { it.decision == Decision.Next }.forEach { attempt ->
+            pairedSteps.put(attempt.stepId, JSONObject().put("khz", checkNotNull(attempt.targetKhz))
+                .put("antenna", attempt.antenna.name).put("note", attempt.note))
+        }
         val id = UUID.randomUUID().toString()
         val data = JSONObject().put("format_version", FORMAT_VERSION).put("scenario_id", SCENARIO_ID)
             .put("session_id", id).put("stage", stage.name).put("created_utc", utc()).put("previous_session_id", previous)
-            .put("receiver", RECEIVER).put("iq_format", "CU8").put("sample_rate_pairs_per_second", IQ_RATE)
-            .put("direction", "RX").put("gain", APPLIED_GAIN)
+            .put("receiver", receiver.label).put("direction", "RX")
+            .put("paired_session_id", previous.takeIf { paired }).put("paired_steps", pairedSteps.takeIf { paired })
             .put("scenario", from?.getJSONArray("scenario") ?: JSONArray(scenarioSteps.map { step ->
                 JSONObject().put("id", step.id).put("condition", step.condition.name)
-                    .put("repeat", step.repeat).put("antenna", step.antenna.name).put("duration_seconds", step.seconds)
+                    .put("repeat", step.repeat).put("antenna", step.antenna.name)
+                    .put("duration_seconds", if (receiver == WizardReceiver.Module) 30 else step.seconds)
             }))
             .put("frequencies_khz", from?.getJSONObject("frequencies_khz") ?: JSONObject().put(Condition.Strong.name, 90300))
             .put("step_decisions", JSONObject()).put("attempts", JSONArray()).put("action_log", JSONArray())
+        if (receiver == WizardReceiver.Sdr)
+            data.put("iq_format", "CU8").put("sample_rate_pairs_per_second", IQ_RATE).put("gain", APPLIED_GAIN)
         data.log("create")
         return save(data)
     }
@@ -63,13 +82,21 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         val pending = data.view().pending
         if (!recover || pending == null || pending.boundary != null) return data.view()
         // A killed process cannot supply elapsed-time boundaries. Preserve the actual file as it was left.
-        val file = iqFile(session, pending.id)
+        val moduleRx = data.getString("receiver") == WizardReceiver.Module.label
+        val file = if (moduleRx) rxFile(session, pending.id) else iqFile(session, pending.id)
         val row = data.pending(pending.id)
         val capture = row.optJSONObject("first_block_checkpoint") ?: JSONObject()
         capture.put("end_reason", CaptureEnd.ProcessInterrupted.name)
             .put("bytes", if (file.isFile) file.length() else 0L)
             .put("sha256", file.takeIf { it.isFile }?.sha256())
-            .put("file", "rx/${pending.id}.cu8".takeIf { file.isFile }).put("insufficient_duration", true)
+            .put("file", "rx/${file.name}".takeIf { file.isFile }).put("insufficient_duration", true)
+        if (moduleRx && file.isFile) {
+            val confirmation = file.useLines { lines -> lines.mapNotNull { line ->
+                runCatching { JSONObject(line) }.getOrNull()?.takeIf { it.optString("phase") == "Confirmation" }
+            }.firstOrNull() }
+            capture.put("confirmed_khz", confirmation?.getInt("confirmed_khz"))
+                .put("tune_confirmed_elapsed_ms", confirmation?.getLong("elapsed_ms"))
+        }
         row.remove("first_block_checkpoint")
         row.put("capture", capture).put("ended_utc", utc())
         data.log("recover", pending.id)
@@ -83,6 +110,8 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         check(view.pending == null && current.id == step)
         require(isSelectableFrequency(Band.FM, source) && isSelectableFrequency(Band.FM, target) && source != target)
         require(source !in view.usedOrigins(current, target))
+        require(antenna != Antenna.Other || note.isNotBlank())
+        check(view.pairedSteps[step]?.let { it.antenna == antenna && it.khz == target } != false)
         saveFrequency(data, view, current, target)
         val row = data.addAttempt(current, antenna, note).put("source_khz", source).put("requested_khz", target)
             .put("armed_elapsed_ms", time)
@@ -103,6 +132,11 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
     fun iqFile(session: String, attempt: String): File {
         check(isId(attempt))
         return File(directory(session), "$attempt.cu8")
+    }
+
+    fun rxFile(session: String, attempt: String): File {
+        check(isId(attempt))
+        return File(directory(session), "$attempt.jsonl")
     }
 
     fun checkpoint(session: String, attempt: String, tune: SdrIqTune, first: IqBlock, clockUtc: String, clockMillis: Long) {
@@ -139,6 +173,24 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         return save(data)
     }
 
+    fun completeModule(session: String, attempt: String, result: ModuleCaptureResult, telemetry: JSONObject): WizardSession {
+        val data = read(session)
+        check(data.getString("receiver") == WizardReceiver.Module.label)
+        val row = data.pending(attempt)
+        check(!row.has("capture"))
+        val file = rxFile(session, attempt).takeIf { it.isFile }
+        val confirmed = result.confirmedAt
+        val end = result.boundary
+        val capture = JSONObject().put("end_reason", end.reason.name).put("ended_elapsed_ms", end.elapsedMillis)
+            .put("bytes", file?.length() ?: 0L).put("sha256", file?.sha256()).put("file", file?.let { "rx/${it.name}" })
+            .put("frames", result.frames).put("actual_source_khz", row.getInt("source_khz"))
+            .put("tune_confirmed_elapsed_ms", confirmed).put("confirmed_khz", row.getInt("requested_khz").takeIf { confirmed != null })
+            .put("insufficient_duration", end.reason != CaptureEnd.Complete)
+        row.put("capture", capture).put("ended_utc", utc()).put("telemetry", telemetry)
+        data.log("end", attempt)
+        return save(data)
+    }
+
     fun rate(session: String, attempt: String, value: Rating): WizardSession {
         val data = read(session)
         val row = data.pending(attempt)
@@ -163,6 +215,7 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
         val view = data.view()
         val current = checkNotNull(view.next)
         check(current.id == step && view.pending == null)
+        check(view.pairedSteps[step]?.let { it.antenna == antenna && it.khz == target } != false)
         if (target != null) saveFrequency(data, view, current, target)
         return decide(data, data.addAttempt(current, antenna, note).put("requested_khz", target), Decision.Skip)
     }
@@ -189,9 +242,10 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
                 if (!capture.has("file")) continue
                 check(valid())
                 val id = row.getString("id")
-                val file = iqFile(session, id)
+                val file = if (data.getString("receiver") == WizardReceiver.Module.label) rxFile(session, id) else iqFile(session, id)
                 val digest = MessageDigest.getInstance("SHA-256")
-                zip.putNextEntry(ZipEntry("rx/$id.cu8"))
+                check(capture.getString("file") == "rx/${file.name}")
+                zip.putNextEntry(ZipEntry("rx/${file.name}"))
                 val bytes = DigestInputStream(file.inputStream(), digest).use { input ->
                     val buffer = ByteArray(64 * 1024)
                     var size = 0L
@@ -214,8 +268,8 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
 
     private fun saveFrequency(data: JSONObject, view: WizardSession, step: MeasureStep, frequency: Int) {
         require(isSelectableFrequency(Band.FM, frequency))
-        val locked = view.steps.any { it.frequencyGroup == step.frequencyGroup && view.statuses[it.id] == Decision.Next }
-        check(!locked || view.frequencies[step.frequencyGroup] == frequency)
+        check(view.pairedSteps[step.id]?.let { it.khz == frequency } != false)
+        check(!view.frequencyLocked(step) || view.frequencies[step.frequencyGroup] == frequency)
         data.getJSONObject("frequencies_khz").put(step.frequencyGroup, frequency)
     }
 
@@ -251,12 +305,17 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
     private fun JSONObject.view(): WizardSession {
         val frequencies = getJSONObject("frequencies_khz")
         val decisions = getJSONObject("step_decisions")
+        val pairedSteps = optJSONObject("paired_steps") ?: JSONObject()
         return WizardSession(getString("session_id"), Stage.valueOf(getString("stage")), getString("created_utc"),
             frequencies.keys().asSequence().associateWith(frequencies::getInt),
             getJSONArray("scenario").objects().map { step -> MeasureStep(Condition.valueOf(step.getString("condition")),
                 step.getInt("repeat"), Antenna.valueOf(step.getString("antenna")), step.getInt("duration_seconds")) },
             getJSONArray("attempts").objects().map { it.attemptView() },
-            decisions.keys().asSequence().associateWith { Decision.valueOf(decisions.getString(it)) })
+            decisions.keys().asSequence().associateWith { Decision.valueOf(decisions.getString(it)) },
+            WizardReceiver.entries.single { it.label == getString("receiver") }, optString("paired_session_id").takeIf { has("paired_session_id") },
+            pairedSteps.keys().asSequence().associateWith { id -> pairedSteps.getJSONObject(id).let {
+                PairedStep(it.getInt("khz"), Antenna.valueOf(it.getString("antenna")), it.optString("note"))
+            } })
     }
 
     private fun JSONObject.attemptView(): AttemptView {
@@ -267,7 +326,11 @@ internal class WizardStore(private val root: File, private val build: BuildIdent
                 Rating(Quality.valueOf(row.getString("quality")), Presence.valueOf(row.getString("presence")), Basis.valueOf(row.getString("basis")))
             }, capture?.getString("end_reason")?.let(CaptureEnd::valueOf), capture?.getLong("bytes"),
             capture?.optLong("rail_pairs")?.takeIf { capture.has("rail_pairs") },
-            optString("decision").takeIf { has("decision") }?.let(Decision::valueOf))
+            optString("decision").takeIf { has("decision") }?.let(Decision::valueOf),
+            optJSONObject("telemetry")?.optJSONObject("module_readout")?.let {
+                ModuleReadout(it.getString("status"), it.optInt("byte7").takeIf { _ -> it.has("byte7") },
+                    it.optString("name").takeIf { _ -> it.has("name") }, it.optString("message").takeIf { _ -> it.has("message") })
+            })
     }
 
     private fun read(id: String) = JSONObject(directory(id).resolve("session.json").readText()).also {

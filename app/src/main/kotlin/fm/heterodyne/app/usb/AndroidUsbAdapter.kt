@@ -122,6 +122,16 @@ class AndroidUsbAdapter(
         return selected.measurementRds(epoch).takeIf { receiver === selected }
     }
 
+    internal fun measureModuleTune(khz: Int, sourceKhz: Int, observer: ModuleRxObserver?,
+                                   valid: () -> Boolean, done: (TuneResult) -> Unit) {
+        worker.execute {
+            val selected = receiver as? ModuleController
+            val eligible = { valid() && receiver === selected && selected?.audioCounters?.state == AudioState.Playing }
+            val result = selected?.measureTune(khz, sourceKhz, eligible, observer) ?: TuneResult.IncompatibleState
+            main.post { done(result) }
+        }
+    }
+
     private val manager by lazy { context.getSystemService(UsbManager::class.java) }
     private val log by lazy {
         AsyncDiagnosticLog(create = {
