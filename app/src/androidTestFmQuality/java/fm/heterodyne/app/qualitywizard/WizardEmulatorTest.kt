@@ -91,6 +91,7 @@ class WizardEmulatorTest {
         startRadio()
         openWizard()
         click("Начать · Загородная точка")
+        waitText("Шаг 1 из", exact = false)
         val oldScreen = session
         click("Настроить и записать 10 с")
         waitText("Запись 1 из 10 с")
