@@ -143,6 +143,49 @@ class SdrReceiverTest {
         assertEquals(listOf("open 87500", "tune 108000", "tune 87500", "tune 87500", "tune 90300", "close false"), calls)
     }
 
+    @Test fun measurementStartsAtConfirmedTuningAndStopsBeforeSequenceGap() {
+        connect()
+        assertEquals(TuneResult.Sent, radio.select(Band.FM, 90200))
+        val firstRead = CountDownLatch(1)
+        val measuring = AtomicBoolean(false)
+        val sequence = java.util.concurrent.atomic.AtomicLong()
+        val end = CountDownLatch(1)
+        val failure = CountDownLatch(1)
+        val stopped = mutableListOf<SdrIqEnd>()
+        val captured = mutableListOf<Long>()
+        var tuning: SdrIqTune? = null
+        try {
+            read = {
+                firstRead.countDown()
+                val next = sequence.getAndIncrement()
+                if (measuring.get() && captured.isNotEmpty()) sequence.getAndIncrement() else next
+            }
+            radio.startTunedIq(240_000, { _, _, _ -> }, failure::countDown)
+            assertTrue(firstRead.await(1, TimeUnit.SECONDS))
+            val observer = object : SdrIqObserver {
+                override fun tuned(tune: SdrIqTune) {
+                    tuning = tune
+                    measuring.set(true)
+                }
+                override fun samples(sequence: Long, elapsedMillis: Long, iq: ByteArray): Boolean {
+                    captured.add(sequence)
+                    return true
+                }
+                override fun ended(reason: SdrIqEnd, elapsedMillis: Long, expected: Long?, actual: Long?) {
+                    stopped.add(reason)
+                    measuring.set(false)
+                    end.countDown()
+                }
+            }
+            assertEquals(TuneResult.Sent, radio.observeTune(90300, { true }, observer))
+            assertTrue("measurement terminates at the first missing block", end.await(1, TimeUnit.SECONDS))
+            assertEquals(SdrIqTune(90200, 90300, 0, 0, 2), tuning)
+            assertEquals(1, captured.size)
+            assertEquals(listOf(SdrIqEnd.SequenceGap), stopped)
+            assertEquals(1L, failure.count)
+        } finally { radio.stopIq() }
+    }
+
     @Test fun failedServiceStartClosesAnAlreadyTunedReceiver() {
         connect()
         val launch = LaunchAutostart(radio, journal, { now },

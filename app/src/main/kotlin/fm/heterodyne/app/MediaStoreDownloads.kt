@@ -8,11 +8,11 @@ import java.io.IOException
 import java.io.OutputStream
 
 /** Uses the primary internal volume; API 30 needs no storage permission for our own entries. */
-class MediaStoreDownloads(private val resolver: ContentResolver) : DownloadStore {
+class MediaStoreDownloads(private val resolver: ContentResolver, private val mimeType: String = "text/plain") : DownloadStore {
     override fun write(name: String, copy: (OutputStream) -> Unit) {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }

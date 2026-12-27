@@ -59,6 +59,12 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "debug"
         }
+        create("fmQuality") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".fmquality"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
         create("preflight") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".preflight"
@@ -68,7 +74,7 @@ android {
     }
 
     testBuildType = providers.gradleProperty("heterodyne.testBuildType").getOrElse("debug").also {
-        require(it in listOf("debug", "preflight"))
+        require(it in listOf("debug", "preflight", "fmQuality"))
     }
 
     externalNativeBuild {
@@ -109,8 +115,10 @@ kotlin {
 }
 
 // AGP 9 otherwise creates unit tests only for testBuildType (normally debug).
-androidComponents.beforeVariants(androidComponents.selector().withBuildType("preflight")) {
-    it.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+for (variant in listOf("preflight", "fmQuality")) {
+    androidComponents.beforeVariants(androidComponents.selector().withBuildType(variant)) {
+        it.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+    }
 }
 
 dependencies {
@@ -125,6 +133,7 @@ dependencies {
     testImplementation(libs.bouncycastle)
     debugImplementation(libs.compose.ui.test.manifest)
     "preflightImplementation"(libs.compose.ui.test.manifest)
+    "fmQualityImplementation"(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)
     testImplementation(testFixtures(project(":ui-contract")))
     testImplementation(libs.json)

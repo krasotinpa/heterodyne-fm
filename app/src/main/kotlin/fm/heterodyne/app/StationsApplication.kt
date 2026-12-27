@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.Composable
+import fm.heterodyne.ui.compose.RadioContent
+import fm.heterodyne.ui.contract.RadioUi
 import fm.heterodyne.app.audio.PlaybackService
 import fm.heterodyne.app.receiver.ReceiverProfiles
 import fm.heterodyne.app.sdr.SdrProfile
@@ -33,6 +36,13 @@ open class StationsApplication : Application() {
         DrivingMonitor(speedSource { drivingMonitor.poll() }, android.os.SystemClock::elapsedRealtime,
             module::updateDriving, diagnostics::drivingEvent)
     }
+
+    @Composable
+    internal open fun RenderRadio(radio: RadioUi, onToolsClosed: () -> Unit) {
+        RadioContent(radio, onToolsClosed = onToolsClosed)
+    }
+
+    internal open fun radioScreenStopped() = Unit
 
     override fun onCreate() {
         super.onCreate()

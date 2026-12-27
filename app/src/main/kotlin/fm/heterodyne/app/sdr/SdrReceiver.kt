@@ -43,6 +43,7 @@ internal class SdrReceiver(
     private var confirmed: TuneTarget? = null
     private var pause: CommandPause? = null
     private val io = ReentrantLock(true)
+    private var measurement: SdrIqObserver? = null // Serialized with tuning, reads and release by io.
     @Volatile private var opened = false
     @Volatile private var capture: Thread? = null
     @Volatile private var stopping = false
@@ -105,14 +106,28 @@ internal class SdrReceiver(
         return TuneResult.Sent
     }
 
-    override fun select(nextBand: Band, frequencyKhz: Int, bandSettleMillis: Long, signal: Boolean): TuneResult {
+    override fun select(nextBand: Band, frequencyKhz: Int, bandSettleMillis: Long, signal: Boolean): TuneResult =
+        select(nextBand, frequencyKhz, null, null, null)
+
+    internal fun observeTune(frequencyKhz: Int, valid: () -> Boolean, observer: SdrIqObserver?, sourceKhz: Int? = null): TuneResult =
+        select(Band.FM, frequencyKhz, observer, valid, sourceKhz)
+
+    private fun select(nextBand: Band, frequencyKhz: Int, observer: SdrIqObserver?, valid: (() -> Boolean)?,
+                       requiredSourceKhz: Int?): TuneResult {
         if (!isSelectableFrequency(nextBand, frequencyKhz)) return TuneResult.InvalidFrequency
         if (state != ConnectionState.Observing) return TuneResult.NotConnected
         if (stopping) return TuneResult.IncompatibleState
         return io.withLock {
             val device = checkNotNull(binding)
             if (stopping) return TuneResult.IncompatibleState
+            val sourceKhz = confirmed?.frequencyKhz
+            if (valid != null && (!opened || capture?.isAlive != true || sourceKhz == null ||
+                    (requiredSourceKhz != null && sourceKhz != requiredSourceKhz) || !valid()))
+                return TuneResult.IncompatibleState
             if (!current(device)) return fault()
+            if (valid?.invoke() == false) return TuneResult.IncompatibleState
+            endMeasurement(SdrIqEnd.Retuned)
+            val started = observer?.let { clock() }
             val success = try {
                 if (opened) usb.tune(frequencyKhz)
                 else usb.open(device.id, frequencyKhz, device.attached).also { opened = it }
@@ -121,9 +136,22 @@ internal class SdrReceiver(
             confirmed = TuneTarget(Band.FM, frequencyKhz)
             tuningEpoch++
             stationRevision++
+            if (observer != null) {
+                try {
+                    observer.tuned(SdrIqTune(checkNotNull(sourceKhz), frequencyKhz, checkNotNull(started), clock(), tuningEpoch))
+                    measurement = observer
+                } catch (_: Exception) { event("IQ observer unavailable") }
+            }
             event("FM khz=$frequencyKhz epoch=$tuningEpoch")
             TuneResult.Sent
         }
+    }
+
+    private fun endMeasurement(reason: SdrIqEnd, expected: Long? = null, actual: Long? = null) {
+        val active = measurement ?: return
+        measurement = null
+        try { active.ended(reason, clock(), expected, actual) }
+        catch (_: Exception) { event("IQ observer unavailable") }
     }
 
     private fun fault(): TuneResult {
@@ -188,8 +216,13 @@ internal class SdrReceiver(
                         if (sequence > expected) {
                             lost += sequence - expected
                             tuningEpoch++
+                            endMeasurement(SdrIqEnd.SequenceGap, expected, sequence)
                         }
                         expected = sequence + 1
+                        measurement?.let { active ->
+                            try { if (!active.samples(sequence, clock(), data)) measurement = null }
+                            catch (_: Exception) { endMeasurement(SdrIqEnd.Stopped) }
+                        }
                         samples(tuningEpoch, data, data.size)
                         blocks++
                     }
@@ -203,7 +236,10 @@ internal class SdrReceiver(
                 if (!stopping) failed()
             } finally {
                 event("IQ blocks=$blocks lostBlocks=$lost readErrors=$errors")
-                io.withLock { release() }
+                io.withLock {
+                    endMeasurement(if (state == ConnectionState.Observing) SdrIqEnd.Stopped else SdrIqEnd.UsbFailure)
+                    release()
+                }
             }
         }
     }
