@@ -3,7 +3,7 @@
 ## Начало
 
 1. Для вопроса или аудита читай относящиеся к задаче документы и исходники. Не запускай процесс внесения изменений.
-2. Перед изменениями репозитория проверь среду и создай отдельный WSL worktree по [процессу Codex](docs/agents/codex-implementation.md).
+2. В `~/sources` храни только чистые основные каталоги проектов. Перед изменениями репозитория проверь среду и создай отдельный WSL worktree в `~/worktrees` по [процессу Codex](docs/agents/codex-implementation.md#worktree-и-инструменты).
 3. Перед изменением поведения прочитай [требования](docs/requirements.md). Перед реализацией кода прочитай [план](docs/plans/implementation-plan.md) и [архитектуру](docs/architecture.md). Учитывай `CONTEXT.md` и относящиеся к задаче ADR.
 4. Для протокола прочитай [заметки](docs/research/hardware-protocol-notes.md) и [анализ захвата](evidence/capture-analysis.md).
 5. Перед доступом к оборудованию прочитай [руководство](docs/safe-capture-guide.md) и нужный [этап проверки](docs/plans/research-plan.md).
