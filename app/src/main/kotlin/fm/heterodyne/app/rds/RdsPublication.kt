@@ -2,7 +2,7 @@ package fm.heterodyne.app.rds
 
 import fm.heterodyne.app.receiver.ReceiverRds
 
-internal data class ProgrammeFields(val ps: String?, val radioText: String?, val lastGroupMillis: Long)
+internal data class ProgrammeFields(val ps: String?, val radioText: String?, val lastGroupMillis: Long, val pi: Int)
 
 /** A synchronizer may lose its bit lock before the owner's deadline for a complete, confirmed field. */
 internal class RdsPublication {
@@ -23,7 +23,7 @@ internal class RdsPublication {
         }
         if (b == null) return
         assembly.group(a, b, c, d)
-        published = ProgrammeFields(assembly.ps, assembly.rt, if (complete) now else checkNotNull(previous).lastGroupMillis)
+        published = ProgrammeFields(assembly.ps, assembly.rt, if (complete) now else checkNotNull(previous).lastGroupMillis, programme)
     }
 
     fun lostSync() = assembly.discardIncomplete()
