@@ -467,6 +467,8 @@ class ApplicationAdapterTest : AdapterFixture() {
     @OptIn(ExperimentalTestApi::class)
     @Test fun unsetCityKeepsFrequencyControlsAndChoicePreservesTuning() {
         connect(selectMoscow = false)
+        assertEquals(DisabledReason.Connecting, radio.state.value.disabledReason)
+        assertNull(radio.state.value.tuning.confirmed)
         receive(28)
         idleMain()
         val enabled = radio.state.value.enabled
