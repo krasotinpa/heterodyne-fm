@@ -145,7 +145,7 @@ class ApplicationAdapter internal constructor(
         val tune = module.transition
         val confirmed = module.currentStation?.let { stations.station(it.frequencyKhz) }
         val saved = screen.state?.lastStation?.takeUnless { band == Band.AM }?.let { stations.station(it.frequencyKhz) }
-        val reason = disabledReason(module.moduleState, tune.state, band)
+        val reason = disabledReason(module.moduleState, tune.state, band, module.selectedReceiver)
         return RadioUiState(if (parked) ScreenMode.Parking else ScreenMode.Efir, module.driving,
             ReceiverView(module.selectedReceiver?.let { ReceiverId(it.value) }, profiles, enumValueOf(module.moduleState.name),
                 buildSet {

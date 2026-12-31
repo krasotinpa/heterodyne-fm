@@ -3,6 +3,8 @@ package fm.heterodyne.app
 import android.app.Application
 import android.content.Intent
 import android.media.AudioManager
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.*
 import org.robolectric.Shadows.shadowOf
 import fm.heterodyne.app.module.ConnectionState
 import fm.heterodyne.app.module.TransitionSnapshot
@@ -11,6 +13,7 @@ import fm.heterodyne.app.module.DeviceProfile
 import fm.heterodyne.app.receiver.FakeReceiver
 import fm.heterodyne.app.receiver.ReceiverProfiles
 import fm.heterodyne.app.sdr.SdrProfile
+import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,6 +31,54 @@ class SdrConnectionTest {
     }
 
     private fun choose() = RadioAction.ChangeSetting(SettingChange.Receiver(id))
+
+    @Config(qualifiers = "w1280dp-h720dp-land")
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun efirShowsReadinessAfterSdrPermissionBeforeTheFirstTune() {
+        val receiver = uninitializedReceiver()
+        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = receiver)) {
+            try {
+                connect()
+                session.rememberStation(fm.heterodyne.app.module.Band.FM, 90300) {}
+                drainStorage()
+                runAndroidComposeUiTest<ComponentActivity> {
+                    setContent { RadioContent(radio) }
+                    val status = onNodeWithTag("efir-status")
+                    for ((connection, text) in listOf(
+                        ConnectionState.DeviceFound to "Подключение идёт",
+                        ConnectionState.PermissionPending to "Нужно разрешение USB",
+                        ConnectionState.Observing to "Москва",
+                    )) {
+                        runOnUiThread {
+                            receiver.state = connection
+                            poll()
+                            idleMain()
+                        }
+                        status.assertTextEquals(text)
+                        runOnIdle {
+                            val state = radio.state.value
+                            assertEquals(connection == ConnectionState.Observing, Control.Start in state.enabled)
+                            assertEquals(PlaybackStatus.Stopped, state.playback.status)
+                            assertNull(state.tuning.confirmed)
+                            assertEquals(90300, state.tuning.saved?.frequencyKhz)
+                            assertTrue(receiver.selected.isEmpty())
+                            assertEquals(0, starts)
+                        }
+                    }
+                    runOnUiThread {
+                        assertEquals(Admission.Accepted, send(RadioAction.TuneFrequency(90300)))
+                        drainWorker(); idleMain(); drainWorker(); poll(); idleMain()
+                        assertEquals(90300, radio.state.value.tuning.confirmed?.frequencyKhz)
+                        assertEquals(1, starts)
+                        assertEquals(Admission.Accepted, send(RadioAction.Stop))
+                        drainWorker(); poll(); idleMain()
+                    }
+                    status.assertTextEquals("Москва")
+                    assertEquals(PlaybackStatus.Stopped, radio.state.value.playback.status)
+                }
+            } finally { close() }
+        }
+    }
 
     @Test fun selectedSdrConnectsAndReconnectsWithoutStartingRadio() {
         val fake = uninitializedReceiver()

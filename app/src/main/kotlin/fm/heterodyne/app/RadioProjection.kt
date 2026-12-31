@@ -6,6 +6,8 @@ import fm.heterodyne.app.module.Band
 import fm.heterodyne.app.module.ConnectionState
 import fm.heterodyne.app.module.TransitionState
 import fm.heterodyne.app.module.TransitionSnapshot
+import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.app.stations.StationEntry
 import fm.heterodyne.ui.contract.*
 import fm.heterodyne.ui.contract.Palette
@@ -84,13 +86,19 @@ internal fun StationsView.station(khz: Int): StationView {
     return StationView(khz, name)
 }
 
-internal fun disabledReason(connection: ConnectionState, phase: TransitionState, band: Band?): DisabledReason? = when {
+internal fun disabledReason(
+    connection: ConnectionState,
+    phase: TransitionState,
+    band: Band?,
+    receiver: ReceiverKind?,
+): DisabledReason? = when {
     phase == TransitionState.Unresponsive -> DisabledReason.Unresponsive
     connection == ConnectionState.Disconnected -> DisabledReason.Disconnected
     connection == ConnectionState.PermissionPending -> DisabledReason.PermissionPending
     connection != ConnectionState.Observing -> DisabledReason.Connecting
     phase == TransitionState.Unconfirmed -> DisabledReason.Unconfirmed
-    band == null -> DisabledReason.Connecting
+    // A permitted SDR6 confirms its first frequency when the user starts or tunes it.
+    band == null && receiver != SdrProfile.kind -> DisabledReason.Connecting
     else -> null
 }
 

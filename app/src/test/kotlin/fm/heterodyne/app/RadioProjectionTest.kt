@@ -3,6 +3,8 @@ package fm.heterodyne.app
 import fm.heterodyne.app.module.Band
 import fm.heterodyne.app.module.ConnectionState
 import fm.heterodyne.app.module.TransitionState
+import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.app.stations.Catalog
 import fm.heterodyne.app.stations.CatalogSet
 import fm.heterodyne.app.stations.StationsState
@@ -44,21 +46,24 @@ class RadioProjectionTest {
         assertTrue(reads.isEmpty())
     }
 
-    @Test fun receiverReasonsDescribeOnlyConnectionAndTransition() {
-        fun reason(connection: ConnectionState, phase: TransitionState, band: Band? = Band.FM) =
-            disabledReason(connection, phase, band)
-        assertEquals(DisabledReason.Unresponsive, reason(ConnectionState.Disconnected, TransitionState.Unresponsive))
-        assertEquals(DisabledReason.Disconnected, reason(ConnectionState.Disconnected, TransitionState.Unconfirmed))
-        assertEquals(DisabledReason.PermissionPending, reason(ConnectionState.PermissionPending, TransitionState.Disconnected))
-        for (connection in listOf(ConnectionState.DeviceFound, ConnectionState.Open)) {
-            assertEquals(DisabledReason.Connecting, reason(connection, TransitionState.Unconfirmed))
+    @Test fun receiverReasonsKeepConnectionAndTransitionErrorsVisible() {
+        for (receiver in listOf(ReceiverKind.Module, SdrProfile.kind)) {
+            fun reason(connection: ConnectionState, phase: TransitionState, band: Band? = null) =
+                disabledReason(connection, phase, band, receiver)
+
+            assertEquals(DisabledReason.Unresponsive, reason(ConnectionState.Disconnected, TransitionState.Unresponsive))
+            assertEquals(DisabledReason.Disconnected, reason(ConnectionState.Disconnected, TransitionState.Unconfirmed))
+            assertEquals(DisabledReason.PermissionPending, reason(ConnectionState.PermissionPending, TransitionState.Disconnected))
+            for (connection in listOf(ConnectionState.DeviceFound, ConnectionState.Open)) {
+                assertEquals(DisabledReason.Connecting, reason(connection, TransitionState.Unconfirmed))
+            }
+            assertEquals(DisabledReason.Unconfirmed, reason(ConnectionState.Observing, TransitionState.Unconfirmed))
+            for (phase in listOf(TransitionState.Idle, TransitionState.Waiting, TransitionState.CommandPause,
+                TransitionState.Seeking, TransitionState.SeekIncomplete)) {
+                assertNull(reason(ConnectionState.Observing, phase, Band.FM))
+            }
         }
-        assertEquals(DisabledReason.Unconfirmed, reason(ConnectionState.Observing, TransitionState.Unconfirmed))
-        assertEquals(DisabledReason.Connecting, reason(ConnectionState.Observing, TransitionState.Idle, null))
-        assertNull(reason(ConnectionState.Observing, TransitionState.Idle))
-        for (phase in listOf(TransitionState.Seeking, TransitionState.SeekIncomplete)) {
-            assertNull(reason(ConnectionState.Observing, phase))
-        }
-        assertNull(disabledReason(ConnectionState.Observing, TransitionState.CommandPause, Band.FM))
+        assertEquals(DisabledReason.Connecting,
+            disabledReason(ConnectionState.Observing, TransitionState.Idle, null, ReceiverKind.Module))
     }
 }
