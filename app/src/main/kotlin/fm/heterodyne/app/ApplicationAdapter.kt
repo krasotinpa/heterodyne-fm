@@ -71,6 +71,7 @@ class ApplicationAdapter internal constructor(
     fun foreground(value: Boolean) {
         if (value == foreground) return
         foreground = value
+        module.usb.logPlaybackVisibility(value)
         if (!value) {
             taps.reset()
             setParking(Parking.Closed)
