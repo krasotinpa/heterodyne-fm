@@ -12,8 +12,11 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.sin
+import kotlin.math.sqrt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -23,6 +26,24 @@ class FmQualityReplayTest {
         val withMeter = decode(iq, FmQualityMeter().also { it.tune(90_300_000, 0) })
         assertEquals(PCM_RATE, withMeter.size)
         assertArrayEquals(decode(iq), withMeter)
+    }
+
+    @Test fun clippedCenteredAndAdjacentFmHaveDifferentFrequencyEvidenceWithoutSnr() {
+        val window = FmQualityMeter.WINDOW
+        val centered = toneIq(window, amplitude = 170.0, noiseSigma = 2.0)
+        val adjacent = toneIq(window, amplitude = 170.0, noiseSigma = 2.0, deviationHz = 15_000, offsetHz = 100_000)
+        val meter = FmQualityMeter()
+        meter.tune(90_300_000, 0)
+        listOf(centered, adjacent).forEachIndexed { index, iq ->
+            meter.accept(iq, iq.size, index.toLong() * window)
+            assertEquals(QualityStatus.RAIL_HIT, meter.latest?.status)
+            assertNull(meter.latest?.snrDb)
+        }
+
+        val centeredEvidence = checkNotNull(frequencyEvidence(centered, 0, window))
+        val adjacentEvidence = checkNotNull(frequencyEvidence(adjacent, 0, window))
+        assertTrue("Centered FM must rank above adjacent FM", centeredEvidence > adjacentEvidence)
+        assertNull(frequencyEvidence(ByteArray(window * 2) { 128.toByte() }, 0, window))
     }
 
     @Test fun offlineReport() {
@@ -40,6 +61,7 @@ class FmQualityReplayTest {
             Synthetic("single-interferer", SearchReference.NO_STATION, 20.0, 2.0, deviationHz = 0, offsetHz = 5_000),
             Synthetic("adjacent-fm", SearchReference.NO_STATION, 50.0, 1.0, deviationHz = 15_000, offsetHz = 100_000),
             Synthetic("clipped", SearchReference.STATION, 170.0, 2.0),
+            Synthetic("clipped-adjacent", SearchReference.NO_STATION, 170.0, 2.0, deviationHz = 15_000, offsetHz = 100_000),
         )
         var capture: ByteArray? = null
         var captureHz: Int? = null
@@ -65,7 +87,7 @@ class FmQualityReplayTest {
         )
         output.resolve("quality.tsv").bufferedWriter().use { quality ->
             output.resolve("audio.tsv").bufferedWriter().use { audio ->
-                quality.appendLine("input\tfrequency_hz\tstart_pair\tend_pair_exclusive\tstart_s\tend_s\tstatus\tsnr_db\tpower_dbfs\trail_pairs\tknown_iq_snr_db")
+                quality.appendLine("input\tfrequency_hz\tstart_pair\tend_pair_exclusive\tstart_s\tend_s\tstatus\tsnr_db\tpower_dbfs\trail_pairs\tknown_iq_snr_db\tlag_one_iq_correlation")
                 audio.appendLine("input\tiq_sha256\tiq_bytes\tpcm_frames\tref_1khz_to_residual_db\tidentical_pcm")
                 fun replay(
                     name: String,
@@ -82,6 +104,7 @@ class FmQualityReplayTest {
                             name, reading.frequencyHz, reading.startPair, reading.endPair,
                             reading.startPair.toDouble() / RATE, reading.endPair.toDouble() / RATE,
                             reading.status, reading.snrDb, reading.powerDbfs, reading.railPairs, expectedSnr,
+                            frequencyEvidence(iq, reading.startPair.toInt(), reading.endPair.toInt()),
                         ).joinToString("\t") { it?.toString().orEmpty() })
                     }
                     meter.tune(hz, 0)
@@ -213,4 +236,36 @@ private fun benchmark(output: File, iq: ByteArray, frequencyHz: Int) {
             }
         }
     }
+}
+
+/** Normalized real lag-one correlation after removing the window's mean I and Q. */
+private fun frequencyEvidence(iq: ByteArray, startPair: Int, endPair: Int): Double? {
+    fun component(index: Int) = iq[index].toInt() and 255
+
+    var sumI = 0L
+    var sumQ = 0L
+    for (pair in startPair until endPair) {
+        sumI += component(2 * pair)
+        sumQ += component(2 * pair + 1)
+    }
+    val count = (endPair - startPair).toDouble()
+    val meanI = sumI / count
+    val meanQ = sumQ / count
+
+    var previousI = component(2 * startPair) - meanI
+    var previousQ = component(2 * startPair + 1) - meanQ
+    var previousPower = 0.0
+    var currentPower = 0.0
+    var correlation = 0.0
+    for (pair in startPair + 1 until endPair) {
+        val i = component(2 * pair) - meanI
+        val q = component(2 * pair + 1) - meanQ
+        correlation += previousI * i + previousQ * q
+        previousPower += previousI * previousI + previousQ * previousQ
+        currentPower += i * i + q * q
+        previousI = i
+        previousQ = q
+    }
+    val normalization = sqrt(previousPower * currentPower)
+    return if (normalization == 0.0) null else correlation / normalization
 }
