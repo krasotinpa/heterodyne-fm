@@ -46,6 +46,50 @@ class FmQualityMeterTest {
         assertNull(constant.snrDb)
     }
 
+    @Test fun onePairAtEitherCu8RailInvalidatesOnlyItsWindow() {
+        val window = FmQualityMeter.WINDOW
+        val clean = toneIq(window, amplitude = 20.0, noiseSigma = 2.0)
+        val nearRails = clean.copyOf().apply {
+            this[0] = 1
+            this[1] = 254.toByte()
+        }
+        for (component in 0..1) {
+            for (rail in listOf(0, 255)) {
+                val rows = mutableListOf<QualityReading>()
+                val meter = FmQualityMeter(rows::add)
+                meter.tune(90_300_000, 0)
+                val railHit = nearRails.copyOf().apply { this[component] = rail.toByte() }
+                meter.accept(nearRails, nearRails.size, 0)
+                meter.accept(railHit, railHit.size, window.toLong())
+                meter.accept(clean, clean.size, 2L * window)
+                assertEquals(
+                    listOf(QualityStatus.ESTIMATED, QualityStatus.RAIL_HIT, QualityStatus.ESTIMATED),
+                    rows.map { it.status },
+                )
+                assertEquals(listOf(0, 1, 0), rows.map { it.railPairs })
+                assertNull(rows[1].snrDb)
+                assertEquals(window.toLong(), rows[1].startPair)
+                assertEquals(2L * window, rows[1].endPair)
+                assertTrue(checkNotNull(rows[2].snrDb).isFinite())
+            }
+        }
+    }
+
+    @Test fun limitsInsideCu8RailsCanBiasAnAvailableEstimate() {
+        val iq = toneIq(FmQualityMeter.WINDOW, amplitude = 170.0, noiseSigma = 2.0)
+        val limited = ByteArray(iq.size) { position ->
+            (iq[position].toInt() and 255).coerceIn(48, 207).toByte()
+        }
+        val meter = FmQualityMeter()
+        meter.tune(90_300_000, 0)
+        meter.accept(limited, limited.size, 0)
+        val reading = checkNotNull(meter.latest)
+        assertEquals(QualityStatus.ESTIMATED, reading.status)
+        assertEquals(0, reading.railPairs)
+        val knownSnrBeforeLimiting = 35.58
+        assertTrue(checkNotNull(reading.snrDb) < knownSnrBeforeLimiting - 10.0)
+    }
+
     @Test fun nextWindowStartsAfterMissingDataAndTuneAndStopInvalidateThePreviousReading() {
         val rows = mutableListOf<QualityReading>()
         val meter = FmQualityMeter(rows::add)
