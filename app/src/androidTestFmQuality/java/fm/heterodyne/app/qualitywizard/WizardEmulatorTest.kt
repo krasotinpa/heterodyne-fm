@@ -2,6 +2,9 @@ package fm.heterodyne.app.qualitywizard
 
 import android.Manifest
 import android.content.ContentUris
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fm.heterodyne.app.MainActivity
@@ -23,9 +27,11 @@ import fm.heterodyne.ui.contract.RadioAction
 import fm.heterodyne.ui.contract.ReceiverId
 import fm.heterodyne.ui.contract.ScreenMode
 import fm.heterodyne.ui.contract.SettingChange
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.BeforeClass
 import org.junit.Rule
@@ -203,6 +209,65 @@ class WizardEmulatorTest {
                 assertFalse(app.radio.tuneForSdrMeasurement(90400, 90300, null, { true }) {})
             } finally { app.module.updateDriving(false) }
         }
+    }
+
+    @After fun resetReferenceTone() { app.playReferenceTone = false }
+
+    @Test fun sdrContinuesThroughHomeAndLogsBothVisibilityChanges() {
+        app.playReferenceTone = true
+        startRadio()
+        compose.waitUntil(5_000) { app.module.audioCounters.bytes >= 96_000 }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scenario = compose.activityRule.scenario
+        fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText() }
+        fun observe(phase: String, expectedState: Lifecycle.State) {
+            compose.waitUntil(5_000) { scenario.state == expectedState }
+            val before = app.module.audioCounters
+            instrumentation.sendStatus(0, Bundle().apply { putString("stream", "SDR6_HOME_BEGIN $phase\n") })
+            SystemClock.sleep(3_000)
+            val after = app.module.audioCounters
+            assertEquals(expectedState, scenario.state)
+            instrumentation.sendStatus(0, Bundle().apply {
+                putString("stream", "SDR6_HOME $phase bytes=${after.bytes - before.bytes} " +
+                    "underruns=${after.underruns - before.underruns} maxReadGapMs=${after.maxReadGapMs}\n")
+            })
+            assertEquals(PlaybackStatus.Playing, app.radio.state.value.playback.status)
+            assertTrue("PCM did not advance in $phase", after.bytes > before.bytes)
+            assertEquals("AudioTrack underruns in $phase", before.underruns, after.underruns)
+        }
+        val checkpoint = "sdr6 home test ${SystemClock.elapsedRealtimeNanos()}"
+        app.module.usb.probeEvent(checkpoint)
+        val beforeHome = app.module.audioCounters
+        observe("visible", Lifecycle.State.RESUMED)
+        assertEquals("", shell("input keyevent KEYCODE_HOME").trim())
+        observe("background", Lifecycle.State.CREATED)
+        assertTrue(shell("am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
+            "-n ${context.packageName}/fm.heterodyne.app.MainActivity").contains("Status: ok"))
+        observe("returned", Lifecycle.State.RESUMED)
+        assertEquals("AudioTrack underruns across both transitions", beforeHome.underruns, app.module.audioCounters.underruns)
+        val journal = AtomicReference<String>()
+        app.diagnostics.readJournal { journal.set(it) }
+        compose.waitUntil(5_000) { journal.get() != null }
+        val changes = journal.get().substringAfter(checkpoint, "")
+        assertFalse("Playback restarted during Home/return", "Audio stop" in changes)
+        val events = changes.lineSequence().filter { "receiver=preflight EVENT sdr6 visibility=" in it }.toList()
+        assertEquals("Expected background and foreground visibility events after PCM continuity checks", 2, events.size)
+        assertTrue("visibility=background" in events[0])
+        assertTrue("visibility=foreground" in events[1])
+        for (event in events) {
+            assertTrue("state=Playing" in event)
+            for (counter in listOf("observedAtMs", "pcmBytes", "iqBlocks")) {
+                assertTrue("Missing or zero $counter in $event", Regex("\\b$counter=[1-9]\\d*\\b").containsMatchIn(event))
+            }
+            for (counter in listOf("underruns", "longPauses", "pcmQueued", "pcmDropped")) {
+                assertTrue("Missing counter $counter in $event", Regex("\\b$counter=\\d+\\b").containsMatchIn(event))
+            }
+            assertTrue("Missing focus snapshot in $event",
+                Regex("фокус=(granted|denied), громкость=\\d+\\.\\d+").containsMatchIn(event))
+        }
+        dispatch(RadioAction.Stop)
     }
 
     private fun startRadio() {

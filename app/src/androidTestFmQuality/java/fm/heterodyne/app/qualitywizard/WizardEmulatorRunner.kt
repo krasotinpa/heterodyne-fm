@@ -14,6 +14,10 @@ import fm.heterodyne.app.sdr.SdrReceiver
 import fm.heterodyne.app.test.EmulatorOnlyRunner
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class WizardEmulatorRunner : EmulatorOnlyRunner() {
     override fun applicationClass(className: String) = WizardEmulatorApplication::class.java.name
@@ -21,6 +25,19 @@ class WizardEmulatorRunner : EmulatorOnlyRunner() {
 
 class WizardEmulatorApplication : FmQualityApplication() {
     internal val transitions = AtomicInteger()
+    @Volatile internal var playReferenceTone = false
+    private val referenceTone: ByteArray by lazy {
+        // 1 kHz FM modulation, 30 kHz peak deviation at 240 ksample/s. One full modulation period.
+        val samples = 240
+        var phase = 0.0
+        ByteArray(samples * 2).also { period ->
+            for (sample in 0 until samples) {
+                phase += 2 * PI * 30_000 / 240_000 * sin(2 * PI * sample / samples)
+                period[2 * sample] = (127.5 + 110 * cos(phase)).roundToInt().toByte()
+                period[2 * sample + 1] = (127.5 + 110 * sin(phase)).roundToInt().toByte()
+            }
+        }
+    }
     private val moduleTransport = object : UsbTransport {
         private var cid = 27
         private var initial = true
@@ -83,9 +100,15 @@ class WizardEmulatorApplication : FmQualityApplication() {
         }
         override fun read(data: ByteArray): Long {
             SystemClock.sleep(34)
-            data.fill(126)
-            data[0] = 0
-            data[1] = -1
+            if (playReferenceTone) {
+                val period = referenceTone
+                val offset = ((sequence % period.size) * (data.size % period.size) % period.size).toInt()
+                for (index in data.indices) data[index] = period[(offset + index) % period.size]
+            } else {
+                data.fill(126)
+                data[0] = 0
+                data[1] = -1
+            }
             return sequence++
         }
         override fun close(connected: Boolean) = connected

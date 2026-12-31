@@ -56,6 +56,21 @@ class AndroidUsbAdapter(
     private val journalReader = Executors.newSingleThreadExecutor { task -> Thread(task, "JournalReader").apply { isDaemon = true } }
     // Probe worker only enqueues; persistent writes belong to AsyncDiagnosticLog. No USB operation.
     fun probeEvent(text: String) { log.event(text) }
+
+    internal fun logPlaybackVisibility(visible: Boolean) {
+        if (!playbackServiceActive) return
+        val selected = receiver as? MonoFmReceiver ?: return
+        if (selected.kind != SdrProfile.kind) return
+        val audio = selected.audioCounters
+        if (audio.state != AudioState.Starting && audio.state != AudioState.Playing) return
+        val observedAtMs = System.currentTimeMillis()
+        val visibility = if (visible) "foreground" else "background"
+        val pcm = selected.pcmDiagnostics()?.let {
+            "iqBlocks=${it.iqBlocks} pcmQueued=${it.queued.coerceAtLeast(0)} pcmDropped=${it.dropped}"
+        } ?: "pcm=unavailable"
+        log.event("sdr6 visibility=$visibility observedAtMs=$observedAtMs state=${audio.state} " +
+            "pcmBytes=${audio.bytes} underruns=${audio.underruns} longPauses=${audio.longPauses} $pcm ${focus.status}")
+    }
     fun readJournal(valid: () -> Boolean = { true }, done: (String) -> Unit) { journalReader.execute {
         if (!valid()) { done(""); return@execute }
         done(try { log.readTail(32768) } catch (_: Exception) { "Не удалось прочитать Журнал" })
@@ -702,6 +717,7 @@ private class MonoFmReceiver(private val control: Receiver, private val source: 
     }
     val rdsGroups get() = source.rds?.let { RdsGroupRate(it.accepted, it.possible) }
     override val audioCounters get() = playback.snapshot
+    fun pcmDiagnostics() = source.diagnostics()
     override fun playAudio() = !source.stopPending && playback.play()
     override fun stopAudio(): Boolean {
         val retry = source.stopPending
