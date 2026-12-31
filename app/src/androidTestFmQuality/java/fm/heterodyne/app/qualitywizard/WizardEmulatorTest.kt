@@ -258,10 +258,14 @@ class WizardEmulatorTest {
         assertTrue("visibility=foreground" in events[1])
         for (event in events) {
             assertTrue("state=Playing" in event)
-            assertTrue(Regex("observedAtMs=[1-9]\\d*").containsMatchIn(event))
-            assertTrue(Regex("iqBlocks=[1-9]\\d*").containsMatchIn(event))
-            assertTrue(Regex("pcmQueued=\\d+").containsMatchIn(event))
-            assertTrue(Regex("underruns=\\d+").containsMatchIn(event))
+            for (counter in listOf("observedAtMs", "pcmBytes", "iqBlocks")) {
+                assertTrue("Missing or zero $counter in $event", Regex("\\b$counter=[1-9]\\d*\\b").containsMatchIn(event))
+            }
+            for (counter in listOf("underruns", "longPauses", "pcmQueued", "pcmDropped")) {
+                assertTrue("Missing counter $counter in $event", Regex("\\b$counter=\\d+\\b").containsMatchIn(event))
+            }
+            assertTrue("Missing focus snapshot in $event",
+                Regex("фокус=(granted|denied), громкость=\\d+\\.\\d+").containsMatchIn(event))
         }
         dispatch(RadioAction.Stop)
     }
