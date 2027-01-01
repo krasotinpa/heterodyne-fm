@@ -73,8 +73,11 @@ class AsyncDiagnosticLog(
     override fun tx(frame: ByteArray) { val copy = frame.copyOf(); offer(Record(false) { it.tx(copy) }) }
     override fun rx(frame: ByteArray) { val copy = frame.copyOf(); offer(Record(true) { it.rx(copy) }) }
     override fun event(text: String) {
+        val message = if (BuildConfig.STAMP_PLAYBACK_EVENTS &&
+            (text.startsWith("focus ") || text.startsWith("Audio ") || text.startsWith("autostart ")))
+            "$text observedAtMs=${android.os.SystemClock.elapsedRealtime()}" else text
         val kind = eventKind()
-        offer(Record(false) { if (kind == null) it.event(text) else it.event(kind, text) })
+        offer(Record(false) { if (kind == null) it.event(message) else it.event(kind, message) })
     }
     fun buildVersion(version: String) = event("build=$version")
 

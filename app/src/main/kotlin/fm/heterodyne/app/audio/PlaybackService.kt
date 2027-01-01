@@ -28,6 +28,7 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         stations.updatePlaybackService(true)
+        (application as StationsApplication).playbackServiceChanged(true)
         wheel = WheelController(WheelScheduler { delay, action ->
             val currentReceiver = stations.currentReceiver()
             val task = Runnable {
@@ -91,6 +92,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         stations.updatePlaybackService(false)
+        (application as StationsApplication).playbackServiceChanged(false)
         destroyed = true
         wheel.close()
         session.isActive = false
