@@ -43,7 +43,10 @@ open class StationsApplication : Application() {
         RadioContent(radio, onToolsClosed = onToolsClosed)
     }
 
+    internal open fun beforeRadioOpen(reused: Boolean) = Unit
+    internal open fun radioScreenStarted() = Unit
     internal open fun radioScreenStopped() = Unit
+    internal open fun playbackServiceChanged(active: Boolean) = Unit
 
     override fun onCreate() {
         super.onCreate()

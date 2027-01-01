@@ -33,6 +33,7 @@ open class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedZip = intent.receiveLaunch(true) { reused ->
+            stations.beforeRadioOpen(reused)
             stations.module.openApplication(reused, intent.isManualMain())
         }
     }
@@ -51,6 +52,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        stations.radioScreenStarted()
         stations.radio.foreground(true)
         drivingMonitor.start()
         drivingHandler.post(drivingTick)
@@ -82,6 +84,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val stations = application as StationsApplication
         sharedZip = intent.receiveLaunch(savedInstanceState != null) { reused ->
+            stations.beforeRadioOpen(reused)
             stations.module.openApplication(reused, savedInstanceState == null && intent.isManualMain())
         }
             ?.takeIf { savedInstanceState == null }

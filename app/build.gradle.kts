@@ -32,7 +32,7 @@ val verifyBundledCatalog by tasks.registering {
 tasks.named("preBuild").configure { dependsOn(verifyBundledCatalog) }
 
 val testedVariant = providers.gradleProperty("heterodyne.testBuildType").getOrElse("debug").also {
-    require(it in listOf("debug", "preflight", "fmQuality", "sdrDiagnostics"))
+    require(it in listOf("debug", "preflight", "fmQuality", "sdrDiagnostics", "bluetoothDiagnostics"))
 }
 
 android {
@@ -50,6 +50,7 @@ android {
         val freeEdition = providers.gradleProperty("heterodyne.edition").orNull == "FREE"
         buildConfigField("boolean", "FREE_EDITION", freeEdition.toString())
         buildConfigField("boolean", "SDR_AUDIO_DIAGNOSTICS", "false")
+        buildConfigField("boolean", "STAMP_PLAYBACK_EVENTS", "false")
         testInstrumentationRunner = when (testedVariant) {
             "fmQuality" -> "fm.heterodyne.app.qualitywizard.WizardEmulatorRunner"
             "sdrDiagnostics" -> "fm.heterodyne.app.test.SdrDiagnosticsEmulatorRunner"
@@ -71,6 +72,14 @@ android {
         create("fmQuality") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".fmquality"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
+        }
+        create("bluetoothDiagnostics") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".btdiagnostics"
+            buildConfigField("boolean", "STAMP_PLAYBACK_EVENTS", "true")
+            versionNameSuffix = "-bt420"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "debug"
         }
@@ -98,6 +107,7 @@ android {
     for (variant in listOf("gpsCheck", "preflight")) {
         sourceSets.getByName(variant).kotlin.srcDir("src/synthetic/kotlin")
     }
+    sourceSets.maybeCreate("testBluetoothDiagnostics").kotlin.srcDir("src/synthetic/kotlin")
 
     // The recorded RDS subcarrier is packaged only in the preflight instrumentation APK.
     sourceSets.maybeCreate("androidTestPreflight").apply {
@@ -129,7 +139,7 @@ kotlin {
 }
 
 // AGP 9 otherwise creates unit tests only for testBuildType (normally debug).
-for (variant in listOf("preflight", "fmQuality")) {
+for (variant in listOf("preflight", "fmQuality", "bluetoothDiagnostics")) {
     androidComponents.beforeVariants(androidComponents.selector().withBuildType(variant)) {
         it.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
     }
@@ -148,6 +158,7 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     "preflightImplementation"(libs.compose.ui.test.manifest)
     "fmQualityImplementation"(libs.compose.ui.test.manifest)
+    "bluetoothDiagnosticsImplementation"(libs.compose.ui.test.manifest)
     "sdrDiagnosticsImplementation"(libs.compose.ui.test.manifest)
     testImplementation(libs.junit)
     testImplementation(testFixtures(project(":ui-contract")))
