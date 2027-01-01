@@ -96,6 +96,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
     val selection = screen.activeSelectionName
     val entries = screen.selections.firstOrNull { it.name == selection }?.entries.orEmpty()
     val transition = state.tuning
+    // Reception updates must not restart a held loupe gesture or the seek timer.
+    val controlTuning = transition.copy(reception = null)
     val confirmed = transition.confirmed
     val displayed = confirmed ?: transition.saved
     val catalogName = screen.catalog.firstOrNull { it.frequencyKhz == displayed?.frequencyKhz }?.name?.takeIf { it.isNotBlank() }
@@ -376,7 +378,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                                 SearchKeyFace(enabled, connected && transition.phase == TuningPhase.Seeking,
                                     large, wideScale, Modifier.fillMaxSize()) {
                                     for (direction in listOf(Direction.Down, Direction.Up)) {
-                                        SeekControl(direction, transition, connected, enabled, { send(RadioAction.Seek(direction)) },
+                                        SeekControl(direction, controlTuning, connected, enabled, { send(RadioAction.Seek(direction)) },
                                             Modifier.weight(1f).fillMaxHeight(), wideScale)
                                     }
                                 }
@@ -395,7 +397,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     verticalArrangement = Arrangement.spacedBy(spacing)) {
                     Box(Modifier.fillMaxWidth().height(scaleHeight).zIndex(1f)) {
                         Spacer(Modifier.fillMaxWidth().height(spacing).offset(y = -spacing).testTag("spectrum-reserved"))
-                        BandScale(screen.catalog, entries, transition, height = scaleHeight,
+                        BandScale(screen.catalog, entries, controlTuning, height = scaleHeight,
                             loupeEnabled = canSelect && transition.phase in listOf(TuningPhase.Idle, TuningPhase.SeekIncomplete)
                                 && transition.targetKhz == null && screen.dataIssue !in listOf(DataIssue.LoadFailed, DataIssue.SaveFailed),
                             windowWidth = windowWidth, select = ::selectCatalog, playing = playing,
