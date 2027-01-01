@@ -53,6 +53,7 @@ sealed interface SelectionEdit {
 }
 
 sealed interface SettingChange {
+    data class ShowReception(val enabled: Boolean) : SettingChange
     data class Theme(val value: ThemeChoice) : SettingChange
     data class PaletteChoice(val value: Palette) : SettingChange
     data class ParkLabel(val show: Boolean) : SettingChange

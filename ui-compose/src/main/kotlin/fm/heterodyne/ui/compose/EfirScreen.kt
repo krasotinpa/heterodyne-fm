@@ -2,6 +2,7 @@ package fm.heterodyne.ui.compose
 
 import fm.heterodyne.ui.contract.*
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
@@ -95,6 +96,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
     val selection = screen.activeSelectionName
     val entries = screen.selections.firstOrNull { it.name == selection }?.entries.orEmpty()
     val transition = state.tuning
+    // Reception updates must not restart a held loupe gesture or the seek timer.
+    val controlTuning = transition.copy(reception = null)
     val confirmed = transition.confirmed
     val displayed = confirmed ?: transition.saved
     val catalogName = screen.catalog.firstOrNull { it.frequencyKhz == displayed?.frequencyKhz }?.name?.takeIf { it.isNotBlank() }
@@ -221,8 +224,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         // Keep a useful text column before giving spare width to the sticker.
         val reserve = preferredReserve.coerceAtMost(free - 160.dp)
             .takeIf { it >= 193.dp && !large && reason == null && actionError == null } ?: 0.dp
-        val statusWidth = with(density) { textMeasurer.measure(status, statusStyle, maxLines = 1).size.width.toDp() }
-        val separateStatus = statusWidth > free - reserve
+        val statusSizePx = textMeasurer.measure(status, statusStyle, maxLines = 1).size
+        val separateStatus = with(density) { statusSizePx.width.toDp() } > free - reserve
         val topHeight = maxOf(
             if (short) 98.dp else if (compact) 100.dp else panelDp(117),
             keyHeight + if (state.diagnostics.developerEnabled) 34.dp else 8.dp,
@@ -281,7 +284,10 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                 }) {
                 Row(Modifier.fillMaxSize().padding(horizontal = headerSidePadding),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(titleGap)) {
-                    val frequencySize = (when {
+                    val signalLevel = Feature.SignalLevel in state.receiver.features
+                    val hasIndicator = signalLevel || Feature.FmQuality in state.receiver.features
+                    val statusHeight = if (separateStatus) with(density) { statusSizePx.height.toDp() } else 0.dp
+                    val preferredSize = (when {
                         narrow -> (windowWidth * .065f).coerceIn(26f, 52f)
                         large && separateStatus -> if (compact) 66f else 82f
                         compact -> 62f
@@ -289,22 +295,39 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     }) * wideScale
                     val textOffset = if (separateStatus) (-14 * wideScale).dp else 0.dp
                     val frequencyInk = if (faded) colors["disabledText"] else colors["readout"]
-                    Row(Modifier.width(readoutWidth).offset(y = textOffset),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp * wideScale)) {
-                        BasicText(displayed?.frequencyKhz?.let(::frequencyText) ?: "—",
-                            Modifier.testTag("efir-frequency").alignByBaseline(), maxLines = 1,
-                            style = designTextStyle("freq", frequencyInk)
-                                .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-.065f).em,
-                                    shadow = if (!faded && colors.theme == ResolvedTheme.Dark) {
-                                        Shadow(Color(0x44F6A12B), blurRadius = with(density) { 16.dp.toPx() })
-                                    } else null))
-                        if (displayed != null) {
-                            BasicText("МГц", Modifier.alignByBaseline(), maxLines = 1,
-                                style = designTextStyle("efirStatus",
-                                    frequencyInk)
-                                    .copy(fontSize = ((if (narrow) 15f else if (compact) 19f else 23f) * wideScale).sp,
-                                        lineHeight = (26f * wideScale).sp, fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-.04f).em))
+                    val digits = displayed?.frequencyKhz?.let(::frequencyText) ?: "—"
+                    val readout = designTextStyle("freq", frequencyInk)
+                        .copy(fontSize = preferredSize.sp, lineHeight = preferredSize.sp)
+                    // Measure the actual line before reserving the gap, segments and status clearance.
+                    val frequencySize = if (hasIndicator) with(density) {
+                        val height = textMeasurer.measure(digits, readout, maxLines = 1).size.height
+                        val availableHeight = (topHeight - statusHeight - 16.dp * wideScale).toPx()
+                        preferredSize * (availableHeight / height).coerceIn(.4f, 1f)
+                    } else preferredSize
+                    Column(Modifier.width(readoutWidth).offset(y = if (hasIndicator) -statusHeight / 2 else textOffset)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp * wideScale)) {
+                            BasicText(digits,
+                                Modifier.testTag("efir-frequency").alignByBaseline(), maxLines = 1,
+                                style = readout.copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-.065f).em,
+                                        shadow = if (!faded && colors.theme == ResolvedTheme.Dark) {
+                                            Shadow(Color(0x44F6A12B), blurRadius = with(density) { 16.dp.toPx() })
+                                        } else null))
+                            if (displayed != null) {
+                                BasicText("МГц", Modifier.alignByBaseline(), maxLines = 1,
+                                    style = designTextStyle("efirStatus",
+                                        frequencyInk)
+                                        .copy(fontSize = ((if (narrow) 15f else if (compact) 19f else 23f) * wideScale).sp,
+                                            lineHeight = (26f * wideScale).sp, fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-.04f).em))
+                            }
+                        }
+                        if (hasIndicator) {
+                            val level = transition.reception?.level?.takeIf {
+                                state.settings.showReception && connected && confirmed != null &&
+                                    transition.targetKhz == null && transition.phase != TuningPhase.Seeking
+                            }
+                            Spacer(Modifier.height(7.dp * wideScale))
+                            ReceptionIndicator(level, if (signalLevel) "Уровень сигнала" else "Качество приёма", wideScale)
                         }
                     }
                     Column(Modifier.weight(1f).offset(y = textOffset)
@@ -355,7 +378,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                                 SearchKeyFace(enabled, connected && transition.phase == TuningPhase.Seeking,
                                     large, wideScale, Modifier.fillMaxSize()) {
                                     for (direction in listOf(Direction.Down, Direction.Up)) {
-                                        SeekControl(direction, transition, connected, enabled, { send(RadioAction.Seek(direction)) },
+                                        SeekControl(direction, controlTuning, connected, enabled, { send(RadioAction.Seek(direction)) },
                                             Modifier.weight(1f).fillMaxHeight(), wideScale)
                                     }
                                 }
@@ -374,7 +397,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     verticalArrangement = Arrangement.spacedBy(spacing)) {
                     Box(Modifier.fillMaxWidth().height(scaleHeight).zIndex(1f)) {
                         Spacer(Modifier.fillMaxWidth().height(spacing).offset(y = -spacing).testTag("spectrum-reserved"))
-                        BandScale(screen.catalog, entries, transition, height = scaleHeight,
+                        BandScale(screen.catalog, entries, controlTuning, height = scaleHeight,
                             loupeEnabled = canSelect && transition.phase in listOf(TuningPhase.Idle, TuningPhase.SeekIncomplete)
                                 && transition.targetKhz == null && screen.dataIssue !in listOf(DataIssue.LoadFailed, DataIssue.SaveFailed),
                             windowWidth = windowWidth, select = ::selectCatalog, playing = playing,
@@ -476,6 +499,26 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
 private const val STATION_NAME_PAUSE_MS = 3_000
 private const val STATION_NAME_SCROLL_MS = 18_000
 private const val STATION_NAME_CYCLE_MS = STATION_NAME_SCROLL_MS + 2 * STATION_NAME_PAUSE_MS
+
+@Composable
+private fun ReceptionIndicator(level: Int?, label: String, scale: Float) {
+    val size = Modifier.fillMaxWidth().height(6.dp * scale)
+    if (level == null) {
+        Spacer(size)
+        return
+    }
+    val colors = LocalAppearanceColors.current
+    val accent = colors["accent"]
+    val muted = androidx.compose.ui.graphics.lerp(colors["bg"], accent, .22f)
+    Canvas(size.testTag("efir-reception").semantics { contentDescription = "$label · $level из 10" }) {
+        val gap = minOf((4.dp * scale).toPx(), this.size.width / 20)
+        val width = (this.size.width - gap * 9) / 10
+        repeat(10) { index ->
+            drawRoundRect(if (index < level) accent else muted, Offset(index * (width + gap), 0f),
+                Size(width, this.size.height), CornerRadius((2.dp * scale).toPx()))
+        }
+    }
+}
 
 @Composable
 private fun StationName(name: String, style: TextStyle) {

@@ -1,6 +1,7 @@
 package fm.heterodyne.app.sdr
 
 import fm.heterodyne.app.Journal
+import fm.heterodyne.app.quality.FmReceptionQualityTest.Companion.signal
 import fm.heterodyne.app.audio.AudioFocusLease
 import fm.heterodyne.app.module.*
 import fm.heterodyne.app.receiver.ReceiverProfiles
@@ -49,7 +50,7 @@ class SdrReceiverTest {
     private var duringOpen: (AtomicBoolean) -> Unit = {}
     private var duringClose: () -> Unit = {}
     private var duringCurrent: () -> Unit = {}
-    private var read: () -> Long = { -1 }
+    private var read: (ByteArray) -> Long = { -1 }
     private val usb = object : SdrBackend {
         override fun current(deviceId: String): Boolean {
             duringCurrent()
@@ -64,7 +65,7 @@ class SdrReceiverTest {
             calls.add("tune $frequencyKhz")
             return tuned
         }
-        override fun read(data: ByteArray): Long = read.invoke()
+        override fun read(data: ByteArray): Long = read.invoke(data)
         override fun close(connected: Boolean): Boolean {
             calls.add("close $connected")
             duringClose()
@@ -147,6 +148,65 @@ class SdrReceiverTest {
         assertEquals(listOf("open 87500", "tune 108000", "tune 87500", "tune 87500", "tune 90300", "close false"), calls)
     }
 
+    @Test fun qualityFailureKeepsTheIqReaderAliveButAnAudioFailureStillStopsIt() {
+        var failClock = true
+        val control = SdrReceiver(usb, journal::event, {
+            if (failClock) {
+                failClock = false
+                throw IllegalStateException("Quality clock unavailable")
+            }
+            now
+        })
+        control.found(profile)
+        control.permissionResult(checkNotNull(control.requestPermission()), true)
+        assertTrue(control.preparePlayback(90300))
+        var sequence = 0L
+        read = { sequence++ }
+        val failed = CountDownLatch(1)
+        var delivered = 0
+        control.startTunedIq(240000, { _, _, _ ->
+            if (++delivered == 3) throw IllegalStateException("Audio failed")
+        }, failed::countDown)
+        try {
+            assertTrue(failed.await(2, TimeUnit.SECONDS))
+        } finally { control.stopIq() }
+        assertFalse(failClock)
+        assertEquals(3, delivered)
+        assertNull(control.reception)
+        assertEquals(listOf("open 90300", "close false"), calls)
+    }
+
+    @Test fun liveQualityNeverStartsReadsOrAddsTuningAndDisappearsOnRetuneAndStop() {
+        connect()
+        assertTrue(radio.capabilities.fmQuality)
+        assertNull(radio.reception)
+        assertTrue(calls.isEmpty())
+        val raw = signal()
+        var sequence = 0L
+        read = { block ->
+            val start = (sequence * block.size % raw.size).toInt()
+            val n = minOf(block.size, raw.size - start)
+            raw.copyInto(block, 0, start, start + n)
+            raw.copyInto(block, n, 0, block.size - n)
+            Thread.sleep(3)
+            sequence++
+        }
+        assertTrue(radio.preparePlayback(90300))
+        val first = CountDownLatch(1)
+        val next = CountDownLatch(1)
+        radio.startTunedIq(240000, { epoch, _, _ ->
+            if (radio.reception?.level == 10) (if (epoch == 1L) first else next).countDown()
+        }, { fail("Unexpected read failure") })
+        try {
+            assertTrue(first.await(3, TimeUnit.SECONDS))
+            assertEquals(TuneResult.Sent, radio.select(Band.FM, 107900))
+            assertNull(radio.reception)
+            assertTrue(next.await(3, TimeUnit.SECONDS))
+        } finally { radio.stopIq() }
+        assertNull(radio.reception)
+        assertEquals(listOf("open 90300", "tune 107900", "close true"), calls)
+    }
+
     @Test fun measurementStartsAtConfirmedTuningAndStopsBeforeSequenceGap() {
         connect()
         assertEquals(TuneResult.Sent, radio.select(Band.FM, 90200))
@@ -195,7 +255,7 @@ class SdrReceiverTest {
         assertEquals(TuneResult.IncompatibleState, radio.observeTune(90300, { true }, null, sourceKhz = 90200))
         assertEquals(TuneResult.Sent, radio.select(Band.FM, 90200))
         val sequence = java.util.concurrent.atomic.AtomicLong()
-        read = sequence::getAndIncrement
+        read = { sequence.getAndIncrement() }
         radio.startTunedIq(240_000, { _, _, _ -> }, {})
         try {
             assertEquals(TuneResult.IncompatibleState, radio.observeTune(90300, { true }, null, sourceKhz = 90100))

@@ -43,6 +43,7 @@ internal class ScriptedRadioUi(
             Scenario.Seek -> act(RadioAction.Seek(Direction.Up))
             Scenario.NoReply -> act(RadioAction.Seek(Direction.Down))
             Scenario.Focus -> act(RadioAction.Start)
+            Scenario.ModuleSignal -> signal(8, 6)
             else -> Unit
         }
     }
@@ -89,8 +90,15 @@ internal class ScriptedRadioUi(
 
     private fun tune(khz: Int) {
         operationStarted = clock.markNow()
-        publish(current.copy(tuning = current.tuning.copy(targetKhz = khz, phase = TuningPhase.Idle, pause = null, rds = null),
+        publish(current.copy(tuning = current.tuning.copy(targetKhz = khz, phase = TuningPhase.Idle, pause = null, rds = null, reception = null),
             playback = PlaybackView(PlaybackStatus.Playing, scenarioFocus)))
+    }
+
+    fun signal(level: Int, raw: Int) {
+        val tuning = current.tuning
+        if (tuning.confirmed == null || tuning.targetKhz != null || tuning.phase != TuningPhase.Idle) return
+        publish(current.copy(tuning = tuning.copy(reception =
+            ReceptionView(level, null, 0, clock.markNow() + 5_001.milliseconds, raw))))
     }
 
     fun advanceBy(millis: Long) {
@@ -107,6 +115,11 @@ internal class ScriptedRadioUi(
             }
             tuning.phase == TuningPhase.Seeking && elapsed >= seekLimitMillis ->
                 tuning.copy(phase = TuningPhase.SeekIncomplete, pause = null)
+            tuning.reception != null -> {
+                val sample = requireNotNull(tuning.reception)
+                val age = (5_001.milliseconds + sample.deadline.elapsedNow()).inWholeSeconds.toInt()
+                tuning.copy(reception = sample.takeIf { it.deadline.hasNotPassedNow() }?.copy(ageSeconds = age))
+            }
             target == null -> return
             scenario != Scenario.TuneTimeout && elapsed >= REPLY_MILLIS -> {
                 val station = StationView(target, current.stations.catalog.find { it.frequencyKhz == target }?.name)
@@ -213,7 +226,7 @@ internal class ScriptedRadioUi(
                 operationStarted = clock.markNow()
                 seekLimitMillis = requireNotNull(current.settings.seekLimitSeconds) * 1000L
                 val pause = CommandPauseView(PauseKind.Seek, action.direction, 5000, operationStarted + 5000.milliseconds)
-                publish(current.copy(tuning = current.tuning.copy(phase = TuningPhase.Seeking, pause = pause, rds = null)))
+                publish(current.copy(tuning = current.tuning.copy(phase = TuningPhase.Seeking, pause = pause, rds = null, reception = null)))
             }
             is RadioAction.TuneFrequency -> {
                 if (action.frequencyKhz !in 87500..108000 || action.frequencyKhz % 100 != 0)
@@ -299,6 +312,7 @@ internal class ScriptedRadioUi(
                     is SettingChange.ParkLabel -> settings.copy(parkShowLabel = change.show)
                     is SettingChange.ParkIcon -> settings.copy(parkLargeIcon = change.large)
                     is SettingChange.Marker -> settings.copy(scaleMarker = change.value)
+                    is SettingChange.ShowReception -> settings.copy(showReception = change.enabled)
                     is SettingChange.Autostart -> settings.copy(autostart = change.enabled)
                     is SettingChange.SeekLimit -> {
                         if (settings.seekLimitSeconds == null || change.seconds !in 10..60 || change.seconds % 5 != 0)

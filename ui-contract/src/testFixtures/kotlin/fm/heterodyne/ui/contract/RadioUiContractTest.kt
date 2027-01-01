@@ -13,6 +13,16 @@ abstract class RadioUiContractTest {
     protected abstract fun detachBeforeReply()
     protected abstract fun advance(millis: Long)
 
+    @Test fun receptionSwitchIsOnByDefaultAndChangesOnlyTheDisplayPreference() = runBlocking {
+        val radio = openRadio()
+        radio.dispatch(RadioAction.EnterParking)
+        val before = radio.state.value
+        assertTrue(before.settings.showReception)
+        assertEquals(Admission.Accepted, radio.dispatch(RadioAction.ChangeSetting(SettingChange.ShowReception(false))))
+        settle()
+        assertEquals(before.copy(settings = before.settings.copy(showReception = false)), radio.state.value)
+    }
+
     @Test fun defaultAllowsParkingAndSeekWithoutSuppressingMotion() = runBlocking {
         val radio = openRadio()
         startMoving()

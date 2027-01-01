@@ -27,6 +27,7 @@ internal class RadioSettings(private val context: Context) {
     private val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
     var gpsLock = gps.getLong("enabled-for-install", -1L) == installed
         private set
+    private val reception = prefs("reception")
     private val rds = prefs("rds")
     private var psDisplay = PsDisplay.entries.firstOrNull { it.name == rds.getString("ps-display", null) } ?: PsDisplay.Hidden
     private val start = AutostartPreferences(prefs("autostart"))
@@ -38,7 +39,8 @@ internal class RadioSettings(private val context: Context) {
         return SettingsView(ThemeChoice.valueOf(appearance.theme.name),
             ResolvedTheme.valueOf(resolveTheme(appearance.theme, night).name), Palette.valueOf(appearance.palette.name),
             park.showLabel, park.largeIcon, ScaleMarker.valueOf(marker.marker.name), start.enabled,
-            seek.seconds.takeIf { module }, SignalChoice.valueOf(signal.method.name).takeIf { module }, psDisplay, gpsLock)
+            seek.seconds.takeIf { module }, SignalChoice.valueOf(signal.method.name).takeIf { module }, psDisplay, gpsLock,
+            reception.getBoolean("show", true))
     }
     fun apply(change: SettingChange, selectReceiver: (ReceiverId) -> Unit) {
         when (change) {
@@ -55,6 +57,7 @@ internal class RadioSettings(private val context: Context) {
                 rds.edit().putString("ps-display", change.value.name).apply()
             }
             is SettingChange.Marker -> marker.selectMarker(enumValueOf(change.value.name))
+            is SettingChange.ShowReception -> reception.edit().putBoolean("show", change.enabled).apply()
             is SettingChange.Autostart -> start.selectEnabled(change.enabled)
             is SettingChange.SeekLimit -> seek.selectSeconds(change.seconds)
             is SettingChange.TransitionSignal -> signal.selectMethod(enumValueOf(change.value.name))

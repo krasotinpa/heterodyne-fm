@@ -49,6 +49,14 @@ internal enum class Scenario(val title: String, vararg val cues: Cue) {
         Cue("Передать RDS") { showComparisonRds(comparisonRds) },
         Cue("Нет ответа от приёмника") { simulateNoReply() }),
     Themes("Светлая и тёмная Темы", Cue("Тёмная тема") { theme(ThemeChoice.Dark) }),
+    ModuleSignal("Уровень сигнала Модуля",
+        Cue("Второй кадр · 0", 2_000) { signal(0, 0) },
+        Cue("Третий кадр · 6", 4_000) { signal(8, 6) },
+        Cue("Ещё один кадр · 6", 6_000) { signal(8, 6) },
+        Cue("Скачок · 0", 8_000) { signal(8, 0) },
+        Cue("Снова 0", 10_000) { signal(0, 0) },
+        Cue("Больше 5 с без данных", 15_001),
+        Cue("Возврат · 6", 16_000) { signal(8, 6) }),
 }
 
 private val comparisonRds = RdsTextView("MAYAK FM",
@@ -99,7 +107,12 @@ internal fun initialSnapshot(scenario: Scenario): RadioUiState {
         StationView(87900, "Like FM"), StationView(88300, "Ретро FM"), StationView(88700, "Юмор FM"))
     return RadioUiState(
         if (inParking) ScreenMode.Parking else ScreenMode.Efir, moving = scenario == Scenario.RdsComparison, ReceiverView(selected.id, profiles, Connection.Observing,
-            if (stickerScene) setOf(Feature.Rds, Feature.Seek) else if (rdsScenario) setOf(Feature.Rds) else setOf(Feature.Seek)),
+            when {
+                scenario == Scenario.ModuleSignal -> setOf(Feature.SignalLevel, Feature.Seek)
+                stickerScene -> setOf(Feature.Rds, Feature.Seek)
+                rdsScenario -> setOf(Feature.Rds)
+                else -> setOf(Feature.Seek)
+            }),
         TuningView(if (stickerScene) mayak else first, null, if (stickerScene) mayak else first, TuningPhase.Idle, null, null, when (scenario) {
             Scenario.Rds -> RdsTextView("MAYAK FM", "Концерт")
             Scenario.RdsComparison -> comparisonRds

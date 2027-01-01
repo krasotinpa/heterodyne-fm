@@ -225,6 +225,8 @@ internal fun ParkingScreen(state: RadioUiState, onToolsClosed: () -> Unit = {}, 
                         receiver.availableProfiles.firstOrNull { it.id == receiver.selected }?.let {
                             ParkingNote("${it.displayName} · ${receiver.connectionTitle}")
                         }
+                        SettingsSwitch("Показывать индикатор приёма", settings.showReception, canSet,
+                            Modifier.testTag("reception-switch")) { setting(SettingChange.ShowReception(it)) }
                         SettingsSwitch("Играть последнюю Станцию при запуске", settings.autostart, canSet,
                             Modifier.testTag("autostart-switch")) { setting(SettingChange.Autostart(it)) }
                         val selectedReceiver = receiver.availableProfiles.firstOrNull { it.id == receiver.selected }

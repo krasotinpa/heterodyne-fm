@@ -3,6 +3,7 @@ package fm.heterodyne.app
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import fm.heterodyne.ui.compose.RadioContent
+import fm.heterodyne.app.module.signalFrame
 import android.app.Application
 import fm.heterodyne.ui.contract.*
 import org.junit.Assert.*
@@ -16,6 +17,56 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class ApplicationAdapterTest : AdapterFixture() {
     @org.junit.After fun tearDown() = close()
+
+    @Test fun moduleSignalWaitsForCurrentFrequencyAcrossStepsAndSeekTimeout() {
+        connect()
+        fun report(raw: Int) {
+            transport.enqueueReceived(signalFrame(raw))
+            poll(); idleMain()
+        }
+        receive(28)
+        report(6)
+        assertEquals(8, radio.state.value.tuning.reception?.level)
+        assertEquals(Admission.Accepted, send(RadioAction.Step(Direction.Up)))
+        drainWorker(); idleMain()
+        assertNull(radio.state.value.tuning.reception)
+        receive(29)
+        report(3)
+        assertEquals(5, radio.state.value.tuning.reception?.level)
+        assertEquals(Admission.Accepted, send(RadioAction.Seek(Direction.Up)))
+        drainWorker(); idleMain()
+        assertNull(radio.state.value.tuning.reception)
+        report(1)
+        assertNull(radio.state.value.tuning.reception)
+        shadowOf(main.looper).idleFor(java.time.Duration.ofSeconds(20))
+        receive(30)
+        report(0)
+        assertEquals(TuningPhase.SeekIncomplete, radio.state.value.tuning.phase)
+        assertEquals(90500, radio.state.value.tuning.confirmed?.frequencyKhz)
+        assertEquals(0, radio.state.value.tuning.reception?.level)
+        assertEquals(2, transport.sendCount)
+        assertEquals(0, starts)
+    }
+
+    @Test fun moduleSignalIsIndependentOfAudioAndExpiresWithoutAnotherUsbRead() {
+        connect()
+        receive(28)
+        idleMain()
+        assertTrue(radio.state.value.settings.showReception)
+        assertNull(radio.state.value.tuning.reception)
+        transport.enqueueReceived(signalFrame(6) + signalFrame(6) + signalFrame(0))
+        poll(); idleMain()
+        assertTrue(Feature.SignalLevel in radio.state.value.receiver.features)
+        assertEquals(8, radio.state.value.tuning.reception?.level)
+        assertEquals(0, radio.state.value.tuning.reception?.rawByte7)
+        assertNull(radio.state.value.tuning.reception?.snrDb)
+        shadowOf(main.looper).idleFor(java.time.Duration.ofSeconds(5))
+        assertEquals(5, radio.state.value.tuning.reception?.ageSeconds)
+        shadowOf(main.looper).idleFor(java.time.Duration.ofMillis(1))
+        assertNull(radio.state.value.tuning.reception)
+        assertEquals(0, starts)
+        assertEquals(0, transport.sendCount)
+    }
 
     private fun sharedZip(revision: String = "2026-11-30") =
         fm.heterodyne.app.stations.catalogFixtureReader(revision).read("catalog-full-$revision.zip")
