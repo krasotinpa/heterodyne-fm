@@ -15,6 +15,7 @@ import fm.heterodyne.app.module.ConnectionState
 import fm.heterodyne.app.module.TransitionSnapshot
 import fm.heterodyne.app.module.TransitionState
 import fm.heterodyne.app.module.DeviceProfile
+import fm.heterodyne.app.module.signalFrame
 import fm.heterodyne.app.receiver.FakeReceiver
 import fm.heterodyne.app.receiver.Receiver
 import fm.heterodyne.app.receiver.ReceiverCapabilities
@@ -165,6 +166,10 @@ class SdrConnectionTest {
             otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {
             try {
                 connect()
+                receive(28)
+                transport.enqueueReceived(signalFrame(6) + signalFrame(6))
+                poll(); idleMain()
+                assertEquals(8, radio.state.value.tuning.reception?.level)
                 send(RadioAction.EnterParking)
                 assertEquals(Admission.Accepted, send(choose()))
                 drainWorker(); idleMain()
@@ -190,6 +195,11 @@ class SdrConnectionTest {
                 assertNull(radio.state.value.tuning.reception)
                 assertFalse(Feature.FmQuality in radio.state.value.receiver.features)
                 assertFalse(radio.state.value.settings.showReception)
+                receive(28)
+                transport.enqueueReceived(signalFrame(0))
+                poll(); idleMain()
+                assertEquals(0, radio.state.value.tuning.reception?.level)
+                assertEquals(0, transport.sendCount)
                 assertEquals(0, starts)
                 assertTrue(fake.selected.isEmpty())
             } finally { close() }

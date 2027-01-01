@@ -57,14 +57,16 @@ class EfirScreenTest {
         val tune = tuning(confirmed = station(90300, "Радио")).copy(reception = ReceptionView(7, null, 0, receptionDeadline))
         val radio = sampleRadio(stations, tune, features = setOf(Feature.FmQuality), playing = true)
         val theme = mutableStateOf(ResolvedTheme.Dark)
+        val features = mutableStateOf(radio.receiver.features)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
-                RadioSnapshot(radio.copy(settings = radio.settings.copy(resolvedTheme = theme.value)),
+                RadioSnapshot(radio.copy(receiver = radio.receiver.copy(features = features.value),
+                    settings = radio.settings.copy(resolvedTheme = theme.value)),
                     {}, Modifier.requiredSize(935.dp, 493.dp))
             }
         }
-        for (mode in ResolvedTheme.entries) {
-            compose.runOnIdle { theme.value = mode }
+        for (mode in ResolvedTheme.entries) for (profile in listOf(setOf(Feature.FmQuality), setOf(Feature.SignalLevel, Feature.Seek))) {
+            compose.runOnIdle { theme.value = mode; features.value = profile }
             val scale = compose.onNodeWithTag("efir-reception").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val status = compose.onNodeWithTag("efir-status").assertTextContains(city, substring = true)
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -111,7 +113,19 @@ class EfirScreenTest {
         scale.assertContentDescriptionEquals("Качество приёма · 0 из 10")
         assertEquals(box, scale.fetchSemanticsNode().boundsInRoot)
         assertEquals(List(10) { pixels.last() }, segments())
+        val module = radio.copy(receiver = radio.receiver.copy(features = setOf(Feature.SignalLevel, Feature.Seek)))
+        compose.runOnIdle { current.value = module.copy(tuning = tune.copy(reception = ReceptionView(0, null, 0, receptionDeadline, 0))) }
+        scale.assertIsDisplayed().assertHasNoClickAction().assertContentDescriptionEquals("Уровень сигнала · 0 из 10")
+        assertEquals(box, scale.fetchSemanticsNode().boundsInRoot)
+        assertEquals(List(10) { pixels.last() }, segments())
+        compose.runOnIdle { current.value = module.copy(tuning = tune.copy(reception = ReceptionView(8, null, 0, receptionDeadline, 6))) }
+        scale.assertContentDescriptionEquals("Уровень сигнала · 8 из 10")
+        assertEquals(List(8) { pixels.first() } + List(2) { pixels.last() }, segments())
         for (hidden in listOf(
+            module.copy(settings = module.settings.copy(showReception = false)),
+            module.copy(tuning = tune.copy(reception = null)),
+            module.copy(tuning = tune.copy(phase = TuningPhase.Seeking)),
+            module.copy(receiver = module.receiver.copy(connection = Connection.Disconnected)),
             radio.copy(settings = radio.settings.copy(showReception = false)),
             radio.copy(tuning = tune.copy(reception = null)),
             radio.copy(tuning = tune.copy(phase = TuningPhase.Seeking)),

@@ -460,7 +460,7 @@ class AndroidUsbAdapter(
                 audio.receive()
                 if (audio.moduleDetached) controller.deviceId?.let { moduleGone(it) }
                 controller.receive()
-                if (controller.capabilities.rds) publishSelection()
+                if (controller.capabilities.rds || controller.reception != published?.reception) publishSelection()
             } else {
                 (receiver as? MonoFmReceiver)?.playback?.receive()
                 if (activeDeviceId != null && selectedSdr()?.state == ConnectionState.Disconnected) receiverError()
@@ -586,14 +586,17 @@ class AndroidUsbAdapter(
         val connection = selected?.state ?: ConnectionState.Disconnected
         val snapshot = selected?.snapshot?.takeIf { connection == ConnectionState.Observing }
             ?: TransitionSnapshot(TransitionState.Disconnected, null, null)
+        val settled = snapshot.state == TransitionState.Idle || snapshot.state == TransitionState.CommandPause
         val rds = if (selected?.capabilities?.rds == true && snapshot.confirmed?.band == Band.FM &&
-            snapshot.target == null && (snapshot.state == TransitionState.Idle || snapshot.state == TransitionState.CommandPause)) {
+            snapshot.target == null && settled) {
             selected.rds?.takeIf { it.frequencyKhz == snapshot.confirmed.frequencyKhz &&
                 android.os.SystemClock.elapsedRealtime() - it.lastGroupMillis in 0 until ReceiverRds.TIMEOUT_MILLIS
             }?.let { RdsTextView(it.ps, it.radioText) }
         } else null
-        val reception = if (selected?.capabilities?.fmQuality == true && snapshot.confirmed?.band == Band.FM &&
-            snapshot.target == null && (snapshot.state == TransitionState.Idle || snapshot.state == TransitionState.CommandPause))
+        // A late FM confirmation is valid even while R26 retains the seek timeout message.
+        val reception = if (selected != null && snapshot.confirmed?.band == Band.FM && snapshot.target == null &&
+            (selected.capabilities.fmQuality && settled ||
+                selected.capabilities.signalLevel && (settled || snapshot.state == TransitionState.SeekIncomplete)))
             selected.reception else null
         val next = ReceiverObservation(connectionGeneration, selection.selectedKind, selected?.capabilities,
             connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds, reception)

@@ -6,6 +6,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScriptedRadioUiTest {
+    @Test fun moduleScenarioDistinguishesTheRawReadingZeroAndExpiredData() {
+        val scenario = Scenario.entries.single { it.title == "Уровень сигнала Модуля" }
+        val session = SandboxSession().apply { start(scenario) }
+        fun reading() = session.radio.state.value.tuning.reception
+        assertTrue(Feature.SignalLevel in session.radio.state.value.receiver.features)
+        assertEquals(8, reading()?.level)
+        session.next()
+        assertEquals(0, reading()?.level)
+        session.next()
+        assertEquals(8, reading()?.level)
+        session.next()
+        assertEquals(6, reading()?.rawByte7)
+        session.next()
+        assertEquals(0, reading()?.rawByte7)
+        assertEquals(8, reading()?.level)
+        session.next()
+        assertEquals(0, reading()?.level)
+        session.advanceBy(5_000)
+        assertEquals(5, reading()?.ageSeconds)
+        session.advanceBy(1)
+        assertNull(reading())
+        session.next()
+        assertEquals(8, reading()?.level)
+        session.radio.act(RadioAction.TuneFrequency(108000))
+        assertNull(reading())
+        session.start(scenario)
+        session.radio.act(RadioAction.Seek(Direction.Up))
+        assertNull(reading())
+    }
+
     @Test fun citiesScenarioSwitchesTheDirectoryByIdWithoutRetuning() = runBlocking {
         val radio = ScriptedRadioUi(Scenario.Cities)
         val before = radio.state.value

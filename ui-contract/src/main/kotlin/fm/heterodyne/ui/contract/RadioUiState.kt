@@ -27,7 +27,7 @@ data class ReceiverView(
     val features: Set<Feature>
 )
 enum class Connection { Disconnected, DeviceFound, PermissionPending, Open, Observing }
-enum class Feature { Seek, Rds, FmQuality }
+enum class Feature { Seek, Rds, FmQuality, SignalLevel }
 
 /** Frequencies are integer kHz. An accepted target or a saved station does not confirm tuning. */
 data class TuningView(
@@ -41,10 +41,12 @@ data class TuningView(
     val reception: ReceptionView? = null,
 )
 /** Fresh, confirmed FM data only. Zero is a measurement, absence is null. */
-data class ReceptionView(val level: Int, val snrDb: Double?, val ageSeconds: Int, val deadline: TimeMark) {
+data class ReceptionView(val level: Int, val snrDb: Double?, val ageSeconds: Int, val deadline: TimeMark,
+    val rawByte7: Int? = null) {
     init {
         require(level in 0..10 && ageSeconds >= 0)
         require(snrDb == null || snrDb.isFinite())
+        require(rawByte7 == null || rawByte7 in 0..255)
     }
 }
 enum class TuningPhase {

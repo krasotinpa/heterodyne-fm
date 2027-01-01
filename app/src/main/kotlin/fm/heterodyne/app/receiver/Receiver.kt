@@ -26,7 +26,8 @@ class ReceiverCapabilities(
 )
 
 /** Elapsed realtime, with an exclusive deadline chosen by the receiver. */
-data class ReceiverReception(val level: Int, val snrDb: Double?, val measuredAtMillis: Long, val expiresAtMillis: Long) {
+data class ReceiverReception(val level: Int, val snrDb: Double?, val measuredAtMillis: Long, val expiresAtMillis: Long,
+    val rawByte7: Int? = null) {
     fun ageMillis(now: Long): Long? =
         if (now in measuredAtMillis until expiresAtMillis) now - measuredAtMillis else null
 }
@@ -73,4 +74,4 @@ interface Receiver {
 }
 
 /** Возможности Модуля, принятые для v1. */
-val moduleCapabilities = ReceiverCapabilities(true, false, false, false, false)
+val moduleCapabilities = ReceiverCapabilities(true, false, false, signalLevel = true, stereo = false)
