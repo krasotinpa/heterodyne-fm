@@ -158,6 +158,7 @@ class AudioTrackSink : AudioSink {
     }
 
     override fun play() {
+        sdrTrace?.observer?.play()
         checkNotNull(track).play()
         sdrTrace?.playbackStarted()
     }
@@ -170,7 +171,9 @@ class AudioTrackSink : AudioSink {
         val buffered = (writtenFrames - headWraps - head).coerceAtLeast(0)
         trace?.let {
             it.trackFrames = buffered
-            it.audio("track_depth", begin, System.nanoTime(), buffered, headWraps + head, writtenFrames)
+            val end = System.nanoTime()
+            it.audio("track_depth", begin, end, buffered, headWraps + head, writtenFrames)
+            it.position(track, begin, end, headWraps + head)
         }
         return buffered
     }

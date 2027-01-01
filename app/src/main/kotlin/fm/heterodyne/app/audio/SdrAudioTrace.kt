@@ -1,6 +1,7 @@
 package fm.heterodyne.app.audio
 
 import android.content.Context
+import android.media.AudioTrack
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
@@ -22,8 +23,26 @@ internal enum class SdrAudioMode(val label: String) {
     }
 }
 
+/** An optional consumer supplied by the diagnostic application for a single station track. */
+interface SdrAudioObserver {
+    fun focus(granted: Boolean)
+    fun input(event: String, end: Long, a: Long, b: Long)
+    fun written(end: Long, accepted: Long)
+    fun play()
+    fun position(track: AudioTrack?, begin: Long, end: Long, frame: Long)
+    fun report(): String
+
+    interface Provider {
+        fun stationReady(): SdrAudioObserver
+    }
+}
+
 /** Each recorder has one writer. Disk IO and stack sampling stay off the audio and IQ threads. */
-internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode) {
+internal class SdrAudioTrace(
+    private val directory: File,
+    val mode: SdrAudioMode,
+    val observer: SdrAudioObserver? = null,
+) {
     private val audio = Rows(131_072)
     private val iq = Rows(16_384)
     @Volatile private var stacks = emptyList<String>() // The sampler publishes immutable snapshots.
@@ -94,8 +113,14 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
         }
     }
 
-    fun audio(event: String, start: Long, end: Long = start, a: Long = 0L, b: Long = 0L, c: Long = 0L) =
+    fun audio(event: String, start: Long, end: Long = start, a: Long = 0L, b: Long = 0L, c: Long = 0L) {
         audio.add(event, start, end, a, b, c)
+        if (event == "write" && b > 0) observer?.written(end, c + b / 2)
+    }
+
+    fun position(track: AudioTrack?, begin: Long, end: Long, frame: Long) {
+        if (sampling()) observer?.position(track, begin, end, frame)
+    }
 
     fun iq(event: String, start: Long, end: Long = start, a: Long = 0L, b: Long = 0L, c: Long = 0L) {
         if (iqTid == 0) {
@@ -103,6 +128,7 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
             iqNice = Process.getThreadPriority(iqTid)
         }
         iq.add(event, start, end, a, b, c)
+        observer?.input(event, end, a, b)
     }
 
     private fun sampling() = !snapshotRequested && stopAt == 0L && readsClosedAt == 0L
@@ -162,6 +188,7 @@ lost_audio_rows=${audio.lost} lost_iq_rows=${iq.lost} stacks=${captured.size} st
 read_window_end_ns=$readEnd last_read_ns=$lastRead last_outer_ns=$lastOuter open_read_gap_ns=$readTail open_outer_gap_ns=$outerTail
 trace_snapshot_ns=$captureAt audio_rows=$audioRows iq_rows=$iqRows
 """)
+            if (joined) observer?.let { out.write(it.report()) }
             for (counter in listOf("art.gc.gc-count", "art.gc.gc-time", "art.gc.blocking-gc-count", "art.gc.blocking-gc-time")) {
                 out.write("runtime $counter before=${runtimeStart[counter]} after=${runtimeEnd[counter]}\n")
             }

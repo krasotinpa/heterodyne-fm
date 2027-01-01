@@ -129,7 +129,8 @@ class AudioPlayback(
                 alternate = true
                 port.alt1()
             }
-            focus?.let { onMain(it::start) }
+            val observer = trace?.observer
+            focus?.let { controller -> onMain { controller.start(observer) } }
             val factory = threadFactory
             if (factory == null) openAudio()
             else {

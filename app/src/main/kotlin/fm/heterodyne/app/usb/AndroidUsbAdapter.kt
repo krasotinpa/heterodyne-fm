@@ -254,9 +254,10 @@ class AndroidUsbAdapter(
                 val playback = createPlayback(source, null)
                 if (diagnostic) {
                     playback.diagnosticTrace = {
+                        val observer = (context.applicationContext as? SdrAudioObserver.Provider)?.stationReady()
                         val mode = SdrAudioMode.read(context)
                         log.event("SDR6 audio diagnostics mode=${mode.label}")
-                        SdrAudioTrace(java.io.File(context.filesDir, "sdr-audio"), mode)
+                        SdrAudioTrace(java.io.File(context.filesDir, "sdr-audio"), mode, observer)
                     }
                     playback.diagnosticSave = { trace, completed, state -> journalReader.execute {
                         runCatching { trace.save(completed, state) }.fold(

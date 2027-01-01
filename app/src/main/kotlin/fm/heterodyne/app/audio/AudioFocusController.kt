@@ -72,13 +72,13 @@ class AudioFocusController(
         if (session === token && automaticSession === token) stop()
     }
 
-    @Synchronized fun start() {
+    @Synchronized fun start(observer: SdrAudioObserver? = null) {
         automaticSession = null // Playback takes ownership, including an already granted session.
         if (session != null) return
-        startSession(Any())
+        startSession(Any(), observer)
     }
 
-    private fun startSession(token: Any) {
+    private fun startSession(token: Any, observer: SdrAudioObserver? = null) {
         session = token
         effectChanged(FocusEffect.Normal)
         setFocusLevel(1f)
@@ -86,6 +86,7 @@ class AudioFocusController(
         // Live radio continues even when the manual request is denied.
         journal.event("focus request")
         granted = manager.request { change -> onFocus(token, change) }
+        observer?.focus(granted)
         journal.event("focus request ${if (granted) "granted" else "denied"}")
     }
 
