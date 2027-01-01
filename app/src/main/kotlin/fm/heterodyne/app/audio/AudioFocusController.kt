@@ -28,6 +28,7 @@ class AudioFocusController(
     private val signalVolume: (Float) -> Unit = {},
 ) {
     private var session: Any? = null
+    private var sessionObserver: SdrAudioObserver? = null
     @Volatile private var focusLevel = 1f
     @Volatile private var effectiveVolume = 1f
     private var silenced = false
@@ -72,33 +73,37 @@ class AudioFocusController(
         if (session === token && automaticSession === token) stop()
     }
 
-    @Synchronized fun start() {
+    @Synchronized fun start(observer: SdrAudioObserver? = null) {
         automaticSession = null // Playback takes ownership, including an already granted session.
         if (session != null) return
-        startSession(Any())
+        startSession(Any(), observer)
     }
 
-    private fun startSession(token: Any) {
+    private fun startSession(token: Any, observer: SdrAudioObserver? = null) {
         session = token
+        sessionObserver = observer
         effectChanged(FocusEffect.Normal)
         setFocusLevel(1f)
         journal.event("focus volume=1.0")
         // Live radio continues even when the manual request is denied.
         journal.event("focus request")
         granted = manager.request { change -> onFocus(token, change) }
+        observer?.focus(granted)
         journal.event("focus request ${if (granted) "granted" else "denied"}")
     }
 
     @Synchronized fun reclaim() {
         if (session == null) return
         journal.event("focus reclaim")
+        val observer = sessionObserver
         stop()
-        start()
+        start(observer)
     }
 
     @Synchronized fun stop() {
         if (session == null) return
         session = null
+        sessionObserver = null
         automaticSession = null
         granted = false
         signalVolume(0f)

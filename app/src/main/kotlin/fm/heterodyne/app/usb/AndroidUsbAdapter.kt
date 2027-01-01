@@ -254,10 +254,11 @@ class AndroidUsbAdapter(
                 else FmPcmSource(control, millis = android.os.SystemClock::elapsedRealtime)
                 val playback = createPlayback(source, null)
                 if (diagnostic) {
-                    playback.diagnosticTrace = {
+                    playback.diagnosticTrace = { launch ->
+                        val observer = (launch ?: context.applicationContext as? SdrAudioObserver.Provider)?.stationReady()
                         val mode = SdrAudioMode.read(context)
                         log.event("SDR6 audio diagnostics mode=${mode.label}")
-                        SdrAudioTrace(java.io.File(context.filesDir, "sdr-audio"), mode)
+                        SdrAudioTrace(java.io.File(context.filesDir, "sdr-audio"), mode, observer)
                     }
                     playback.diagnosticSave = { trace, completed, state -> journalReader.execute {
                         runCatching { trace.save(completed, state) }.fold(
@@ -495,7 +496,8 @@ class AndroidUsbAdapter(
             publishSelection()
         } else { receiver?.stopAudio(); receiver?.close(); publishSelection() }
     }
-    fun playAudio(autostart: Boolean, started: () -> Unit, stopped: () -> Unit, valid: () -> Boolean) {
+    fun playAudio(autostart: Boolean, started: () -> Unit, stopped: () -> Unit, valid: () -> Boolean,
+                  observer: SdrAudioObserver.Provider? = null) {
         if (closing) { stopped(); return }
         if (!autostart) cancelAutostart()
         playbackServiceActive = true
@@ -509,7 +511,10 @@ class AndroidUsbAdapter(
             playbackStopped = stopped
             val rtl = selectedSdr()
             val ready = rtl == null || rtl.preparePlayback(lastFmKhz() ?: 90300)
-            val playing = ready && valid() && receiver?.playAudio() == true
+            val playing = ready && valid() && when (val target = receiver) {
+                is MonoFmReceiver -> target.playAudio(observer)
+                else -> target?.playAudio() == true
+            }
             if (rtl != null && !playing && !audioActive()) rtl.stopAudio()
             completed?.let { completeAutostart(it, playing) }
             if (playing || audioActive()) main.post { if (valid() && playbackServiceActive) started() }
@@ -726,7 +731,8 @@ private class MonoFmReceiver(private val control: Receiver, private val source: 
     val rdsGroups get() = source.rds?.let { RdsGroupRate(it.accepted, it.possible) }
     override val audioCounters get() = playback.snapshot
     fun pcmDiagnostics() = source.diagnostics()
-    override fun playAudio() = !source.stopPending && playback.play()
+    override fun playAudio() = playAudio(null)
+    fun playAudio(observer: SdrAudioObserver.Provider?) = !source.stopPending && playback.play(observer)
     override fun stopAudio(): Boolean {
         val retry = source.stopPending
         if (!playback.stop()) return false // The audio thread must finish before a retry on this worker.

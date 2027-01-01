@@ -1,6 +1,7 @@
 package fm.heterodyne.app.audio
 
 import android.content.Context
+import android.media.AudioTrack
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
@@ -22,8 +23,28 @@ internal enum class SdrAudioMode(val label: String) {
     }
 }
 
+/** An optional consumer supplied by the diagnostic application for a single station track. */
+interface SdrAudioObserver {
+    fun focus(granted: Boolean)
+    /** usb_read supplies actual and expected sequence numbers. publish supplies new and queued frames. */
+    fun input(event: String, end: Long, a: Long, b: Long)
+    fun written(end: Long, accepted: Long)
+    fun play()
+    fun position(track: AudioTrack?, begin: Long, end: Long, frame: Long)
+    fun report(): String
+
+    fun interface Provider {
+        fun stationReady(): SdrAudioObserver
+        fun manualLaunch(): Provider = this
+    }
+}
+
 /** Each recorder has one writer. Disk IO and stack sampling stay off the audio and IQ threads. */
-internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode) {
+internal class SdrAudioTrace(
+    private val directory: File,
+    val mode: SdrAudioMode,
+    val observer: SdrAudioObserver? = null,
+) {
     private val audio = Rows(131_072)
     private val iq = Rows(16_384)
     @Volatile private var stacks = emptyList<String>() // The sampler publishes immutable snapshots.
@@ -41,7 +62,7 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
     var trackFrames = 0L
     var acceptedFrames = 0L
     var underruns = 0
-    var finalPcm: FmPcmDiagnostics? = null
+    @Volatile var finalPcm: FmPcmDiagnostics? = null
     @Volatile private var stopAt = 0L
     private var audioTid = 0
     private var audioNice = 0
@@ -94,8 +115,14 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
         }
     }
 
-    fun audio(event: String, start: Long, end: Long = start, a: Long = 0L, b: Long = 0L, c: Long = 0L) =
+    fun audio(event: String, start: Long, end: Long = start, a: Long = 0L, b: Long = 0L, c: Long = 0L) {
         audio.add(event, start, end, a, b, c)
+        if (event == "write" && b > 0) observer?.written(end, c + b / 2)
+    }
+
+    fun position(track: AudioTrack?, begin: Long, end: Long, frame: Long) {
+        if (sampling()) observer?.position(track, begin, end, frame)
+    }
 
     fun iq(event: String, start: Long, end: Long = start, a: Long = 0L, b: Long = 0L, c: Long = 0L) {
         if (iqTid == 0) {
@@ -103,6 +130,7 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
             iqNice = Process.getThreadPriority(iqTid)
         }
         iq.add(event, start, end, a, b, c)
+        observer?.input(event, end, a, b)
     }
 
     private fun sampling() = !snapshotRequested && stopAt == 0L && readsClosedAt == 0L
@@ -134,6 +162,8 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
         sampler?.join(100L)
         val captured = stacks
         val joined = stopCompleted != 0L
+        // A stop retry can publish the final IQ data while this export is already writing.
+        val pcm = if (joined) finalPcm else null
         val captureAt = System.nanoTime()
         val audioRows = audio.size
         val iqRows = iq.size
@@ -149,7 +179,6 @@ internal class SdrAudioTrace(private val directory: File, val mode: SdrAudioMode
         val partial = File(directory, "$stem.part")
         val result = File(directory, "$stem.txt")
         partial.bufferedWriter().use { out ->
-            val pcm = if (joined) finalPcm else null
             out.write("""version=${fm.heterodyne.app.BuildConfig.VERSION_NAME}
 mode=${mode.label}
 utc_ms=$epoch mono_ns=$clock boottime_ns=$bootClock
@@ -162,6 +191,8 @@ lost_audio_rows=${audio.lost} lost_iq_rows=${iq.lost} stacks=${captured.size} st
 read_window_end_ns=$readEnd last_read_ns=$lastRead last_outer_ns=$lastOuter open_read_gap_ns=$readTail open_outer_gap_ns=$outerTail
 trace_snapshot_ns=$captureAt audio_rows=$audioRows iq_rows=$iqRows
 """)
+            // After a failed stop, only final PCM counters confirm that the IQ writer has exited.
+            if (joined && (state == AudioState.Stopped || pcm != null)) observer?.let { out.write(it.report()) }
             for (counter in listOf("art.gc.gc-count", "art.gc.gc-time", "art.gc.blocking-gc-count", "art.gc.blocking-gc-time")) {
                 out.write("runtime $counter before=${runtimeStart[counter]} after=${runtimeEnd[counter]}\n")
             }

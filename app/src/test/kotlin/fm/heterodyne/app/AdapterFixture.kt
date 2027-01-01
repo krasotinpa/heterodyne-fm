@@ -61,13 +61,14 @@ open class AdapterFixture(
         }
     }
     var starts = 0
+    var deferServiceStart = false
     val module = StationsModule(context, main, session, profiles = profiles,
         additionalReceivers = listOfNotNull(otherReceiver),
         fixture = ReceiverFixture(DeviceProfile("synthetic"), transport, audio, audio, listOfNotNull(otherDevice)),
         worker = worker, startPlayback = ::startPlayback)
     private fun startPlayback() {
         starts++
-        if (otherDevice != null && module.selectedReceiver == otherDevice.kind) {
+        if (!deferServiceStart && otherDevice != null && module.selectedReceiver == otherDevice.kind) {
             module.playAudio(stopped = { module.updatePlaybackService(false) })
         }
     }

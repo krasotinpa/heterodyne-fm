@@ -1,5 +1,6 @@
 package fm.heterodyne.app.sdrdiagnostics
 
+import android.media.AudioTimestamp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,8 +18,11 @@ import fm.heterodyne.app.DownloadStore
 import fm.heterodyne.app.MediaStoreDownloads
 import fm.heterodyne.app.StationsApplication
 import fm.heterodyne.app.audio.SdrAudioMode
+import fm.heterodyne.app.audio.SdrAudioObserver
+import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.ui.compose.RadioContent
 import fm.heterodyne.ui.contract.PlaybackStatus
+import fm.heterodyne.ui.contract.RadioAction
 import fm.heterodyne.ui.contract.RadioUi
 import fm.heterodyne.ui.contract.RadioUiState
 import fm.heterodyne.ui.contract.ScreenMode
@@ -32,13 +36,45 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-open class SdrDiagnosticsApplication : StationsApplication() {
+open class SdrDiagnosticsApplication : StationsApplication(), SdrAudioObserver.Provider {
+    private val starts = StartRequests()
+    @Volatile private var current: StationStart? = null
+
+    override fun manualLaunch() = starts.bind(::ready)
+    override fun stationReady(): SdrAudioObserver = ready(null)
+
+    private fun ready(pressed: Long?) =
+        StationStart(pressed, System.nanoTime(), AudioTimestamp()).also { current = it }
+
+    private fun RadioUiState.sdr() = receiver.selected?.value == SdrProfile.kind.value
+
     @Composable
     internal override fun RenderRadio(radio: RadioUi, onToolsClosed: () -> Unit) {
         val state by radio.state.collectAsState()
+        val timed = remember(radio) {
+            object : RadioUi by radio {
+                override suspend fun dispatch(action: RadioAction) =
+                    starts.dispatch(action, radio.state.value.sdr(), radio::dispatch)
+            }
+        }
         Column(Modifier.fillMaxSize()) {
             if (state.parked()) SdrAudioControls(radio, state)
-            RadioContent(radio, Modifier.weight(1f), onToolsClosed)
+            if (state.sdr() && state.playback.status == PlaybackStatus.Playing) {
+                val remaining by produceState<Int?>(null) {
+                    while (isActive) {
+                        value = current?.secondsLeft
+                        delay(200)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().background(Color(0xff171c23)), contentAlignment = Alignment.Center) {
+                    DiagnosticText(when (remaining) {
+                        null -> "Ждём первую позицию звука"
+                        0 -> "$INTERVAL_SECONDS с завершены · нажмите Стоп"
+                        else -> "Осталось $remaining с"
+                    })
+                }
+            }
+            RadioContent(timed, Modifier.weight(1f), onToolsClosed)
         }
     }
 

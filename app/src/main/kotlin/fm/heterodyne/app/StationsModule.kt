@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.SystemClock
 import fm.heterodyne.app.audio.AudioState
 import fm.heterodyne.app.audio.PlaybackService
+import fm.heterodyne.app.audio.SdrAudioObserver
 import fm.heterodyne.app.host.ReceiverPreferences
 import fm.heterodyne.app.module.*
 import fm.heterodyne.app.receiver.*
@@ -130,6 +131,7 @@ class StationsModule(
                 noFocus = false
                 seekHintSeconds = null
                 manualStartPending = false
+                manualLaunch = null
             }
             observation = next
             audioState = next.audio
@@ -148,6 +150,8 @@ class StationsModule(
 
     @Volatile private var playbackIntent = 0L
     private var manualReceiver: () -> Boolean = { true }
+    private val diagnostics = context.applicationContext as? SdrAudioObserver.Provider
+    private var manualLaunch: SdrAudioObserver.Provider? = null
     private var manualStartPending = false
     private var stoppedByUser = false
     internal fun startAudio(reclaim: Boolean = false) {
@@ -155,6 +159,10 @@ class StationsModule(
         if (manualStartPending) return
         if (!reclaim && !stoppedByUser && audioState in listOf(AudioState.Playing, AudioState.Starting)) return
         manualStartPending = stoppedByUser || audioState !in listOf(AudioState.Playing, AudioState.Starting)
+        manualLaunch = if (!reclaim && selectedReceiver == SdrProfile.kind) {
+            // A second service request may arrive before the first command is delivered.
+            manualLaunch?.takeIf { manualReceiver() } ?: diagnostics?.manualLaunch()
+        } else null
         val intent = ++playbackIntent
         val receiver = currentReceiver()
         manualReceiver = { playbackIntent == intent && receiver() }
@@ -167,17 +175,20 @@ class StationsModule(
         if (stoppedByUser) return
         stoppedByUser = true
         playbackIntent++
+        manualLaunch = null
         manualStartPending = false
         session.setLastPlayed(false)
         usb.stopAudio()
     }
     fun updatePlaybackService(active: Boolean) {
+        // The old service can finish before the next manual command consumes its observer.
         if (!active) manualStartPending = false
         usb.updatePlaybackService(active)
     }
     fun playAudio(autostart: Boolean = false, started: () -> Unit = {}, stopped: () -> Unit) {
         if (!autostart && (stoppedByUser || !manualReceiver())) { stopped(); return }
-        usb.playAudio(autostart, started, stopped, if (autostart) currentReceiver() else manualReceiver)
+        val launch = if (autostart) null else manualLaunch.also { manualLaunch = null }
+        usb.playAudio(autostart, started, stopped, if (autostart) currentReceiver() else manualReceiver, launch)
     }
     internal fun currentReceiver(): () -> Boolean {
         val token = generation
