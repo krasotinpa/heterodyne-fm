@@ -7,10 +7,35 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class SdrTimingTraceTest {
+    @Test fun iqStopRetryDuringExportCannotChangeTheCapturedPrefix() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            lateinit var trace: SdrAudioTrace
+            // Complete the delayed read and stop retry at the first disk operation.
+            val output = object : File(dir, "traces") {
+                override fun mkdirs(): Boolean {
+                    trace.iq("usb_read", 4L, 15L, 0L, 0L, 16_384L)
+                    trace.finalPcm = FmPcmDiagnostics(0, 0, 0, 0, 0, 0)
+                    return super.mkdirs()
+                }
+            }
+            trace = SdrAudioTrace(output, SdrAudioMode.A, StationStart(1L, 2L))
+            trace.recordFailure(IllegalStateException("IQ stop timeout"))
+            val prefix = trace.save(14L, AudioState.Failed).readText()
+            assertTrue(prefix, "iq_rows=0" in prefix)
+            assertFalse(prefix, "timing " in prefix)
+            assertTrue(prefix, "pcm_produced=null" in prefix)
+            val afterRetry = trace.save(14L, AudioState.Failed).readText()
+            assertTrue(afterRetry, "usb_read,4,15,0,0,16384" in afterRetry)
+            assertTrue(afterRetry, "first_iq ns=15 " in afterRetry)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun iqStopTimeoutKeepsTraceRowsWithoutReadingTheLiveStartupSummary() {
         val dir = kotlin.io.path.createTempDirectory().toFile()
         try {

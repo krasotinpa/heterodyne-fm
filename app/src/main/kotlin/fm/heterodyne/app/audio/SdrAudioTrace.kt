@@ -62,7 +62,7 @@ internal class SdrAudioTrace(
     var trackFrames = 0L
     var acceptedFrames = 0L
     var underruns = 0
-    var finalPcm: FmPcmDiagnostics? = null
+    @Volatile var finalPcm: FmPcmDiagnostics? = null
     @Volatile private var stopAt = 0L
     private var audioTid = 0
     private var audioNice = 0
@@ -162,6 +162,8 @@ internal class SdrAudioTrace(
         sampler?.join(100L)
         val captured = stacks
         val joined = stopCompleted != 0L
+        // A stop retry can publish the final IQ data while this export is already writing.
+        val pcm = if (joined) finalPcm else null
         val captureAt = System.nanoTime()
         val audioRows = audio.size
         val iqRows = iq.size
@@ -177,7 +179,6 @@ internal class SdrAudioTrace(
         val partial = File(directory, "$stem.part")
         val result = File(directory, "$stem.txt")
         partial.bufferedWriter().use { out ->
-            val pcm = if (joined) finalPcm else null
             out.write("""version=${fm.heterodyne.app.BuildConfig.VERSION_NAME}
 mode=${mode.label}
 utc_ms=$epoch mono_ns=$clock boottime_ns=$bootClock
