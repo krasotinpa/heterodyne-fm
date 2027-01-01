@@ -233,7 +233,8 @@ internal class SdrReceiver(
                             catch (_: Exception) { endMeasurement(SdrIqEnd.Stopped) }
                         }
                         samples(tuningEpoch, data, data.size)
-                        quality.accept(tuningEpoch, data)
+                        try { quality.accept(tuningEpoch, data) }
+                        catch (_: Exception) { quality.end() }
                         blocks++
                     }
                 }

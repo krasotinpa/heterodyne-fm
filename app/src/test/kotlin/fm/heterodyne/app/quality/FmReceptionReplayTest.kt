@@ -60,6 +60,7 @@ class FmReceptionReplayTest {
             "clean" to signal(), "noisy" to signal(noise = 8.0), "weak" to signal(noise = 16.0),
             "noise" to signal(amplitude = 0.0, noise = 24.0), "strong-noise" to signal(amplitude = 0.0, noise = 110.0),
             "carrier" to signal(modulation = false, noise = 1.0), "adjacent" to signal(offset = 100_000.0),
+            "offset-carrier" to toneIq(FmQualityMeter.WINDOW, 20.0, 2.0, deviationHz = 0, offsetHz = 5_000),
             "clipped" to signal(amplitude = 500.0), "internal" to signal(amplitude = 500.0, low = 48, high = 207),
             "multiplex" to signal(multiplex = true), "pilot-only" to signal(modulation = false, multiplex = true),
         )) compare(name, 90_300_000, raw)

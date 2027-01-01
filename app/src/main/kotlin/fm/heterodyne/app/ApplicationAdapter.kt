@@ -154,7 +154,11 @@ class ApplicationAdapter internal constructor(
                     if (module.capabilities.fmQuality) add(Feature.FmQuality)
                 }),
             TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds,
-                module.reception?.let { ReceptionView(it.level, it.snrDb, it.ageSeconds) }),
+                module.reception?.let { sample ->
+                    sample.ageMillis(SystemClock.elapsedRealtime())?.let { age ->
+                        ReceptionView(sample.level, sample.snrDb, (age / 1_000).toInt())
+                    }
+                }),
             PlaybackView(enumValueOf(module.audioState.name), if (module.noFocus) FocusEffect.AutostartDenied else module.focusEffect),
             stations, settings.snapshot(isModule),
             DiagnosticsView(BuildConfig.VERSION_NAME, developer, if (parked) diagnostics.export else ExportState.Idle,

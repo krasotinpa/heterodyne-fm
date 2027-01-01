@@ -3,6 +3,7 @@ package fm.heterodyne.app
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
+import android.os.SystemClock
 import fm.heterodyne.app.audio.AudioState
 import fm.heterodyne.app.audio.PlaybackService
 import fm.heterodyne.app.host.ReceiverPreferences
@@ -98,7 +99,20 @@ class StationsModule(
     val audioCounters get() = usb.audioCounters
     val rdsGroups get() = observation.rdsGroups
     val rds get() = observation.rds
-    val reception get() = observation.reception
+    internal val reception get() = observation.reception
+
+    // Worker polling can stop or a queued observation can spend its lifetime waiting for main.
+    private val refreshReception = object : Runnable {
+        override fun run() {
+            reception?.let { sample ->
+                val now = SystemClock.elapsedRealtime()
+                val age = sample.ageMillis(now)
+                if (age == null) observation = observation.copy(reception = null)
+                else main.postDelayed(this, minOf(sample.expiresAtMillis - now, 1_000 - age % 1_000))
+            }
+            changed()
+        }
+    }
 
     internal val usb: AndroidUsbAdapter = AndroidUsbAdapter(context, profiles = profiles,
         additionalReceivers = additionalReceivers, fixture = fixture, worker = worker,
@@ -119,7 +133,8 @@ class StationsModule(
             }
             observation = next
             audioState = next.audio
-            changed()
+            main.removeCallbacks(refreshReception)
+            refreshReception.run()
         }, audioChanged = {
             audioState = it
             manualStartPending = false

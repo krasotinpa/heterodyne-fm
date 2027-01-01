@@ -24,6 +24,15 @@ class FmReceptionQualityTest {
         assertNull(estimate(signal(offset = -100_000.0)).level)
     }
 
+    @Test fun carrierOffsetIsNotVoiceModulation() {
+        for (offsetHz in listOf(5_000, -5_000, 20_000)) {
+            val carrier = toneIq(FmQualityMeter.WINDOW, 20.0, 2.0, deviationHz = 0, offsetHz = offsetHz)
+            val result = estimate(carrier)
+            assertNull("$offsetHz Hz: $result", result.level)
+            assertNull("$offsetHz Hz: $result", result.snrDb)
+        }
+    }
+
     @Test fun rejectsHighPowerWithoutDistinguishableUsefulReception() {
         val noise = estimate(signal(amplitude = 0.0, noise = 110.0))
         assertTrue(noise.channelPowerDbfs > estimate(signal()).channelPowerDbfs)
@@ -77,7 +86,7 @@ class FmReceptionQualityTest {
         assertTrue(shown.level in noisyLevel + 1..9)
         assertEquals(8.47, checkNotNull(shown.snrDb), 0.3)
         now += 1_000
-        assertEquals(1, monitor.reading(1)?.ageSeconds)
+        assertEquals(1_000L, monitor.reading(1)?.ageMillis(now))
         monitor.accept(1, signal(modulation = false))
         assertNull(monitor.reading(1))
         monitor.accept(1, noisy)
@@ -87,6 +96,21 @@ class FmReceptionQualityTest {
         now += 1_500
         monitor.accept(2, noisy)
         assertEquals(noisyLevel, monitor.reading(2)?.level)
+    }
+
+    @Test fun rejectedCalculationCannotEscapeIntoTheIqReaderOrKeepItsPreviousValue() {
+        var attempt = 0
+        val monitor = SdrReceptionQuality({ 0L }, Executor {
+            if (++attempt == 2) throw SecurityException("Thread creation refused")
+            it.run()
+        })
+        val raw = signal()
+        monitor.accept(1, raw)
+        assertEquals(10, monitor.reading(1)?.level)
+        monitor.accept(1, raw)
+        assertNull(monitor.reading(1))
+        monitor.accept(1, signal(noise = 16.0))
+        assertEquals(7, monitor.reading(1)?.level)
     }
 
     @Test fun onlyFreshWindowsOfTheCurrentEpochAreVisible() {

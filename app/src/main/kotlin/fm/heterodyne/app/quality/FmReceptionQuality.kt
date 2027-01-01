@@ -39,6 +39,7 @@ internal class FmReceptionQuality {
         var ultrasonic = 0.0
         var phaseMean = 0.0
         for (burst in 0 until BURSTS) {
+            var phaseSum = 0.0
             var previousI = 0.0
             var previousQ = 0.0
             for (p in 0 until BURST_PAIRS) {
@@ -51,7 +52,7 @@ internal class FmReceptionQuality {
                 imaginary[p] = q * hann[p]
                 if (p > 0) {
                     phase[p] = atan2(q * previousI - i * previousQ, i * previousI + q * previousQ)
-                    phaseMean += phase[p]
+                    phaseSum += phase[p]
                 }
                 previousI = i
                 previousQ = q
@@ -67,8 +68,11 @@ internal class FmReceptionQuality {
                 }
             }
 
-            // The Hann window makes the first data point zero. Each burst starts with a new phase reference.
-            for (p in real.indices) real[p] = phase[p] * hann[p]
+            // Keep the tuning offset for the frequency check, but remove it before the Hann
+            // window spreads a constant phase step into the first audio bin (234.375 Hz).
+            phaseMean += phaseSum
+            val mean = phaseSum / (BURST_PAIRS - 1)
+            for (p in real.indices) real[p] = (phase[p] - mean) * hann[p]
             imaginary.fill(0.0)
             transform()
             for (bin in 1 until BURST_PAIRS / 2) {

@@ -148,6 +148,34 @@ class SdrReceiverTest {
         assertEquals(listOf("open 87500", "tune 108000", "tune 87500", "tune 87500", "tune 90300", "close false"), calls)
     }
 
+    @Test fun qualityFailureKeepsTheIqReaderAliveButAnAudioFailureStillStopsIt() {
+        var failClock = true
+        val control = SdrReceiver(usb, journal::event, {
+            if (failClock) {
+                failClock = false
+                throw IllegalStateException("Quality clock unavailable")
+            }
+            now
+        })
+        control.found(profile)
+        control.permissionResult(checkNotNull(control.requestPermission()), true)
+        assertTrue(control.preparePlayback(90300))
+        var sequence = 0L
+        read = { sequence++ }
+        val failed = CountDownLatch(1)
+        var delivered = 0
+        control.startTunedIq(240000, { _, _, _ ->
+            if (++delivered == 3) throw IllegalStateException("Audio failed")
+        }, failed::countDown)
+        try {
+            assertTrue(failed.await(2, TimeUnit.SECONDS))
+        } finally { control.stopIq() }
+        assertFalse(failClock)
+        assertEquals(3, delivered)
+        assertNull(control.reception)
+        assertEquals(listOf("open 90300", "close false"), calls)
+    }
+
     @Test fun liveQualityNeverStartsReadsOrAddsTuningAndDisappearsOnRetuneAndStop() {
         connect()
         assertTrue(radio.capabilities.fmQuality)

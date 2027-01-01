@@ -3,6 +3,9 @@ package fm.heterodyne.app
 import android.app.Application
 import android.content.Intent
 import android.media.AudioManager
+import android.os.SystemClock
+import java.time.Duration
+import org.robolectric.shadows.ShadowSystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import org.robolectric.Shadows.shadowOf
@@ -84,11 +87,59 @@ class SdrConnectionTest {
         }
     }
 
+    @Test fun receptionExpiresWhileWaitingForMainAndWithoutPolling() {
+        val fake = FakeReceiver(SdrProfile.kind)
+        val monitored = object : Receiver by fake {
+            override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
+            override var reception: ReceiverReception? = null
+        }
+        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)),
+            otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {
+            try {
+                connect()
+                fun advance(ms: Long) {
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+                    idleMain()
+                }
+                fun report(level: Int) {
+                    val now = SystemClock.elapsedRealtime()
+                    monitored.reception = ReceiverReception(level, null, now, now + 1_500)
+                    poll()
+                }
+                report(7)
+                advance(1_500)
+                assertNull("an expired message reached main", radio.state.value.tuning.reception)
+                report(8)
+                advance(900)
+                assertEquals(ReceptionView(8, null, 0), radio.state.value.tuning.reception)
+                advance(100)
+                assertEquals(ReceptionView(8, null, 1), radio.state.value.tuning.reception)
+                advance(500)
+                assertNull("no further receiver poll", radio.state.value.tuning.reception)
+                report(8)
+                idleMain()
+                assertEquals(ReceptionView(8, null, 0), radio.state.value.tuning.reception)
+                advance(750)
+                fake.snapshot = fake.snapshot.copy(confirmed = fake.snapshot.confirmed!!.copy(frequencyKhz = 108000))
+                report(9)
+                idleMain()
+                advance(750)
+                assertEquals(108000, radio.state.value.tuning.confirmed?.frequencyKhz)
+                assertEquals(9, radio.state.value.tuning.reception?.level)
+                advance(750)
+                assertNull(radio.state.value.tuning.reception)
+                assertEquals(0, starts)
+            } finally { close() }
+        }
+    }
+
     @Test fun receptionBelongsToOneReceiverButThePersistedSwitchIsShared() {
         val fake = FakeReceiver(SdrProfile.kind)
         val monitored = object : Receiver by fake {
             override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
-            override val reception = ReceiverReception(6, null, 1)
+            override val reception = SystemClock.elapsedRealtime().let { now ->
+                ReceiverReception(6, null, now - 1_000, now + 500)
+            }
         }
         with(AdapterFixture(ReceiverProfiles.Module.withProfile(SdrProfile),
             otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {

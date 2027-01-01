@@ -39,6 +39,17 @@ class DiagnosticsScreenTest {
         compose.onNodeWithText("7 из 10").assertIsDisplayed()
         compose.onNodeWithText("14,5 дБ").assertIsDisplayed()
         compose.onNodeWithText("1 с назад").assertIsDisplayed()
+        compose.runOnIdle { reading.value = ReceptionView(7, null, 0); Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(50)
+        compose.onNodeWithText("14,5 дБ").assertDoesNotExist()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.runOnIdle { reading.value = ReceptionView(8, 8.5, 0); Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(50)
+        compose.onNodeWithText("14,5 дБ").assertDoesNotExist()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(950)
+        compose.onNodeWithText("8,5 дБ").assertIsDisplayed()
+        compose.onNodeWithText("8 из 10").assertIsDisplayed()
         compose.runOnIdle { reading.value = null; Snapshot.sendApplyNotifications() }
         compose.mainClock.advanceTimeBy(50)
         compose.onAllNodesWithText("Нет данных").assertCountEquals(3)

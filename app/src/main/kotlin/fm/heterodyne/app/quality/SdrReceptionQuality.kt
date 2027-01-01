@@ -2,7 +2,6 @@ package fm.heterodyne.app.quality
 
 import fm.heterodyne.app.receiver.ReceiverReception
 import java.util.concurrent.Executor
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -14,13 +13,12 @@ internal class SdrReceptionQuality(
     private val clock: () -> Long,
     private val worker: Executor = receptionWorker,
 ) {
-    private data class Reading(val value: ReceiverReception, val atMillis: Long)
     private class Input(val epoch: Long) {
         var offset = 0
         var startedAt = 0L
         var sample = ByteArray(FmReceptionQuality.WINDOW_BYTES)
         var spare = ByteArray(FmReceptionQuality.WINDOW_BYTES)
-        @Volatile var reading: Reading? = null
+        @Volatile var reading: ReceiverReception? = null
         // Accessed only by the calculation worker.
         var smoothed: Double? = null
     }
@@ -42,14 +40,13 @@ internal class SdrReceptionQuality(
             stream.offset += count
             if (stream.offset == FmReceptionQuality.WINDOW_BYTES) {
                 stream.offset = 0
-                submit(stream)
+                submit(stream, now)
             }
         }
     }
 
-    private fun submit(stream: Input) {
+    private fun submit(stream: Input, atMillis: Long) {
         if (!busy.compareAndSet(false, true)) return
-        val atMillis = clock()
         val sample = stream.sample
         stream.sample = stream.spare
         stream.spare = sample
@@ -58,17 +55,22 @@ internal class SdrReceptionQuality(
                 try {
                     if (input !== stream) return@execute
                     val window = estimator.estimate(sample)
-                    val previous = stream.smoothed.takeIf { fresh(stream.reading) }
+                    val previous = stream.smoothed.takeIf { stream.reading?.ageMillis(clock()) != null }
                     val filtered = window.level?.let { previous?.let { old -> (old + it) / 2 } ?: it.toDouble() }
                     stream.smoothed = filtered
                     stream.reading = filtered?.let {
-                        Reading(ReceiverReception(it.roundToInt(), window.snrDb, 0), atMillis)
+                        ReceiverReception(it.roundToInt(), window.snrDb, atMillis, atMillis + MAX_AGE_MS)
                     }
+                } catch (_: Exception) {
+                    stream.reading = null
+                    stream.smoothed = null
                 } finally {
                     busy.set(false)
                 }
             }
-        } catch (_: RejectedExecutionException) {
+        } catch (_: Exception) {
+            // Submission can fail even before the worker starts (for example, thread creation).
+            end()
             busy.set(false)
         }
     }
@@ -76,12 +78,8 @@ internal class SdrReceptionQuality(
     fun reading(epoch: Long): ReceiverReception? {
         val stream = input?.takeIf { it.epoch == epoch } ?: return null
         val reading = stream.reading ?: return null
-        val age = clock() - reading.atMillis
-        if (input !== stream || age !in 0 until MAX_AGE_MS) return null
-        return if (age < 1000) reading.value else reading.value.copy(ageSeconds = 1)
+        return reading.takeIf { it.ageMillis(clock()) != null && input === stream }
     }
-
-    private fun fresh(reading: Reading?) = reading != null && clock() - reading.atMillis in 0 until MAX_AGE_MS
 
     fun end() { input = null }
 

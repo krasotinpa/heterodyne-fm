@@ -103,6 +103,10 @@ private fun ReceptionPanel(tuning: TuningView) {
     // Show losses immediately, then sample fresh values at 1 Hz while this page is open.
     val shown = if (current != null) key(khz) {
         var sample by remember { mutableStateOf(current) }
+        // A new SNR before the next tick must not uncover the previous value.
+        if (current?.snrDb == null && sample?.snrDb != null) {
+            SideEffect { sample = sample?.copy(snrDb = null) }
+        }
         LaunchedEffect(Unit) {
             while (true) {
                 delay(1_000)

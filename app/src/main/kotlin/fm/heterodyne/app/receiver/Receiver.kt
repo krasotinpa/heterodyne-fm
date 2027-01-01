@@ -25,7 +25,11 @@ class ReceiverCapabilities(
     val fmQuality: Boolean = false,
 )
 
-data class ReceiverReception(val level: Int, val snrDb: Double?, val ageSeconds: Int)
+/** Elapsed realtime, with an exclusive deadline chosen by the receiver. */
+data class ReceiverReception(val level: Int, val snrDb: Double?, val measuredAtMillis: Long, val expiresAtMillis: Long) {
+    fun ageMillis(now: Long): Long? =
+        if (now in measuredAtMillis until expiresAtMillis) now - measuredAtMillis else null
+}
 
 enum class PauseKind { Step, Seek }
 
