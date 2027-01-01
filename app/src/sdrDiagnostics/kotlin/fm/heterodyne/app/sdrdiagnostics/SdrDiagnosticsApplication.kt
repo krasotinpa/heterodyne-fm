@@ -40,10 +40,15 @@ open class SdrDiagnosticsApplication : StationsApplication(), SdrAudioObserver.P
     private val starts = StartRequests()
     @Volatile private var current: StationStart? = null
 
-    override fun stationReady(): SdrAudioObserver {
-        val ready = System.nanoTime()
-        return StationStart(starts.take(), ready, AudioTimestamp()).also { current = it }
+    override fun manualLaunch(): SdrAudioObserver.Provider {
+        val pressed = starts.take()
+        return SdrAudioObserver.Provider { ready(pressed) }
     }
+
+    override fun stationReady(): SdrAudioObserver = ready(null)
+
+    private fun ready(pressed: Long?) =
+        StationStart(pressed, System.nanoTime(), AudioTimestamp()).also { current = it }
 
     private fun RadioUiState.sdr() = receiver.selected?.value == SdrProfile.kind.value
 
@@ -68,7 +73,7 @@ open class SdrDiagnosticsApplication : StationsApplication(), SdrAudioObserver.P
                 Box(Modifier.fillMaxWidth().background(Color(0xff171c23)), contentAlignment = Alignment.Center) {
                     DiagnosticText(when (remaining) {
                         null -> "Ждём первую позицию звука"
-                        0 -> "70 с завершены · нажмите Стоп"
+                        0 -> "$INTERVAL_SECONDS с завершены · нажмите Стоп"
                         else -> "Осталось $remaining с"
                     })
                 }

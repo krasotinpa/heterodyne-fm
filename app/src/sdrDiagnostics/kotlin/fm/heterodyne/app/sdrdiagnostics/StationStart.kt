@@ -5,7 +5,8 @@ import android.media.AudioTrack
 import fm.heterodyne.app.audio.SdrAudioObserver
 import fm.heterodyne.ui.contract.Admission
 import fm.heterodyne.ui.contract.RadioAction
-import java.util.concurrent.atomic.AtomicLong
+
+internal const val INTERVAL_SECONDS = 70L
 
 /** One manual comparison. Only the diagnostic APK owns its clock and timer. */
 internal class StationStart(
@@ -14,8 +15,8 @@ internal class StationStart(
     private val timestamp: AudioTimestamp? = null,
     private val now: () -> Long = System::nanoTime,
 ) : SdrAudioObserver {
-    private var focusGranted = false
-    @Volatile private var focusAt = 0L // Main thread publishes the decision.
+    // Focus requests run on the main looper. Export reads a complete snapshot.
+    @Volatile private var decisions = emptyList<Pair<Long, Boolean>>()
     private var iqAt = 0L
     private var pcmAt = 0L
     private var prefillAt = 0L
@@ -27,16 +28,12 @@ internal class StationStart(
     private var systemFrame = 0L
     private var systemNs = 0L
     private var nextProbe = 0L
-    @Volatile private var playedFrames = -1L // Only the audio worker publishes progress.
+    @Volatile private var remaining = -1 // Only the audio worker publishes progress.
 
-    val secondsLeft: Int? get() {
-        val frames = playedFrames
-        return if (frames < 0L) null else (70L - frames / 48_000L).coerceAtLeast(0L).toInt()
-    }
+    val secondsLeft: Int? get() = remaining.takeIf { it >= 0 }
 
     override fun focus(granted: Boolean) {
-        focusGranted = granted
-        focusAt = now()
+        decisions = decisions + (now() to granted)
     }
 
     override fun input(event: String, end: Long, a: Long, b: Long) {
@@ -60,9 +57,9 @@ internal class StationStart(
             firstFrame = frame
             firstAt = end
         }
-        val elapsed = frame - firstFrame
-        if (completedAt == 0L && elapsed >= 70L * 48_000L) completedAt = end
-        playedFrames = elapsed
+        val left = (INTERVAL_SECONDS - (frame - firstFrame) / 48_000L).coerceAtLeast(0L).toInt()
+        if (completedAt == 0L && left == 0) completedAt = end
+        remaining = left
         if (timestamp != null && track != null && systemNs == 0L && end >= nextProbe && end - firstAt < 2_000_000_000L) {
             nextProbe = end + 250_000_000L
             try {
@@ -88,12 +85,9 @@ internal class StationStart(
         }
         stage("start", pressed)
         stage("receiver_ready", ready)
-        val decision = focusAt
-        stage(when {
-            decision == 0L -> "focus_unobserved"
-            focusGranted -> "focus_granted"
-            else -> "focus_denied"
-        }, decision)
+        val focus = decisions
+        if (focus.isEmpty()) stage("focus_unobserved", null)
+        for ((time, granted) in focus) stage(if (granted) "focus_granted" else "focus_denied", time)
         stage("first_iq", iqAt)
         stage("first_pcm", pcmAt)
         stage("prefill", prefillAt)
@@ -112,21 +106,15 @@ internal class StationStart(
     }
 }
 
-/** RadioContent sends actions on the main looper. The receiver worker consumes the press once. */
+/** The main looper can bind a press only during dispatch of that exact Start. */
 internal class StartRequests(private val now: () -> Long = System::nanoTime) {
-    private val pending = AtomicLong()
+    private var pressed: Long? = null
 
     suspend fun dispatch(action: RadioAction, sdr: Boolean, send: suspend (RadioAction) -> Admission): Admission {
-        val pressed = if (action == RadioAction.Start && sdr) now() else 0L
-        val result = send(action)
-        if (result == Admission.Accepted) when (action) {
-            RadioAction.Start -> pending.set(pressed)
-            RadioAction.Stop, is RadioAction.TuneFrequency, is RadioAction.SelectStation,
-            is RadioAction.MoveInSelection, is RadioAction.ChangeSetting -> pending.set(0L)
-            else -> Unit
-        }
-        return result
+        if (action != RadioAction.Start || !sdr) return send(action)
+        pressed = now()
+        return try { send(action) } finally { pressed = null }
     }
 
-    fun take() = pending.getAndSet(0L).takeIf { it != 0L }
+    fun take() = pressed.also { pressed = null }
 }

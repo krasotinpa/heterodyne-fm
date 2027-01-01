@@ -9,7 +9,7 @@ import org.junit.Test
 
 class StationStartTest {
     @Test fun comparisonCountsSeventySecondsFromFirstPositiveStationPosition() {
-        val session = StationStart(10L, 20L)
+        val session = StationStart(10L, 20L) { 25L }
         session.position(null, 21L, 22L, 4000L)
         assertNull(session.secondsLeft)
         session.play()
@@ -17,12 +17,15 @@ class StationStartTest {
         assertNull(session.secondsLeft)
         session.position(null, 40L, 50L, 480L)
         assertEquals(70, session.secondsLeft)
-        session.position(null, 60L, 61L, 3_360_479L)
+        session.position(null, 69_999_978_000L, 69_999_979_217L, 3_360_479L)
         assertEquals(1, session.secondsLeft)
-        session.position(null, 70L, 71L, 3_360_480L)
+        assertTrue("interval_complete ns=null" in session.report())
+        session.position(null, 70_000_000_040L, 70_000_000_050L, 3_360_480L)
         assertEquals(0, session.secondsLeft)
-        session.position(null, 80L, 81L, 3_409_000L)
+        assertTrue("interval_complete ns=70000000050 " in session.report())
+        session.position(null, 71_000_000_040L, 71_000_000_050L, 3_408_480L)
         assertEquals(0, session.secondsLeft)
+        assertTrue("interval_complete ns=70000000050 " in session.report())
         assertNull(StationStart(null, 90L).secondsLeft)
     }
 
@@ -98,9 +101,10 @@ class StationStartTest {
         starts.dispatch(RadioAction.Start, true) {
             assertEquals(RadioAction.Start, it)
             clock = 100L
+            assertEquals(9L, starts.take())
+            assertNull(starts.take())
             Admission.Accepted
         }
-        assertEquals(9L, starts.take())
         assertNull(starts.take())
     }
 }

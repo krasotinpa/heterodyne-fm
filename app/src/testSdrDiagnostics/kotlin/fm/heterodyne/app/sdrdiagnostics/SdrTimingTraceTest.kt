@@ -66,4 +66,33 @@ class SdrTimingTraceTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun focusReclaimRecordsBothDecisionsAndDoesNotLeakIntoTheNextSession() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            var granted = false
+            val focus = AudioFocusController(object : AudioFocusManager {
+                override fun request(listener: (AudioFocusChange) -> Unit) = granted
+                override fun abandon() = Unit
+            }, AudioTrackSink(), DiagnosticLog(dir))
+            for (initial in listOf(false, true)) {
+                var clock = 2_000_000L
+                val session = StationStart(1_000_000L, 1_500_000L) { clock }
+                granted = initial
+                focus.start(session)
+                clock = 5_000_000L
+                granted = !initial
+                focus.reclaim()
+                focus.stop()
+                focus.start()
+                focus.stop()
+                val first = if (initial) "granted" else "denied"
+                val next = if (initial) "denied" else "granted"
+                assertEquals(listOf(
+                    "timing focus_$first ns=2000000 from_start_ms=1.0",
+                    "timing focus_$next ns=5000000 from_start_ms=4.0",
+                ), session.report().lines().filter { it.startsWith("timing focus_") })
+            }
+        } finally { dir.deleteRecursively() }
+    }
 }

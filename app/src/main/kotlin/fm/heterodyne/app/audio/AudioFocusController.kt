@@ -28,6 +28,7 @@ class AudioFocusController(
     private val signalVolume: (Float) -> Unit = {},
 ) {
     private var session: Any? = null
+    private var sessionObserver: SdrAudioObserver? = null
     @Volatile private var focusLevel = 1f
     @Volatile private var effectiveVolume = 1f
     private var silenced = false
@@ -80,6 +81,7 @@ class AudioFocusController(
 
     private fun startSession(token: Any, observer: SdrAudioObserver? = null) {
         session = token
+        sessionObserver = observer
         effectChanged(FocusEffect.Normal)
         setFocusLevel(1f)
         journal.event("focus volume=1.0")
@@ -93,13 +95,15 @@ class AudioFocusController(
     @Synchronized fun reclaim() {
         if (session == null) return
         journal.event("focus reclaim")
+        val observer = sessionObserver
         stop()
-        start()
+        start(observer)
     }
 
     @Synchronized fun stop() {
         if (session == null) return
         session = null
+        sessionObserver = null
         automaticSession = null
         granted = false
         signalVolume(0f)

@@ -32,8 +32,9 @@ interface SdrAudioObserver {
     fun position(track: AudioTrack?, begin: Long, end: Long, frame: Long)
     fun report(): String
 
-    interface Provider {
+    fun interface Provider {
         fun stationReady(): SdrAudioObserver
+        fun manualLaunch(): Provider = this
     }
 }
 

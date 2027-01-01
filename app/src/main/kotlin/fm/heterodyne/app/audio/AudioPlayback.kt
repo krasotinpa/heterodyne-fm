@@ -88,7 +88,7 @@ class AudioPlayback(
     private var lastReadStartedPlaying = false
     private var trackAfter = 0L
     private val fmSource = source as? FmPcmSource
-    internal var diagnosticTrace: (() -> SdrAudioTrace)? = null
+    internal var diagnosticTrace: ((SdrAudioObserver.Provider?) -> SdrAudioTrace)? = null
     internal var diagnosticSave: ((SdrAudioTrace, Long, AudioState) -> Unit)? = null
     private var trace: SdrAudioTrace? = null // Set by the worker before starting the audio thread.
     private data class FmPause(
@@ -107,7 +107,7 @@ class AudioPlayback(
     private var minimum = Long.MAX_VALUE
     private var notified = AudioState.Stopped
 
-    fun play(): Boolean {
+    fun play(launch: SdrAudioObserver.Provider? = null): Boolean {
         if (active || !modulePresent()) return false
         active = true
         stopRequested = false
@@ -122,7 +122,7 @@ class AudioPlayback(
         safeLog("Audio start")
         publish(AudioCounters(state = AudioState.Starting))
         try {
-            trace = diagnosticTrace?.invoke()
+            trace = diagnosticTrace?.invoke(launch)
             if (port != null) {
                 claimed = true
                 port.claim()
