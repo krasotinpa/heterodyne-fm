@@ -247,7 +247,8 @@ class ModuleController(
                 started = null
                 if (transitionState != TransitionState.SeekIncomplete) radio(TransitionState.Idle)
             }
-            signalConfirmed = station?.band == Band.FM && target == null
+            // An unsent target can be discarded. Keep this FM confirmation, but wait to sample until target clears.
+            signalConfirmed = station?.band == Band.FM && !selected
             publish()
             when (band) {
                 Band.FM -> if (cid <= 205) stationChanged(Band.FM, 87500 + 100 * cid)

@@ -31,6 +31,62 @@ class ModuleReceptionTest {
     private fun station(name: String = "fm28") =
         javaClass.getResourceAsStream("/module/$name.bin")!!.use { it.readBytes() }
 
+    @Test fun cancelledUnsentTargetKeepsTheFrequencyConfirmedWhileItWasWaiting() {
+        connect()
+        receive(station())
+        assertEquals(TuneResult.Sent, receiver.tune(87500))
+        assertEquals(TuneResult.RateLimited, receiver.tune(108000))
+        receive(station("fm0"))
+        receiver.discardUnsentTarget()
+        receive(signalFrame(6))
+        assertEquals(TuneTarget(Band.FM, 87500), receiver.snapshot.confirmed)
+        assertNull(receiver.snapshot.target)
+        assertEquals(1, transport.sendCount)
+        assertEquals(8, receiver.reception?.level)
+        assertEquals(6, receiver.reception?.rawByte7)
+        now = 1_000
+        receiver.tick()
+        assertEquals(1, transport.sendCount)
+    }
+
+    @Test fun cancellingBeforeTheReplyStillNeedsConfirmationOfTheSentTune() {
+        connect()
+        receive(station())
+        assertEquals(TuneResult.Sent, receiver.tune(87500))
+        assertEquals(TuneResult.RateLimited, receiver.tune(108000))
+        receiver.discardUnsentTarget()
+        receive(signalFrame(6))
+        assertNull(receiver.reception)
+        receive(station("fm0") + signalFrame(6))
+        assertEquals(8, receiver.reception?.level)
+        assertEquals(1, transport.sendCount)
+    }
+
+    @Test fun replacingTheDeferredTargetNeverReusesAnEarlierReplyAfterDispatchOrTimeout() {
+        connect()
+        receive(station())
+        assertEquals(TuneResult.Sent, receiver.tune(87500))
+        assertEquals(TuneResult.RateLimited, receiver.tune(90300))
+        receive(station("fm0") + signalFrame(4))
+        assertNull(receiver.reception)
+        now = 999
+        assertEquals(TuneResult.RateLimited, receiver.tune(108000))
+        assertEquals(1, transport.sendCount)
+        now++
+        receiver.tick()
+        assertEquals(TuneTarget(Band.FM, 108000), receiver.snapshot.target)
+        receive(station("fm0") + signalFrame(6))
+        assertNull(receiver.reception)
+        now += 3_000
+        receiver.tick()
+        assertEquals(TransitionState.Unconfirmed, receiver.snapshot.state)
+        receive(signalFrame(6))
+        assertNull(receiver.reception)
+        receive(station("fm205") + signalFrame(0))
+        assertEquals(0, receiver.reception?.level)
+        assertEquals(listOf(0, 205), transport.sentFrames.map { it[8].toInt() and 255 })
+    }
+
     @Test fun aFrequencyChangeOrDisconnectRevokesTheReadingAndHistory() {
         connect()
         receive(station() + signalFrame(6) + signalFrame(6))
