@@ -821,6 +821,20 @@ class ParkingScreenTest {
         }
     }
 
+    @Test fun receptionSwitchIsSharedForBothProfiles() {
+        val actions = mutableListOf<RadioAction>()
+        val selected = mutableStateOf(moduleOption.id)
+        compose.setContent {
+            ParkingScreen(parking(profiles = listOf(moduleOption, testOption), selected = selected.value)) { actions.add(it) }
+        }
+        compose.onNodeWithText("Приём и звук").performClick()
+        val toggle = compose.onNodeWithText("Показывать индикатор приёма", substring = true)
+        toggle.performScrollTo().assertIsOn().performClick()
+        compose.runOnIdle { selected.value = testOption.id }
+        toggle.performScrollTo().assertIsOn().performClick()
+        assertEquals(List(2) { RadioAction.ChangeSetting(SettingChange.ShowReception(false)) }, actions)
+    }
+
     @Test fun settingsAutostartIsSelectedByDefault() {
         compose.setContent {
             ParkingScreen(parking()) {}

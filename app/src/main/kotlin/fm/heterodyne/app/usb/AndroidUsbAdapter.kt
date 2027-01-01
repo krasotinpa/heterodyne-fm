@@ -4,6 +4,7 @@ import fm.heterodyne.ui.contract.RejectReason
 import fm.heterodyne.ui.contract.RdsGroupRate
 import fm.heterodyne.ui.contract.RdsTextView
 import fm.heterodyne.app.receiver.ReceiverRds
+import fm.heterodyne.app.receiver.ReceiverReception
 import fm.heterodyne.app.reason
 import fm.heterodyne.app.host.description
 import fm.heterodyne.app.sdr.SdrProfile
@@ -459,7 +460,7 @@ class AndroidUsbAdapter(
                 audio.receive()
                 if (audio.moduleDetached) controller.deviceId?.let { moduleGone(it) }
                 controller.receive()
-                if (controller.capabilities.rds) publishSelection()
+                if (controller.capabilities.rds || controller.reception != published?.reception) publishSelection()
             } else {
                 (receiver as? MonoFmReceiver)?.playback?.receive()
                 if (activeDeviceId != null && selectedSdr()?.state == ConnectionState.Disconnected) receiverError()
@@ -585,14 +586,20 @@ class AndroidUsbAdapter(
         val connection = selected?.state ?: ConnectionState.Disconnected
         val snapshot = selected?.snapshot?.takeIf { connection == ConnectionState.Observing }
             ?: TransitionSnapshot(TransitionState.Disconnected, null, null)
+        val settled = snapshot.state == TransitionState.Idle || snapshot.state == TransitionState.CommandPause
         val rds = if (selected?.capabilities?.rds == true && snapshot.confirmed?.band == Band.FM &&
-            snapshot.target == null && (snapshot.state == TransitionState.Idle || snapshot.state == TransitionState.CommandPause)) {
+            snapshot.target == null && settled) {
             selected.rds?.takeIf { it.frequencyKhz == snapshot.confirmed.frequencyKhz &&
                 android.os.SystemClock.elapsedRealtime() - it.lastGroupMillis in 0 until ReceiverRds.TIMEOUT_MILLIS
             }?.let { RdsTextView(it.ps, it.radioText) }
         } else null
+        // A late FM confirmation is valid even while R26 retains the seek timeout message.
+        val reception = if (selected != null && snapshot.confirmed?.band == Band.FM && snapshot.target == null &&
+            (selected.capabilities.fmQuality && settled ||
+                selected.capabilities.signalLevel && (settled || snapshot.state == TransitionState.SeekIncomplete)))
+            selected.reception else null
         val next = ReceiverObservation(connectionGeneration, selection.selectedKind, selected?.capabilities,
-            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds)
+            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds, reception)
         if (published == next) return
         val previous = published
         published = next
@@ -702,7 +709,8 @@ class AndroidUsbAdapter(
 
 /** Tuning and USB permission stay with the device-specific control backend. */
 private class MonoFmReceiver(private val control: Receiver, private val source: FmPcmSource, val playback: AudioPlayback) : Receiver by control {
-    override val capabilities = fm.heterodyne.app.receiver.ReceiverCapabilities(false, false, false, false, false)
+    override val capabilities = fm.heterodyne.app.receiver.ReceiverCapabilities(false, false, false, false, false,
+        fmQuality = control.capabilities.fmQuality)
     override val rds: ReceiverRds? get() {
         val khz = snapshot.confirmed?.frequencyKhz ?: return null
         val fields = source.rds?.display ?: return null
@@ -820,4 +828,4 @@ internal fun moduleWorker() = Executors.newSingleThreadScheduledExecutor { task 
 data class ReceiverObservation(val generation: Long, val kind: fm.heterodyne.app.receiver.ReceiverKind?,
     val capabilities: fm.heterodyne.app.receiver.ReceiverCapabilities?, val connection: ConnectionState,
     val tuning: TransitionSnapshot, val audio: AudioState, val rdsGroups: RdsGroupRate? = null,
-    val rds: RdsTextView? = null)
+    val rds: RdsTextView? = null, val reception: ReceiverReception? = null)

@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** The main looper admits UI intents and publishes snapshots. IO stays with its existing owner. */
@@ -49,6 +51,7 @@ class ApplicationAdapter internal constructor(
     private var stations = screen.view()
     private var pause = module.transition.pause
     private var deadline = module.transition.pauseView(timeSource)
+    private var receptionDeadline: Pair<Long, TimeMark>? = null
     private val profiles get() = module.receiverKinds.map { kind ->
         ReceiverOption(ReceiverId(kind.value), module.receiverName(kind),
             autostartOnReturn = kind != SdrProfile.kind)
@@ -141,6 +144,17 @@ class ApplicationAdapter internal constructor(
     private val band get() = module.transition.confirmed?.band
     private val developer get() = diagnostics.developerMode.enabled
 
+    private fun receptionView(): ReceptionView? {
+        val sample = module.reception ?: return null
+        val now = SystemClock.elapsedRealtime()
+        val age = sample.ageMillis(now) ?: return null
+        // Map each receiver deadline once so unrelated publications keep the same TimeMark.
+        val expiry = sample.expiresAtMillis
+        val mark = receptionDeadline?.takeIf { it.first == expiry }?.second
+            ?: (timeSource.markNow() + (expiry - now).milliseconds).also { receptionDeadline = expiry to it }
+        return ReceptionView(sample.level, sample.snrDb, (age / 1_000).toInt(), mark, sample.rawByte7)
+    }
+
     private fun snapshot(): RadioUiState {
         val tune = module.transition
         val confirmed = module.currentStation?.let { stations.station(it.frequencyKhz) }
@@ -151,8 +165,11 @@ class ApplicationAdapter internal constructor(
                 buildSet {
                     if (module.capabilities.seek) add(Feature.Seek)
                     if (module.capabilities.rds) add(Feature.Rds)
+                    if (module.capabilities.fmQuality) add(Feature.FmQuality)
+                    if (module.capabilities.signalLevel) add(Feature.SignalLevel)
                 }),
-            TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds),
+            TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds,
+                receptionView()),
             PlaybackView(enumValueOf(module.audioState.name), if (module.noFocus) FocusEffect.AutostartDenied else module.focusEffect),
             stations, settings.snapshot(isModule),
             DiagnosticsView(BuildConfig.VERSION_NAME, developer, if (parked) diagnostics.export else ExportState.Idle,
