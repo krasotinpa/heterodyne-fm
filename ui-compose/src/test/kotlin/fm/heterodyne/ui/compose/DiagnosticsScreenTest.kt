@@ -23,6 +23,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class DiagnosticsScreenTest {
 
+    @Test fun changingReceiverAtTheSameFrequencyShowsTheModuleLevelAndIndependentRawByte() {
+        val base = parking(confirmed = station(90300), connected = true,
+            settings = sampleSettings.copy(showReception = false))
+        val deadline = TestTimeSource().markNow() + 5_001.milliseconds
+        val feature = mutableStateOf(Feature.FmQuality)
+        val reading = mutableStateOf<ReceptionView?>(ReceptionView(9, 14.5, 0, deadline))
+        compose.setContent {
+            DiagnosticsScreen(base.copy(receiver = base.receiver.copy(features = setOf(feature.value)),
+                tuning = base.tuning.copy(reception = reading.value))) {}
+        }
+        compose.onNodeWithText("14,5 дБ").assertIsDisplayed()
+        compose.runOnIdle {
+            feature.value = Feature.SignalLevel
+            reading.value = ReceptionView(8, null, 2, deadline, rawByte7 = 0)
+        }
+        compose.onNodeWithText("Уровень сигнала").assertIsDisplayed()
+        compose.onNodeWithText("8 из 10").assertIsDisplayed()
+        compose.onNodeWithText("Исходное значение +7").assertIsDisplayed()
+        compose.onNodeWithText("0").assertIsDisplayed()
+        compose.onNodeWithText("2 с назад").assertIsDisplayed()
+        compose.onNodeWithText("Отношение сигнал/шум (SNR)").assertDoesNotExist()
+        compose.runOnIdle { reading.value = reading.value?.copy(rawByte7 = null) }
+        compose.onNodeWithText("8 из 10").assertIsDisplayed()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.runOnIdle { reading.value = null }
+        compose.onNodeWithText("90,3 МГц").assertIsDisplayed()
+        compose.onAllNodesWithText("Нет данных").assertCountEquals(3)
+    }
+
     @Test fun aNewerWindowReplacesTheDisplayedReadingByItsOwnDeadline() {
         val base = parking(confirmed = station(90300), connected = true)
         val clock = object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {

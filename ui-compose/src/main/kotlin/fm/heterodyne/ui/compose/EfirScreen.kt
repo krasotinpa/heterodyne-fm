@@ -282,7 +282,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                 }) {
                 Row(Modifier.fillMaxSize().padding(horizontal = headerSidePadding),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(titleGap)) {
-                    val hasIndicator = Feature.FmQuality in state.receiver.features
+                    val signalLevel = Feature.SignalLevel in state.receiver.features
+                    val hasIndicator = signalLevel || Feature.FmQuality in state.receiver.features
                     val statusHeight = if (separateStatus) with(density) { statusSizePx.height.toDp() } else 0.dp
                     val preferredSize = (when {
                         narrow -> (windowWidth * .065f).coerceIn(26f, 52f)
@@ -324,7 +325,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                                     transition.targetKhz == null && transition.phase != TuningPhase.Seeking
                             }
                             Spacer(Modifier.height(7.dp * wideScale))
-                            ReceptionIndicator(level, "Качество приёма", wideScale)
+                            ReceptionIndicator(level, if (signalLevel) "Уровень сигнала" else "Качество приёма", wideScale)
                         }
                     }
                     Column(Modifier.weight(1f).offset(y = textOffset)

@@ -152,7 +152,7 @@ class ApplicationAdapter internal constructor(
         val expiry = sample.expiresAtMillis
         val mark = receptionDeadline?.takeIf { it.first == expiry }?.second
             ?: (timeSource.markNow() + (expiry - now).milliseconds).also { receptionDeadline = expiry to it }
-        return ReceptionView(sample.level, sample.snrDb, (age / 1_000).toInt(), mark)
+        return ReceptionView(sample.level, sample.snrDb, (age / 1_000).toInt(), mark, sample.rawByte7)
     }
 
     private fun snapshot(): RadioUiState {
@@ -166,6 +166,7 @@ class ApplicationAdapter internal constructor(
                     if (module.capabilities.seek) add(Feature.Seek)
                     if (module.capabilities.rds) add(Feature.Rds)
                     if (module.capabilities.fmQuality) add(Feature.FmQuality)
+                    if (module.capabilities.signalLevel) add(Feature.SignalLevel)
                 }),
             TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds,
                 receptionView()),

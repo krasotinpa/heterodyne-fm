@@ -31,11 +31,12 @@ internal fun DiagnosticsScreen(state: RadioUiState, back: (() -> Unit)? = null, 
                                send: (RadioAction) -> Unit) {
     val view = state.diagnostics
     val receiver = state.receiver
+    val signalLevel = Feature.SignalLevel in receiver.features
     val name = receiver.availableProfiles.firstOrNull { it.id == receiver.selected }?.displayName ?: receiver.selected?.value
     DiagnosticsContent(view.buildVersion, name, receiver.connectionTitle, view.developerEnabled,
         view.export, Control.SetDeveloper in state.enabled, Control.ExportJournal in state.enabled,
         { send(RadioAction.SetDeveloper(it)) }, { send(RadioAction.ExportJournal) }, view.rdsGroups, back, openTools,
-        quality = state.tuning.takeIf { Feature.FmQuality in receiver.features })
+        quality = state.tuning.takeIf { signalLevel || Feature.FmQuality in receiver.features }, signalLevel = signalLevel)
 }
 
 @Composable
@@ -43,7 +44,7 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
                                 exportState: ExportState, canSetDeveloper: Boolean, canExport: Boolean,
                                 setDeveloper: (Boolean) -> Unit, export: () -> Unit, rdsGroups: RdsGroupRate? = null,
                                 back: (() -> Unit)? = null, openTools: (() -> Unit)? = null,
-                                quality: TuningView? = null) {
+                                quality: TuningView? = null, signalLevel: Boolean = false) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.number("space.section").dp)) {
         ParkingBar("Диагностика") {
@@ -59,7 +60,7 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
                 ParkingNote(version)
             }
         }
-        if (quality != null) ReceptionPanel(quality)
+        if (quality != null) ReceptionPanel(quality, signalLevel)
         rdsGroups?.let { rate ->
             ParkingCard(Modifier.fillMaxWidth()) {
                 ParkingNote("Группы RDS за последние 60 с")
@@ -97,11 +98,11 @@ internal fun DiagnosticsContent(version: String, receiverName: String?, connecti
 }
 
 @Composable
-private fun ReceptionPanel(tuning: TuningView) {
+private fun ReceptionPanel(tuning: TuningView, signalLevel: Boolean) {
     val khz = tuning.confirmed?.frequencyKhz
     val current by rememberUpdatedState(tuning.reception)
     // Show losses immediately, then sample fresh values at 1 Hz while this page is open.
-    val shown = if (current != null) key(khz) {
+    val shown = if (current != null) key(khz, signalLevel, current?.rawByte7 != null) {
         var sample by remember { mutableStateOf(current) }
         // A new SNR before the next tick must not uncover the previous value.
         if (current?.snrDb == null && sample?.snrDb != null) {
@@ -127,10 +128,11 @@ private fun ReceptionPanel(tuning: TuningView) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Reading("Частота", khz?.let { "${frequencyText(it)} МГц" })
-            Reading("Качество", shown?.let { "${it.level} из 10" })
+            Reading(if (signalLevel) "Уровень сигнала" else "Качество", shown?.let { "${it.level} из 10" })
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Reading("Отношение сигнал/шум (SNR)", shown?.snrDb?.takeIf { current?.snrDb != null }
+            if (signalLevel) Reading("Исходное значение +7", shown?.rawByte7?.toString())
+            else Reading("Отношение сигнал/шум (SNR)", shown?.snrDb?.takeIf { current?.snrDb != null }
                 ?.let { String.format(Locale.forLanguageTag("ru"), "%.1f дБ", it) })
             Reading("Обновление", shown?.let { "${it.ageSeconds} с назад" })
         }

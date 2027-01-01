@@ -7,6 +7,7 @@ import fm.heterodyne.app.receiver.PauseKind
 import fm.heterodyne.app.receiver.ConnectionProbe
 import fm.heterodyne.app.receiver.Receiver
 import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.receiver.ReceiverReception
 
 enum class Band { AM, FM, DAB }
 fun isSelectableFrequency(band: Band, frequencyKhz: Int): Boolean =
@@ -156,6 +157,7 @@ class ModuleController(
 
     private fun advance(dispatchPending: Boolean) {
         val now = clock()
+        expireReception(now)
         val seekStart = seeking
         if (seekStart != null) {
             if (now - seekStart >= activeSeekLimit) {
@@ -184,6 +186,40 @@ class ModuleController(
         if (transitionState == TransitionState.CommandPause && now >= pauseUntil)
             radio(TransitionState.Idle)
     }
+
+    // Step publishes CommandPause before sending, with no explicit target frequency.
+    override val reception get() = if (stepStarted == null) latestSignal else null
+    private var latestSignal: ReceiverReception? = null
+    private var penultimateRaw: Int? = null
+    private var signalConfirmed = false
+    private fun clearReception() {
+        latestSignal = null
+        penultimateRaw = null
+    }
+
+    private fun expireReception(now: Long) {
+        latestSignal?.let { if (it.ageMillis(now) == null) clearReception() }
+    }
+
+    private fun updateSignal(raw: Int) {
+        val now = clock()
+        expireReception(now)
+        val last = latestSignal?.rawByte7
+        val previous = penultimateRaw
+        val median = if (previous != null && last != null)
+            raw.coerceIn(minOf(previous, last), maxOf(previous, last)) else raw
+        penultimateRaw = last
+        val level = when (median) {
+            0 -> 0
+            1 -> 2
+            in 2..6 -> median + 2
+            in 7..9 -> 9
+            else -> 10
+        }
+        // The common deadline is exclusive. A sample aged exactly 5,000 ms is still valid.
+        latestSignal = ReceiverReception(level, null, now, now + 5_001, rawByte7 = raw)
+    }
+
     private val decoder = FrameDecoder { frame ->
         if (transitionState == TransitionState.Unconfirmed || transitionState == TransitionState.Unresponsive)
             radio(TransitionState.Idle)
@@ -199,6 +235,7 @@ class ModuleController(
             }
             if (seeking != null) seekReply = clock()
             val station = actualStation(band, cid)
+            if (confirmed != station) clearReception()
             confirmed = station
             if (station != null) stationRevision++
             val goal = target
@@ -210,6 +247,7 @@ class ModuleController(
                 started = null
                 if (transitionState != TransitionState.SeekIncomplete) radio(TransitionState.Idle)
             }
+            signalConfirmed = station?.band == Band.FM && target == null
             publish()
             when (band) {
                 Band.FM -> if (cid <= 205) stationChanged(Band.FM, 87500 + 100 * cid)
@@ -217,6 +255,10 @@ class ModuleController(
                 Band.DAB -> stationChanged(Band.DAB, null)
                 null -> Unit
             }
+        }
+        if (signalConfirmed && target == null && seeking == null &&
+            frame.size == 16 && frame[5].toInt() == 0x24 && frame[6].toInt() == 0) {
+            updateSignal(frame[7].toInt() and 0xff)
         }
         measurement?.let { active ->
             if (!active.valid()) measurement = null
@@ -440,6 +482,8 @@ class ModuleController(
     }
 
     private fun interruptMeasurement(reason: ModuleRxEnd) {
+        signalConfirmed = false
+        clearReception()
         val active = measurement ?: return
         measurement = null
         try { active.observer.interrupted(reason) } catch (_: Exception) { /* Passive observer. */ }
