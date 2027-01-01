@@ -40,11 +40,7 @@ open class SdrDiagnosticsApplication : StationsApplication(), SdrAudioObserver.P
     private val starts = StartRequests()
     @Volatile private var current: StationStart? = null
 
-    override fun manualLaunch(): SdrAudioObserver.Provider {
-        val pressed = starts.take()
-        return SdrAudioObserver.Provider { ready(pressed) }
-    }
-
+    override fun manualLaunch() = starts.bind(::ready)
     override fun stationReady(): SdrAudioObserver = ready(null)
 
     private fun ready(pressed: Long?) =

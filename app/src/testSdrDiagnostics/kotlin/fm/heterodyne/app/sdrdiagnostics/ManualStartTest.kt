@@ -25,10 +25,7 @@ class ManualStartTest {
         var clock = 10L
         internal val requests = StartRequests { clock }
         val presses = mutableListOf<Long?>()
-        override fun manualLaunch(): SdrAudioObserver.Provider {
-            val pressed = requests.take()
-            return SdrAudioObserver.Provider { ready(pressed) }
-        }
+        override fun manualLaunch() = requests.bind(::ready)
         override fun stationReady(): SdrAudioObserver = ready(null)
         private fun ready(pressed: Long?): SdrAudioObserver {
             presses.add(pressed)
@@ -104,5 +101,59 @@ class ManualStartTest {
         start(app)
         drainWorker()
         assertEquals(listOf(40L), app.presses)
+    }
+
+    @Test fun previousServiceMayFinishBeforeTheNewCommandWithoutLosingItsPress() = exercise { app ->
+        module.updatePlaybackService(true)
+        deferServiceStart = true
+        start(app)
+        assertEquals(1, starts)
+        assertTrue(app.presses.isEmpty())
+
+        // onDestroy of the old service, then onCreate and onStartCommand of the new one.
+        module.updatePlaybackService(false)
+        module.stopAudio()
+        module.updatePlaybackService(true)
+        module.playAudio(stopped = {})
+        drainWorker()
+        assertEquals(listOf(10L), app.presses)
+
+        // The probe fails before audio opens. An unrelated launch must not reuse its time.
+        module.playAudio(stopped = {})
+        drainWorker()
+        assertEquals(listOf(10L, null), app.presses)
+    }
+
+    @Test fun stopBeforeDelayedServiceRejectsTheCommandAndLeavesNoPressForTheNextLaunch() = exercise { app ->
+        deferServiceStart = true
+        start(app)
+        module.updatePlaybackService(false)
+        module.userStop()
+        module.updatePlaybackService(true)
+        var refused = false
+        module.playAudio(stopped = { refused = true })
+        drainWorker()
+        assertTrue(refused)
+        assertTrue(app.presses.isEmpty())
+        module.startAudio(reclaim = true)
+        module.playAudio(stopped = {})
+        drainWorker()
+        assertEquals(listOf(null), app.presses)
+    }
+
+    @Test fun secondRequestAfterOldServiceFinishesCannotReplaceTheFirstUndeliveredPress() = exercise { app ->
+        module.updatePlaybackService(true)
+        deferServiceStart = true
+        start(app)
+        module.updatePlaybackService(false)
+        module.stopAudio()
+        app.clock = 20L
+        start(app)
+        assertEquals(2, starts) // Existing service dispatch policy is unchanged.
+        module.updatePlaybackService(true)
+        module.playAudio(stopped = {})
+        module.playAudio(stopped = {})
+        drainWorker()
+        assertEquals(listOf(10L, null), app.presses)
     }
 }

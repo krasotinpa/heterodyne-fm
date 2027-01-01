@@ -143,7 +143,10 @@ class StationsModule(
         if (manualStartPending) return
         if (!reclaim && !stoppedByUser && audioState in listOf(AudioState.Playing, AudioState.Starting)) return
         manualStartPending = stoppedByUser || audioState !in listOf(AudioState.Playing, AudioState.Starting)
-        manualLaunch = if (!reclaim && selectedReceiver == SdrProfile.kind) diagnostics?.manualLaunch() else null
+        manualLaunch = if (!reclaim && selectedReceiver == SdrProfile.kind) {
+            // A second service request may arrive before the first command is delivered.
+            manualLaunch?.takeIf { manualReceiver() } ?: diagnostics?.manualLaunch()
+        } else null
         val intent = ++playbackIntent
         val receiver = currentReceiver()
         manualReceiver = { playbackIntent == intent && receiver() }
@@ -162,10 +165,8 @@ class StationsModule(
         usb.stopAudio()
     }
     fun updatePlaybackService(active: Boolean) {
-        if (!active) {
-            manualStartPending = false
-            manualLaunch = null
-        }
+        // The old service can finish before the next manual command consumes its observer.
+        if (!active) manualStartPending = false
         usb.updatePlaybackService(active)
     }
     fun playAudio(autostart: Boolean = false, started: () -> Unit = {}, stopped: () -> Unit) {

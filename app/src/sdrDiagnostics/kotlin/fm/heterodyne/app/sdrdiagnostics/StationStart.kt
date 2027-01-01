@@ -116,5 +116,10 @@ internal class StartRequests(private val now: () -> Long = System::nanoTime) {
         return try { send(action) } finally { pressed = null }
     }
 
+    fun bind(ready: (Long?) -> SdrAudioObserver): SdrAudioObserver.Provider {
+        val time = take()
+        return SdrAudioObserver.Provider { ready(time) }
+    }
+
     fun take() = pressed.also { pressed = null }
 }
