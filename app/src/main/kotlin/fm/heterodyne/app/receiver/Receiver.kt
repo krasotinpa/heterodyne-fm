@@ -22,7 +22,14 @@ class ReceiverCapabilities(
     val rds: Boolean,
     val signalLevel: Boolean,
     val stereo: Boolean,
+    val fmQuality: Boolean = false,
 )
+
+/** Elapsed realtime, with an exclusive deadline chosen by the receiver. */
+data class ReceiverReception(val level: Int, val snrDb: Double?, val measuredAtMillis: Long, val expiresAtMillis: Long) {
+    fun ageMillis(now: Long): Long? =
+        if (now in measuredAtMillis until expiresAtMillis) now - measuredAtMillis else null
+}
 
 enum class PauseKind { Step, Seek }
 
@@ -48,6 +55,7 @@ interface Receiver {
     val transitionState: TransitionState
     val stationRevision: Long
     val rds: ReceiverRds? get() = null
+    val reception: ReceiverReception? get() = null
     val returnProbe: ConnectionProbe?
     val audioCounters: AudioCounters
     fun found(device: DeviceProfile)

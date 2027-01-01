@@ -4,9 +4,14 @@ import fm.heterodyne.ui.contract.*
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import kotlin.time.AbstractLongTimeSource
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.DurationUnit
+import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -17,6 +22,74 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class DiagnosticsScreenTest {
+
+    @Test fun aNewerWindowReplacesTheDisplayedReadingByItsOwnDeadline() {
+        val base = parking(confirmed = station(90300), connected = true)
+        val clock = object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
+            override fun read() = compose.mainClock.currentTime
+        }
+        val reading = mutableStateOf<ReceptionView?>(null)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            DiagnosticsScreen(base.copy(receiver = base.receiver.copy(features = setOf(Feature.FmQuality)),
+                tuning = base.tuning.copy(reception = reading.value))) {}
+        }
+        fun display(value: ReceptionView?) = compose.runOnIdle {
+            reading.value = value
+            Snapshot.sendApplyNotifications()
+        }
+        for ((age, delayToNext) in listOf(900 to 200L, 1400 to 50L)) {
+            display(ReceptionView(6, 14.5, age / 1000, clock.markNow() + (1_500 - age).milliseconds))
+            compose.mainClock.advanceTimeBy(delayToNext)
+            compose.onNodeWithText("6 из 10").assertIsDisplayed()
+            display(ReceptionView(8, 8.5, 0, clock.markNow() + 1_500.milliseconds))
+            compose.mainClock.advanceTimeBy(1_500 - age - delayToNext + 64)
+            compose.onNodeWithText("6 из 10").assertDoesNotExist()
+            compose.onNodeWithText("14,5 дБ").assertDoesNotExist()
+            compose.onNodeWithText("8 из 10").assertIsDisplayed()
+            compose.onNodeWithText("8,5 дБ").assertIsDisplayed()
+            compose.onNodeWithText("0 с назад").assertIsDisplayed()
+            display(null)
+            compose.mainClock.advanceTimeBy(32)
+        }
+    }
+
+    @Test fun qualityUpdatesOnceASecondAndLosesStaleNumbersEvenWhenTheEfirSwitchIsOff() {
+        val base = parking(confirmed = station(90300), connected = true,
+            settings = sampleSettings.copy(showReception = false))
+        val deadline = TestTimeSource().markNow() + 1_500.milliseconds
+        val reading = mutableStateOf<ReceptionView?>(ReceptionView(6, null, 0, deadline))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            DiagnosticsScreen(base.copy(receiver = base.receiver.copy(features = setOf(Feature.FmQuality)),
+                tuning = base.tuning.copy(reception = reading.value))) {}
+        }
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("90,3 МГц").assertIsDisplayed()
+        compose.onNodeWithText("6 из 10").assertIsDisplayed()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.runOnIdle { reading.value = ReceptionView(7, 14.5, 1, deadline); Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("6 из 10").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("7 из 10").assertIsDisplayed()
+        compose.onNodeWithText("14,5 дБ").assertIsDisplayed()
+        compose.onNodeWithText("1 с назад").assertIsDisplayed()
+        compose.runOnIdle { reading.value = ReceptionView(7, null, 0, deadline); Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(50)
+        compose.onNodeWithText("14,5 дБ").assertDoesNotExist()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.runOnIdle { reading.value = ReceptionView(8, 8.5, 0, deadline); Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(50)
+        compose.onNodeWithText("14,5 дБ").assertDoesNotExist()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(950)
+        compose.onNodeWithText("8,5 дБ").assertIsDisplayed()
+        compose.onNodeWithText("8 из 10").assertIsDisplayed()
+        compose.runOnIdle { reading.value = null; Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(50)
+        compose.onAllNodesWithText("Нет данных").assertCountEquals(3)
+    }
 
     @Test fun diagnosticsNamesSelectedDeviceKind() {
         val profiles = listOf(moduleOption, testOption)

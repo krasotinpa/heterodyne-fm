@@ -4,6 +4,7 @@ import fm.heterodyne.ui.contract.RejectReason
 import fm.heterodyne.ui.contract.RdsGroupRate
 import fm.heterodyne.ui.contract.RdsTextView
 import fm.heterodyne.app.receiver.ReceiverRds
+import fm.heterodyne.app.receiver.ReceiverReception
 import fm.heterodyne.app.reason
 import fm.heterodyne.app.host.description
 import fm.heterodyne.app.sdr.SdrProfile
@@ -591,8 +592,11 @@ class AndroidUsbAdapter(
                 android.os.SystemClock.elapsedRealtime() - it.lastGroupMillis in 0 until ReceiverRds.TIMEOUT_MILLIS
             }?.let { RdsTextView(it.ps, it.radioText) }
         } else null
+        val reception = if (selected?.capabilities?.fmQuality == true && snapshot.confirmed?.band == Band.FM &&
+            snapshot.target == null && (snapshot.state == TransitionState.Idle || snapshot.state == TransitionState.CommandPause))
+            selected.reception else null
         val next = ReceiverObservation(connectionGeneration, selection.selectedKind, selected?.capabilities,
-            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds)
+            connection, snapshot, selected?.audioCounters?.state ?: AudioState.Stopped, (selected as? MonoFmReceiver)?.rdsGroups, rds, reception)
         if (published == next) return
         val previous = published
         published = next
@@ -702,7 +706,8 @@ class AndroidUsbAdapter(
 
 /** Tuning and USB permission stay with the device-specific control backend. */
 private class MonoFmReceiver(private val control: Receiver, private val source: FmPcmSource, val playback: AudioPlayback) : Receiver by control {
-    override val capabilities = fm.heterodyne.app.receiver.ReceiverCapabilities(false, false, false, false, false)
+    override val capabilities = fm.heterodyne.app.receiver.ReceiverCapabilities(false, false, false, false, false,
+        fmQuality = control.capabilities.fmQuality)
     override val rds: ReceiverRds? get() {
         val khz = snapshot.confirmed?.frequencyKhz ?: return null
         val fields = source.rds?.display ?: return null
@@ -820,4 +825,4 @@ internal fun moduleWorker() = Executors.newSingleThreadScheduledExecutor { task 
 data class ReceiverObservation(val generation: Long, val kind: fm.heterodyne.app.receiver.ReceiverKind?,
     val capabilities: fm.heterodyne.app.receiver.ReceiverCapabilities?, val connection: ConnectionState,
     val tuning: TransitionSnapshot, val audio: AudioState, val rdsGroups: RdsGroupRate? = null,
-    val rds: RdsTextView? = null)
+    val rds: RdsTextView? = null, val reception: ReceiverReception? = null)

@@ -3,6 +3,11 @@ package fm.heterodyne.app
 import android.app.Application
 import android.content.Intent
 import android.media.AudioManager
+import android.os.SystemClock
+import java.time.Duration
+import kotlin.time.TestTimeSource
+import kotlin.time.Duration.Companion.milliseconds
+import org.robolectric.shadows.ShadowSystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import org.robolectric.Shadows.shadowOf
@@ -11,6 +16,10 @@ import fm.heterodyne.app.module.TransitionSnapshot
 import fm.heterodyne.app.module.TransitionState
 import fm.heterodyne.app.module.DeviceProfile
 import fm.heterodyne.app.receiver.FakeReceiver
+import fm.heterodyne.app.receiver.Receiver
+import fm.heterodyne.app.receiver.ReceiverCapabilities
+import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.receiver.ReceiverReception
 import fm.heterodyne.app.receiver.ReceiverProfiles
 import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.ui.compose.RadioContent
@@ -76,6 +85,113 @@ class SdrConnectionTest {
                     status.assertTextEquals("Москва")
                     assertEquals(PlaybackStatus.Stopped, radio.state.value.playback.status)
                 }
+            } finally { close() }
+        }
+    }
+
+    @Test fun receptionExpiresWhileWaitingForMainAndWithoutPolling() {
+        val clock = TestTimeSource()
+        val fake = FakeReceiver(SdrProfile.kind)
+        val monitored = object : Receiver by fake {
+            override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
+            override var reception: ReceiverReception? = null
+        }
+        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), timeSource = clock,
+            otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {
+            try {
+                connect()
+                fun advance(ms: Long) {
+                    clock += ms.milliseconds
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+                    idleMain()
+                }
+                fun report(level: Int) {
+                    val now = SystemClock.elapsedRealtime()
+                    monitored.reception = ReceiverReception(level, null, now, now + 1_500)
+                    poll()
+                }
+                fun assertEight(age: Int, remaining: Long) {
+                    val sample = requireNotNull(radio.state.value.tuning.reception)
+                    assertEquals(8, sample.level)
+                    assertNull(sample.snrDb)
+                    assertEquals(age, sample.ageSeconds)
+                    assertEquals(remaining, (-sample.deadline.elapsedNow()).inWholeMilliseconds)
+                }
+                report(7)
+                advance(1_500)
+                assertNull("an expired message reached main", radio.state.value.tuning.reception)
+                report(8)
+                advance(900)
+                assertEight(0, 600)
+                advance(100)
+                assertEight(1, 500)
+                advance(500)
+                assertNull("no further receiver poll", radio.state.value.tuning.reception)
+                report(8)
+                idleMain()
+                assertEight(0, 1_500)
+                val before = radio.state.value
+                advance(500)
+                report(8)
+                idleMain()
+                assertEight(0, 1_500)
+                val renewed = radio.state.value
+                assertEquals(before.copy(tuning = before.tuning.copy(reception = renewed.tuning.reception)), renewed)
+                assertTrue(fake.selected.isEmpty())
+                assertEquals(0, starts)
+                advance(750)
+                fake.snapshot = fake.snapshot.copy(confirmed = fake.snapshot.confirmed!!.copy(frequencyKhz = 108000))
+                report(9)
+                idleMain()
+                advance(750)
+                assertEquals(108000, radio.state.value.tuning.confirmed?.frequencyKhz)
+                assertEquals(9, radio.state.value.tuning.reception?.level)
+                advance(750)
+                assertNull(radio.state.value.tuning.reception)
+                assertEquals(0, starts)
+            } finally { close() }
+        }
+    }
+
+    @Test fun receptionBelongsToOneReceiverButThePersistedSwitchIsShared() {
+        val fake = FakeReceiver(SdrProfile.kind)
+        val monitored = object : Receiver by fake {
+            override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
+            override val reception = SystemClock.elapsedRealtime().let { now ->
+                ReceiverReception(6, null, now - 1_000, now + 500)
+            }
+        }
+        with(AdapterFixture(ReceiverProfiles.Module.withProfile(SdrProfile),
+            otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {
+            try {
+                connect()
+                send(RadioAction.EnterParking)
+                assertEquals(Admission.Accepted, send(choose()))
+                drainWorker(); idleMain()
+                assertTrue(Feature.FmQuality in radio.state.value.receiver.features)
+                val reading = requireNotNull(radio.state.value.tuning.reception)
+                assertEquals(6, reading.level)
+                assertNull(reading.snrDb)
+                assertEquals(1, reading.ageSeconds)
+                val unchanged = radio.state.value
+                adapter.publish()
+                assertSame("republishing the same measurement must not change its deadline", unchanged, radio.state.value)
+                assertEquals(Admission.Accepted, send(RadioAction.ChangeSetting(SettingChange.ShowReception(false))))
+                assertFalse(RadioSettings(context).snapshot(module = false).showReception)
+                assertEquals(6, radio.state.value.tuning.reception?.level)
+                fake.snapshot = fake.snapshot.copy(state = TransitionState.Seeking)
+                poll(); idleMain()
+                assertNull(radio.state.value.tuning.reception)
+                fake.snapshot = fake.snapshot.copy(state = TransitionState.Idle)
+                poll(); idleMain()
+                assertEquals(6, radio.state.value.tuning.reception?.level)
+                send(RadioAction.ChangeSetting(SettingChange.Receiver(ReceiverId(ReceiverKind.Module.value))))
+                drainWorker(); idleMain()
+                assertNull(radio.state.value.tuning.reception)
+                assertFalse(Feature.FmQuality in radio.state.value.receiver.features)
+                assertFalse(radio.state.value.settings.showReception)
+                assertEquals(0, starts)
+                assertTrue(fake.selected.isEmpty())
             } finally { close() }
         }
     }

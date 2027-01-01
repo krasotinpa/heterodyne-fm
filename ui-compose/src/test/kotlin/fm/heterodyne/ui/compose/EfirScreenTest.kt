@@ -32,6 +32,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.time.TestTimeSource
+import kotlin.time.Duration.Companion.milliseconds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,6 +46,84 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class EfirScreenTest {
+
+    private val receptionDeadline = TestTimeSource().markNow() + 1_500.milliseconds
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun receptionFitsAboveSeparateCityStatusAtLargeFontInCompactLandscape() {
+        val city = "Петропавловск-Камчатский"
+        val stations = stationsView().copy(regionIndex = RegionIndex(listOf(RegionView("kam", city, false))),
+            activeRegionId = "kam")
+        val tune = tuning(confirmed = station(90300, "Радио")).copy(reception = ReceptionView(7, null, 0, receptionDeadline))
+        val radio = sampleRadio(stations, tune, features = setOf(Feature.FmQuality), playing = true)
+        val theme = mutableStateOf(ResolvedTheme.Dark)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.3f)) {
+                RadioSnapshot(radio.copy(settings = radio.settings.copy(resolvedTheme = theme.value)),
+                    {}, Modifier.requiredSize(935.dp, 493.dp))
+            }
+        }
+        for (mode in ResolvedTheme.entries) {
+            compose.runOnIdle { theme.value = mode }
+            val scale = compose.onNodeWithTag("efir-reception").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val status = compose.onNodeWithTag("efir-status").assertTextContains(city, substring = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val frequency = compose.onNodeWithTag("efir-frequency").assertTextEquals("90,3")
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$mode scale=$scale status=$status frequency=$frequency",
+                scale.height > 0 && scale.top >= frequency.bottom && scale.bottom <= status.top)
+            compose.onNodeWithTag("efir-name").assertTextEquals("Радио").assertIsDisplayed()
+            compose.onNodeWithText("МГц").assertIsDisplayed()
+            compose.onNodeWithText("Стоп").assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithContentDescription("Стоянка").assertIsDisplayed().assertHasClickAction()
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun receptionIsTenFixedSegmentsIncludingZeroAndNeverAnAction() {
+        val tune = tuning(confirmed = station(90300, "Радио")).copy(reception = ReceptionView(6, null, 0, receptionDeadline))
+        val radio = sampleRadio(tuning = tune, driving = true, features = setOf(Feature.FmQuality))
+        val current = mutableStateOf(radio)
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            Box(Modifier.requiredSize(1200.dp, 628.dp)) {
+                EfirScreen(current.value, { error("The indicator must be passive") })
+            }
+        }
+        val scale = compose.onNodeWithTag("efir-reception")
+        scale.assertIsDisplayed().assertHasNoClickAction().assertContentDescriptionEquals("Качество приёма · 6 из 10")
+        val box = scale.fetchSemanticsNode().boundsInRoot
+        val frequency = compose.onNodeWithTag("efir-frequency")
+        val name = compose.onNodeWithTag("efir-name").fetchSemanticsNode().boundsInRoot
+        assertTrue(box.top >= frequency.fetchSemanticsNode().boundsInRoot.bottom)
+        fun segments(): List<Int> = compose.runOnIdle {
+            val bitmap = view.drawToBitmap()
+            List(10) { i -> bitmap.getPixel((box.left + box.width * (i + .5f) / 10).toInt(), box.center.y.toInt()) }
+        }
+        val pixels = segments()
+        assertTrue(pixels.first() != pixels.last())
+        assertEquals(List(6) { pixels.first() } + List(4) { pixels.last() }, pixels)
+        compose.runOnIdle {
+            current.value = radio.copy(tuning = tune.copy(confirmed = station(108000, "Радио"),
+                reception = ReceptionView(0, null, 0, receptionDeadline)))
+        }
+        scale.assertContentDescriptionEquals("Качество приёма · 0 из 10")
+        assertEquals(box, scale.fetchSemanticsNode().boundsInRoot)
+        assertEquals(List(10) { pixels.last() }, segments())
+        for (hidden in listOf(
+            radio.copy(settings = radio.settings.copy(showReception = false)),
+            radio.copy(tuning = tune.copy(reception = null)),
+            radio.copy(tuning = tune.copy(phase = TuningPhase.Seeking)),
+            radio.copy(receiver = radio.receiver.copy(connection = Connection.Disconnected)),
+            radio.copy(receiver = radio.receiver.copy(features = emptySet())),
+        )) {
+            compose.runOnIdle { current.value = hidden }
+            scale.assertDoesNotExist()
+            if (hidden.receiver.connection == Connection.Observing && hidden.tuning.phase == TuningPhase.Idle)
+                assertEquals(name, compose.onNodeWithTag("efir-name").fetchSemanticsNode().boundsInRoot)
+        }
+    }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun longStationNameRunsRepeatingMarqueeWithPausesAtBothEnds() {

@@ -299,6 +299,7 @@ internal class ScriptedRadioUi(
                     is SettingChange.ParkLabel -> settings.copy(parkShowLabel = change.show)
                     is SettingChange.ParkIcon -> settings.copy(parkLargeIcon = change.large)
                     is SettingChange.Marker -> settings.copy(scaleMarker = change.value)
+                    is SettingChange.ShowReception -> settings.copy(showReception = change.enabled)
                     is SettingChange.Autostart -> settings.copy(autostart = change.enabled)
                     is SettingChange.SeekLimit -> {
                         if (settings.seekLimitSeconds == null || change.seconds !in 10..60 || change.seconds % 5 != 0)

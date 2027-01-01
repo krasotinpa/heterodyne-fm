@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +80,52 @@ class LoupeTest {
         compose.onNodeWithTag("loupe").assertDoesNotExist()
         assertEquals(listOf(StationRef.Catalog(stations.last().id)), selections)
     }
+    @Test fun receptionUpdatesDoNotCancelAHeldLoupeEvenWithTheIndicatorHidden() {
+        val actions = mutableListOf<RadioAction>()
+        val clock = TestTimeSource()
+        val first = ReceptionView(7, 14.5, 0, clock.markNow() + 1_500.milliseconds)
+        val current = mutableStateOf(tuning(confirmed = station(87500)))
+        val visible = mutableStateOf(false)
+        compose.setContent {
+            val state = sampleRadio(stationsView(catalog = stations), current.value,
+                features = setOf(Feature.FmQuality), playing = true)
+            EfirScreen(state.copy(settings = state.settings.copy(showReception = visible.value)), actions::add)
+        }
+        val scale = compose.onNodeWithTag("band-scale")
+        for (show in listOf(false, true)) {
+            compose.runOnIdle { visible.value = show }
+            scale.performTouchInput { down(center) }
+            compose.onNodeWithTag("loupe").assertIsDisplayed()
+            for (reading in listOf(first, first.copy(ageSeconds = 1), null, first,
+                first.copy(deadline = clock.markNow() + 2_000.milliseconds))) {
+                compose.runOnIdle { current.value = current.value.copy(reception = reading) }
+                compose.onNodeWithTag("loupe-selected").assertTextContains("Станция 1", substring = true)
+                val indicator = compose.onNodeWithTag("efir-reception")
+                if (show && reading != null) indicator.assertIsDisplayed() else indicator.assertDoesNotExist()
+                assertTrue(actions.isEmpty())
+            }
+            scale.performTouchInput { up() }
+            compose.onNodeWithTag("loupe").assertDoesNotExist()
+            assertEquals(listOf(RadioAction.SelectStation("moskva", StationRef.Catalog("s1"))), actions)
+            actions.clear()
+        }
+    }
+
+    @Test fun confirmedRetuneStillCancelsAHeldLoupe() {
+        val actions = mutableListOf<RadioAction>()
+        val current = mutableStateOf(tuning(confirmed = station(87500)))
+        compose.setContent {
+            EfirScreen(sampleRadio(stationsView(catalog = stations), current.value, playing = true), actions::add)
+        }
+        val scale = compose.onNodeWithTag("band-scale")
+        scale.performTouchInput { down(center) }
+        compose.onNodeWithTag("loupe").assertIsDisplayed()
+        compose.runOnIdle { current.value = tuning(confirmed = station(108000)) }
+        compose.onNodeWithTag("loupe").assertDoesNotExist()
+        scale.performTouchInput { up() }
+        assertTrue(actions.isEmpty())
+    }
+
     @Test fun verticalEscapeCancelsAndCurrentStationDoesNotSelect() {
         val selections = mutableListOf<StationRef>()
         show(selected = { selections.add(it) })

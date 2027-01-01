@@ -69,7 +69,7 @@ data class ReceiverView(
     val features: Set<Feature>
 )
 enum class Connection { Disconnected, DeviceFound, PermissionPending, Open, Observing }
-enum class Feature { Seek } // подтверждённая Возможность первой версии проекта
+enum class Feature { Seek, Rds, FmQuality }
 
 data class TuningView(
     val confirmed: StationView?,
@@ -77,8 +77,12 @@ data class TuningView(
     val saved: StationView?,
     val phase: TuningPhase,
     val pause: CommandPauseView?,
-    val wheelSeekHintSeconds: Int?
+    val wheelSeekHintSeconds: Int?,
+    val rds: RdsTextView? = null,
+    val reception: ReceptionView? = null,
 )
+data class RdsTextView(val ps: String?, val radioText: String?)
+data class ReceptionView(val level: Int, val snrDb: Double?, val ageSeconds: Int, val deadline: TimeMark)
 enum class TuningPhase {
     Idle, Waiting, Unconfirmed, Unresponsive, Disconnected, CommandPause, Seeking, SeekIncomplete
 }
@@ -120,7 +124,8 @@ data class SettingsView(
     val theme: ThemeChoice, val resolvedTheme: ResolvedTheme, val palette: Palette,
     val parkShowLabel: Boolean, val parkLargeIcon: Boolean, val scaleMarker: ScaleMarker,
     val autostart: Boolean, val seekLimitSeconds: Int?, val transitionSignal: SignalChoice?,
-    val psDisplay: PsDisplay = PsDisplay.Hidden, val gpsLock: Boolean = false
+    val psDisplay: PsDisplay = PsDisplay.Hidden, val gpsLock: Boolean = false,
+    val showReception: Boolean = true,
 )
 data class DiagnosticsView(
     val buildVersion: String, val developerEnabled: Boolean,
@@ -144,6 +149,7 @@ data class DeveloperDetail(
 | `saved` | Последняя сохранённая FM-частота. При отсутствии подтверждения можно показать приглушённое значение и бледную отметку на шкале, как в текущем UI. Семантика отметки называет её сохранённой. Подтверждённая отметка требует `confirmed`. Сохранённая частота не даёт права «Сохранить текущую частоту». Если актуальный внутренний ответ показывает AM, верхняя строка оставляет частоту пустой по текущему поведению. Adapter выражает это для UI отсутствием допустимого резерва в этом снимке. |
 | Имя Станции | Для отображаемой частоты берётся непустое имя из Активной Подборки, затем первой совпавшей по частоте записи Справочника выбранного Региона. Если имени нет, UI использует «Частота вне Подборки». Собственные имена записей Подборки сохраняются. |
 | Связь | До discovery или после отказа/отключения допустим `Disconnected`. `PermissionPending` и `Open` не означают допуск команд. `Observing` разрешает попытку действия с учётом состояния и Возможностей. Нет ответа Приёмника и detach различаются. |
+| Индикатор приёма | При `Feature.FmQuality` значение `TuningView.reception` относится только к текущей подтверждённой FM-частоте. Пропуск — `null`, ноль — пустая шкала. `level` задаёт 0–10 сегментов, `snrDb` хранит независимое отношение сигнал/шум в дБ или `null`, `ageSeconds` — полные секунды с обновления. Приёмник задаёт момент измерения и срок действия. Core проверяет срок при доставке на главный поток и снимает устаревшие данные даже без следующего опроса. Adapter переводит остаток срока каждого показания в монотонную отметку `deadline`. Диагностика обновляет числа раз в секунду и не удерживает прежнее показание после его срока, даже если на той же частоте уже доступно следующее. `SettingChange.ShowReception` меняет `SettingsView.showReception` для Эфира обоих Приёмников. Диагностика доступна независимо от этого выбора. |
 | Звук и фокус | `Starting` и `Playing` означают состояние тракта, а не гарантию слышимости. Постоянный LOSS сохраняет живой звук. DUCK даёт 30 %, TRANSIENT приглушает при работающем потоке, GAIN возвращает уровень. Ручной запуск при отказе фокуса сохраняет текущую политику. `AutostartDenied` показывает отказ автостарта, не мешает ручному Старту. Публикация эффекта требует проекции из существующего владельца фокуса, который сегодня хранит и журналирует политику. |
 | Станции и Регион | Получать уже отсортированные Регионы, включая Устаревшие. Подборки относятся к активному Региону. Активная Подборка может быть пустой. `loaded=false` показывает загрузку либо ошибку чтения. Идентификатор Региона стабилен. Имя Подборки служит ключом внутри Региона и меняется при rename. Частота служит ключом в Подборке. ID Станции служит ключом в Справочнике, где две записи могут иметь одну частоту. |
 | Настройки | ThemeChoice: Auto/Dark/Light, ResolvedTheme: Dark/Light. Без сигнала ГУ для Auto — Dark. Palette: Coral/Amber/Plum/Lime. ScaleMarker: Pin/Flag/Needle/Drop/Stripe. SignalChoice: Off/Tone/KeyClick/Silence. При отсутствии настройки у выбранного Приёмника её значение `null` и элемент скрыт. |
@@ -156,7 +162,7 @@ data class DeveloperDetail(
 | Текущий или будущий Приёмник | Seek | Отмена | Уровень сигнала / SNR / RDS |
 | --- | --- | --- | --- |
 | Модуль на базе аудита | Да | Нет | Полей нет. Байт `+7` относится только к Диагностике. |
-| RTL-SDR V4, план первого релиза | Нет | Нет | Полей нет. Порог SNR для будущего Поиска требует измерений. Декодер RDS и показ сигнала требуют отдельных задач и приёмки. |
+| RTL-SDR V4, профиль SDR6 V4 | Нет | Нет | [R23](../requirements.md#первые-индикаторы-приёма) разрешает относительное качество FM из 10 и достоверную оценку SNR в дБ в Диагностике. При отсутствии оценки SNR показано «Нет данных». В Эфире доступны только сегменты качества. Правило будущего Поиска исследуется отдельно. Для физических единиц уровня и показа полей RDS сохраняется отдельная приёмка. |
 | Sandbox | Имитация обоих случаев | Нет | Проверяет скрытие неподдержанных элементов. |
 
 Стерео, lock, спектр и полоса RDS не публикуют данных в v1. Разметка сохраняет требования R17/R18/R21. Имитация профиля без Поиска не удостоверяет работу RTL-SDR V4.
@@ -260,6 +266,8 @@ enum class Palette { Coral, Amber, Plum, Lime }
 enum class ScaleMarker { Pin, Flag, Needle, Drop, Stripe }
 enum class SignalChoice { Off, Tone, KeyClick, Silence }
 sealed interface SettingChange {
+    data class ShowReception(val enabled: Boolean) : SettingChange
+    data class Ps(val value: PsDisplay) : SettingChange
     data class Theme(val value: ThemeChoice) : SettingChange
     data class PaletteChoice(val value: Palette) : SettingChange
     data class ParkLabel(val show: Boolean) : SettingChange
@@ -330,7 +338,7 @@ data class AudioMetrics(
 | ConfirmCatalog | Android host принимает ZIP через «Поделиться». Передача прерывает серию нажатий. При блокировке доступ возможен только в уже открытой Стоянке. Стоянка показывает `CheckingZip`, затем `ZipReady` для проверенной новой Ревизии. Передайте её `requestId` один раз. После подтверждения экран показывает `InstallingZip`. Результат проверки или установки приходит в `ZipResult`. Для отмены используйте `ExitParking`. Выход, блокировка обычного входа по R21 и уход в фон отзывают допуск. |
 | DismissCatalogResult | Закрывает `ZipResult` в текущей Стоянке. После закрытия видно меню Стоянки. Выбор города сам не открывается. При новом входе и новой передаче приложение сразу убирает прежний запрос и результат. |
 | RestoreCatalog | Действие в Настройках Стоянки использует тот же допуск `Control.UpdateCatalog`. Приложение читает встроенный ZIP и заменяет Справочник. Активную Ревизию показывает `catalogRevision`. |
-| ChangeSetting | Стоянка. Закрытые варианты Theme/PaletteChoice/ParkLabel/ParkIcon/GpsLock/Marker/Autostart/SeekLimit/TransitionSignal/Receiver. Предел 10–60 с с шагом 5, по умолчанию 20. Сигнал и Предел доступны у Модуля. Смена Приёмника останавливает прежний поток и повторно проверяет допуск перед применением. |
+| ChangeSetting | Стоянка. Закрытые варианты Theme/PaletteChoice/ParkLabel/ParkIcon/GpsLock/Marker/Autostart/SeekLimit/Ps/TransitionSignal/Receiver/ShowReception. ShowReception управляет только индикатором в Эфире и сохраняет выбор для обоих Приёмников. Предел 10–60 с с шагом 5, по умолчанию 20. Сигнал и Предел доступны у Модуля. Смена Приёмника останавливает прежний поток и повторно проверяет допуск перед применением. |
 | SetDeveloper / RefreshDiagnostics / ExportJournal | Стоянка. Для деталей и RefreshDiagnostics дополнительно нужен Режим разработчика. Один экспорт и одно чтение за раз. Экспорт Журнала не останавливает звук. |
 | RunDiagnostic | Стоянка и включённый Режим разработчика. Разрешённый набор объявляет Adapter для выбранного профиля. Таблица ниже связывает действия со штатными кнопками. Payload, произвольный hex и идентификатор устройства отсутствуют. Guard и лимиты проверяет владелец операции. |
 
