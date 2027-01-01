@@ -26,6 +26,7 @@ internal enum class SdrAudioMode(val label: String) {
 /** An optional consumer supplied by the diagnostic application for a single station track. */
 interface SdrAudioObserver {
     fun focus(granted: Boolean)
+    /** usb_read supplies actual and expected sequence numbers. publish supplies new and queued frames. */
     fun input(event: String, end: Long, a: Long, b: Long)
     fun written(end: Long, accepted: Long)
     fun play()
@@ -189,7 +190,8 @@ lost_audio_rows=${audio.lost} lost_iq_rows=${iq.lost} stacks=${captured.size} st
 read_window_end_ns=$readEnd last_read_ns=$lastRead last_outer_ns=$lastOuter open_read_gap_ns=$readTail open_outer_gap_ns=$outerTail
 trace_snapshot_ns=$captureAt audio_rows=$audioRows iq_rows=$iqRows
 """)
-            if (joined) observer?.let { out.write(it.report()) }
+            // After a failed stop, only final PCM counters confirm that the IQ writer has exited.
+            if (joined && (state == AudioState.Stopped || pcm != null)) observer?.let { out.write(it.report()) }
             for (counter in listOf("art.gc.gc-count", "art.gc.gc-time", "art.gc.blocking-gc-count", "art.gc.blocking-gc-time")) {
                 out.write("runtime $counter before=${runtimeStart[counter]} after=${runtimeEnd[counter]}\n")
             }

@@ -11,6 +11,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [30])
 class SdrTimingTraceTest {
+    @Test fun iqStopTimeoutKeepsTraceRowsWithoutReadingTheLiveStartupSummary() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val trace = SdrAudioTrace(dir, SdrAudioMode.A, StationStart(1L, 2L))
+            trace.iq("usb_read", 4L, 5L, 0L, 0L, 16_384L)
+            trace.recordFailure(IllegalStateException("IQ stop timeout"))
+            val report = trace.save(14L, AudioState.Failed).readText()
+            assertTrue(report, "failure=IQ stop timeout" in report)
+            assertTrue(report, "usb_read,4,5,0,0,16384" in report)
+            assertFalse(report, "timing " in report)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun exportIncludesOnlyTheFirstLivePositionAndKeepsTheOriginalCounters() {
         val dir = kotlin.io.path.createTempDirectory().toFile()
         try {
