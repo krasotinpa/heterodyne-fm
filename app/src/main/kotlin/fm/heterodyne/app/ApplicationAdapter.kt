@@ -151,8 +151,10 @@ class ApplicationAdapter internal constructor(
                 buildSet {
                     if (module.capabilities.seek) add(Feature.Seek)
                     if (module.capabilities.rds) add(Feature.Rds)
+                    if (module.capabilities.fmQuality) add(Feature.FmQuality)
                 }),
-            TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds),
+            TuningView(confirmed, tune.target?.frequencyKhz, saved, enumValueOf(tune.state.name), deadline, module.seekHintSeconds, module.rds,
+                module.reception?.let { ReceptionView(it.level, it.snrDb, it.ageSeconds) }),
             PlaybackView(enumValueOf(module.audioState.name), if (module.noFocus) FocusEffect.AutostartDenied else module.focusEffect),
             stations, settings.snapshot(isModule),
             DiagnosticsView(BuildConfig.VERSION_NAME, developer, if (parked) diagnostics.export else ExportState.Idle,

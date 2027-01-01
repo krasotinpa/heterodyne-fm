@@ -46,6 +46,52 @@ import org.robolectric.annotation.GraphicsMode
 class EfirScreenTest {
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun receptionIsTenFixedSegmentsIncludingZeroAndNeverAnAction() {
+        val tune = tuning(confirmed = station(90300, "Радио")).copy(reception = ReceptionView(6, null, 0))
+        val radio = sampleRadio(tuning = tune, driving = true, features = setOf(Feature.FmQuality))
+        val current = mutableStateOf(radio)
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            Box(Modifier.requiredSize(1200.dp, 628.dp)) {
+                EfirScreen(current.value, { error("The indicator must be passive") })
+            }
+        }
+        val scale = compose.onNodeWithTag("efir-reception")
+        scale.assertIsDisplayed().assertHasNoClickAction().assertContentDescriptionEquals("Качество приёма · 6 из 10")
+        val box = scale.fetchSemanticsNode().boundsInRoot
+        val frequency = compose.onNodeWithTag("efir-frequency")
+        val name = compose.onNodeWithTag("efir-name").fetchSemanticsNode().boundsInRoot
+        assertTrue(box.top >= frequency.fetchSemanticsNode().boundsInRoot.bottom)
+        fun segments(): List<Int> = compose.runOnIdle {
+            val bitmap = view.drawToBitmap()
+            List(10) { i -> bitmap.getPixel((box.left + box.width * (i + .5f) / 10).toInt(), box.center.y.toInt()) }
+        }
+        val pixels = segments()
+        assertTrue(pixels.first() != pixels.last())
+        assertEquals(List(6) { pixels.first() } + List(4) { pixels.last() }, pixels)
+        compose.runOnIdle {
+            current.value = radio.copy(tuning = tune.copy(confirmed = station(108000, "Радио"),
+                reception = ReceptionView(0, null, 0)))
+        }
+        scale.assertContentDescriptionEquals("Качество приёма · 0 из 10")
+        assertEquals(box, scale.fetchSemanticsNode().boundsInRoot)
+        assertEquals(List(10) { pixels.last() }, segments())
+        for (hidden in listOf(
+            radio.copy(settings = radio.settings.copy(showReception = false)),
+            radio.copy(tuning = tune.copy(reception = null)),
+            radio.copy(tuning = tune.copy(phase = TuningPhase.Seeking)),
+            radio.copy(receiver = radio.receiver.copy(connection = Connection.Disconnected)),
+            radio.copy(receiver = radio.receiver.copy(features = emptySet())),
+        )) {
+            compose.runOnIdle { current.value = hidden }
+            scale.assertDoesNotExist()
+            if (hidden.receiver.connection == Connection.Observing && hidden.tuning.phase == TuningPhase.Idle)
+                assertEquals(name, compose.onNodeWithTag("efir-name").fetchSemanticsNode().boundsInRoot)
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun longStationNameRunsRepeatingMarqueeWithPausesAtBothEnds() {
         val title = "Очень длинное название Станции для проверки прокрутки в верхней строке Эфира"
         compose.mainClock.autoAdvance = false

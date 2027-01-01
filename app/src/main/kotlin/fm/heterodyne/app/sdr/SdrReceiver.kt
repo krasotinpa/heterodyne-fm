@@ -9,6 +9,7 @@ import fm.heterodyne.app.audio.SdrAudioTrace
 import fm.heterodyne.app.audio.TunedFmIqInput
 import fm.heterodyne.app.module.*
 import fm.heterodyne.app.receiver.*
+import fm.heterodyne.app.quality.SdrReceptionQuality
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -26,7 +27,10 @@ internal class SdrReceiver(
         AndroidSdrBackend(context.getSystemService(UsbManager::class.java)), log, SystemClock::elapsedRealtime)
 
     override val kind = SdrProfile.kind
-    override val capabilities = ReceiverCapabilities(false, false, false, false, false)
+    override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
+    private val quality = SdrReceptionQuality(clock)
+    override val reception get() = if (!stopping && state == ConnectionState.Observing)
+        quality.reading(tuningEpoch) else null
     override val audioCounters = AudioCounters()
     override val returnProbe = null
     override var stationRevision = 0L
@@ -229,6 +233,7 @@ internal class SdrReceiver(
                             catch (_: Exception) { endMeasurement(SdrIqEnd.Stopped) }
                         }
                         samples(tuningEpoch, data, data.size)
+                        quality.accept(tuningEpoch, data)
                         blocks++
                     }
                 }
@@ -238,6 +243,7 @@ internal class SdrReceiver(
             errors++
         } finally {
             try {
+                quality.end()
                 if (!stopping) failed()
             } finally {
                 trace?.iq("iq_end", System.nanoTime(), a = blocks, b = lost, c = errors)

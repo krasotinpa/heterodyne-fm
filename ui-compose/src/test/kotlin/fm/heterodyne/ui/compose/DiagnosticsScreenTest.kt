@@ -4,6 +4,7 @@ import fm.heterodyne.ui.contract.*
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -17,6 +18,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w1600dp-h800dp-land")
 class DiagnosticsScreenTest {
+
+    @Test fun qualityUpdatesOnceASecondAndLosesStaleNumbersEvenWhenTheEfirSwitchIsOff() {
+        val base = parking(confirmed = station(90300), connected = true,
+            settings = sampleSettings.copy(showReception = false))
+        val reading = mutableStateOf<ReceptionView?>(ReceptionView(6, null, 0))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            DiagnosticsScreen(base.copy(receiver = base.receiver.copy(features = setOf(Feature.FmQuality)),
+                tuning = base.tuning.copy(reception = reading.value))) {}
+        }
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("90,3 МГц").assertIsDisplayed()
+        compose.onNodeWithText("6 из 10").assertIsDisplayed()
+        compose.onNodeWithText("Нет данных").assertIsDisplayed()
+        compose.runOnIdle { reading.value = ReceptionView(7, 14.5, 1); Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("6 из 10").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("7 из 10").assertIsDisplayed()
+        compose.onNodeWithText("14,5 дБ").assertIsDisplayed()
+        compose.onNodeWithText("1 с назад").assertIsDisplayed()
+        compose.runOnIdle { reading.value = null; Snapshot.sendApplyNotifications() }
+        compose.mainClock.advanceTimeBy(50)
+        compose.onAllNodesWithText("Нет данных").assertCountEquals(3)
+    }
 
     @Test fun diagnosticsNamesSelectedDeviceKind() {
         val profiles = listOf(moduleOption, testOption)

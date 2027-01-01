@@ -1,11 +1,5 @@
 package fm.heterodyne.app.quality
 
-import fm.heterodyne.app.audio.FmMonoDemodulator
-import kotlin.math.log10
-import kotlin.math.sqrt
-
-internal enum class QualityStatus { ESTIMATED, UNRESOLVED_SIGNAL, UNRESOLVED_NOISE, RAIL_HIT }
-
 internal data class QualityReading(
     val frequencyHz: Int,
     val startPair: Long,
@@ -21,9 +15,7 @@ internal class FmQualityMeter(private val publish: (QualityReading) -> Unit = {}
     private var frequencyHz: Int? = null
     private var nextPair = 0L
     private var count = 0
-    private var sumPower = 0.0
-    private var sumPowerSquared = 0.0
-    private var railPairs = 0
+    private var moments = FmPowerMoments()
 
     var latest: QualityReading? = null
         private set
@@ -54,12 +46,7 @@ internal class FmQualityMeter(private val publish: (QualityReading) -> Unit = {}
         for (position in 0 until length step 2) {
             val i = iq[position].toInt() and 255
             val q = iq[position + 1].toInt() and 255
-            val centeredI = i - 127.5
-            val centeredQ = q - 127.5
-            val power = centeredI * centeredI + centeredQ * centeredQ
-            sumPower += power
-            sumPowerSquared += power * power
-            if (i == 0 || i == 255 || q == 0 || q == 255) railPairs++
+            moments.add(i, q)
             nextPair++
             if (++count == WINDOW) {
                 val result = estimate(frequency)
@@ -72,31 +59,15 @@ internal class FmQualityMeter(private val publish: (QualityReading) -> Unit = {}
 
     private fun resetWindow() {
         count = 0
-        sumPower = 0.0
-        sumPowerSquared = 0.0
-        railPairs = 0
+        moments = FmPowerMoments()
     }
 
-    private fun estimate(frequencyHz: Int): QualityReading {
-        val meanPower = sumPower / WINDOW
-        val meanPowerSquared = meanPower * meanPower
-        val signalSquared = 2.0 * meanPowerSquared - sumPowerSquared / WINDOW
-        val signal = sqrt(maxOf(0.0, signalSquared))
-        val noise = meanPower - signal
-        val status = when {
-            railPairs > 0 -> QualityStatus.RAIL_HIT
-            signalSquared <= 6.0 * meanPowerSquared / sqrt(WINDOW.toDouble()) -> QualityStatus.UNRESOLVED_SIGNAL
-            noise <= 0.0 -> QualityStatus.UNRESOLVED_NOISE
-            else -> QualityStatus.ESTIMATED
-        }
-        val snrDb = if (status == QualityStatus.ESTIMATED) 10 * log10(signal / noise) else null
-        return QualityReading(
-            frequencyHz, nextPair - WINDOW, nextPair, status, snrDb,
-            10 * log10(meanPower / (2 * 127.5 * 127.5)), railPairs,
-        )
-    }
+    private fun estimate(frequencyHz: Int) = QualityReading(
+        frequencyHz, nextPair - WINDOW, nextPair, moments.status, moments.snrDb,
+        moments.powerDbfs, moments.railPairs,
+    )
 
     companion object {
-        const val WINDOW = FmMonoDemodulator.IQ_RATE / 2
+        const val WINDOW = FmPowerMoments.WINDOW
     }
 }

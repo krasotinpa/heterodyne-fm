@@ -22,7 +22,10 @@ class ReceiverCapabilities(
     val rds: Boolean,
     val signalLevel: Boolean,
     val stereo: Boolean,
+    val fmQuality: Boolean = false,
 )
+
+data class ReceiverReception(val level: Int, val snrDb: Double?, val ageSeconds: Int)
 
 enum class PauseKind { Step, Seek }
 
@@ -48,6 +51,7 @@ interface Receiver {
     val transitionState: TransitionState
     val stationRevision: Long
     val rds: ReceiverRds? get() = null
+    val reception: ReceiverReception? get() = null
     val returnProbe: ConnectionProbe?
     val audioCounters: AudioCounters
     fun found(device: DeviceProfile)

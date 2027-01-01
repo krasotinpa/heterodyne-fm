@@ -11,6 +11,10 @@ import fm.heterodyne.app.module.TransitionSnapshot
 import fm.heterodyne.app.module.TransitionState
 import fm.heterodyne.app.module.DeviceProfile
 import fm.heterodyne.app.receiver.FakeReceiver
+import fm.heterodyne.app.receiver.Receiver
+import fm.heterodyne.app.receiver.ReceiverCapabilities
+import fm.heterodyne.app.receiver.ReceiverKind
+import fm.heterodyne.app.receiver.ReceiverReception
 import fm.heterodyne.app.receiver.ReceiverProfiles
 import fm.heterodyne.app.sdr.SdrProfile
 import fm.heterodyne.ui.compose.RadioContent
@@ -76,6 +80,41 @@ class SdrConnectionTest {
                     status.assertTextEquals("Москва")
                     assertEquals(PlaybackStatus.Stopped, radio.state.value.playback.status)
                 }
+            } finally { close() }
+        }
+    }
+
+    @Test fun receptionBelongsToOneReceiverButThePersistedSwitchIsShared() {
+        val fake = FakeReceiver(SdrProfile.kind)
+        val monitored = object : Receiver by fake {
+            override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
+            override val reception = ReceiverReception(6, null, 1)
+        }
+        with(AdapterFixture(ReceiverProfiles.Module.withProfile(SdrProfile),
+            otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {
+            try {
+                connect()
+                send(RadioAction.EnterParking)
+                assertEquals(Admission.Accepted, send(choose()))
+                drainWorker(); idleMain()
+                assertTrue(Feature.FmQuality in radio.state.value.receiver.features)
+                assertEquals(ReceptionView(6, null, 1), radio.state.value.tuning.reception)
+                assertEquals(Admission.Accepted, send(RadioAction.ChangeSetting(SettingChange.ShowReception(false))))
+                assertFalse(RadioSettings(context).snapshot(module = false).showReception)
+                assertEquals(6, radio.state.value.tuning.reception?.level)
+                fake.snapshot = fake.snapshot.copy(state = TransitionState.Seeking)
+                poll(); idleMain()
+                assertNull(radio.state.value.tuning.reception)
+                fake.snapshot = fake.snapshot.copy(state = TransitionState.Idle)
+                poll(); idleMain()
+                assertEquals(6, radio.state.value.tuning.reception?.level)
+                send(RadioAction.ChangeSetting(SettingChange.Receiver(ReceiverId(ReceiverKind.Module.value))))
+                drainWorker(); idleMain()
+                assertNull(radio.state.value.tuning.reception)
+                assertFalse(Feature.FmQuality in radio.state.value.receiver.features)
+                assertFalse(radio.state.value.settings.showReception)
+                assertEquals(0, starts)
+                assertTrue(fake.selected.isEmpty())
             } finally { close() }
         }
     }
