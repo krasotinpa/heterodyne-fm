@@ -222,8 +222,8 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
         // Keep a useful text column before giving spare width to the sticker.
         val reserve = preferredReserve.coerceAtMost(free - 160.dp)
             .takeIf { it >= 193.dp && !large && reason == null && actionError == null } ?: 0.dp
-        val statusWidth = with(density) { textMeasurer.measure(status, statusStyle, maxLines = 1).size.width.toDp() }
-        val separateStatus = statusWidth > free - reserve
+        val statusSizePx = textMeasurer.measure(status, statusStyle, maxLines = 1).size
+        val separateStatus = with(density) { statusSizePx.width.toDp() } > free - reserve
         val topHeight = maxOf(
             if (short) 98.dp else if (compact) 100.dp else panelDp(117),
             keyHeight + if (state.diagnostics.developerEnabled) 34.dp else 8.dp,
@@ -282,7 +282,9 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                 }) {
                 Row(Modifier.fillMaxSize().padding(horizontal = headerSidePadding),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(titleGap)) {
-                    val frequencySize = (when {
+                    val hasIndicator = Feature.FmQuality in state.receiver.features
+                    val statusHeight = if (separateStatus) with(density) { statusSizePx.height.toDp() } else 0.dp
+                    val preferredSize = (when {
                         narrow -> (windowWidth * .065f).coerceIn(26f, 52f)
                         large && separateStatus -> if (compact) 66f else 82f
                         compact -> 62f
@@ -290,12 +292,20 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                     }) * wideScale
                     val textOffset = if (separateStatus) (-14 * wideScale).dp else 0.dp
                     val frequencyInk = if (faded) colors["disabledText"] else colors["readout"]
-                    Column(Modifier.width(readoutWidth).offset(y = textOffset)) {
+                    val digits = displayed?.frequencyKhz?.let(::frequencyText) ?: "—"
+                    val readout = designTextStyle("freq", frequencyInk)
+                        .copy(fontSize = preferredSize.sp, lineHeight = preferredSize.sp)
+                    // Measure the actual line before reserving the gap, segments and status clearance.
+                    val frequencySize = if (hasIndicator) with(density) {
+                        val height = textMeasurer.measure(digits, readout, maxLines = 1).size.height
+                        val availableHeight = (topHeight - statusHeight - 16.dp * wideScale).toPx()
+                        preferredSize * (availableHeight / height).coerceIn(.4f, 1f)
+                    } else preferredSize
+                    Column(Modifier.width(readoutWidth).offset(y = if (hasIndicator) -statusHeight / 2 else textOffset)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp * wideScale)) {
-                            BasicText(displayed?.frequencyKhz?.let(::frequencyText) ?: "—",
+                            BasicText(digits,
                                 Modifier.testTag("efir-frequency").alignByBaseline(), maxLines = 1,
-                                style = designTextStyle("freq", frequencyInk)
-                                    .copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-.065f).em,
+                                style = readout.copy(fontSize = frequencySize.sp, lineHeight = frequencySize.sp, letterSpacing = (-.065f).em,
                                         shadow = if (!faded && colors.theme == ResolvedTheme.Dark) {
                                             Shadow(Color(0x44F6A12B), blurRadius = with(density) { 16.dp.toPx() })
                                         } else null))
@@ -308,7 +318,7 @@ internal fun EfirScreen(state: RadioUiState, send: (RadioAction) -> Unit, reject
                                             letterSpacing = (-.04f).em))
                             }
                         }
-                        if (Feature.FmQuality in state.receiver.features) {
+                        if (hasIndicator) {
                             val level = transition.reception?.level?.takeIf {
                                 state.settings.showReception && connected && confirmed != null &&
                                     transition.targetKhz == null && transition.phase != TuningPhase.Seeking

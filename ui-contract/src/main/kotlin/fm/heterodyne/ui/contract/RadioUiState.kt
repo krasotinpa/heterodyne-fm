@@ -41,7 +41,7 @@ data class TuningView(
     val reception: ReceptionView? = null,
 )
 /** Fresh, confirmed FM data only. Zero is a measurement, absence is null. */
-data class ReceptionView(val level: Int, val snrDb: Double?, val ageSeconds: Int) {
+data class ReceptionView(val level: Int, val snrDb: Double?, val ageSeconds: Int, val deadline: TimeMark) {
     init {
         require(level in 0..10 && ageSeconds >= 0)
         require(snrDb == null || snrDb.isFinite())

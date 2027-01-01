@@ -109,11 +109,13 @@ private fun ReceptionPanel(tuning: TuningView) {
         }
         LaunchedEffect(Unit) {
             while (true) {
-                delay(1_000)
-                sample = current
+                // Keep the displayed window's deadline when another one arrives before the tick.
+                val remaining = sample?.deadline?.let { (-it.elapsedNow()).inWholeMilliseconds }
+                delay(remaining?.coerceIn(1L, 1_000L) ?: 1_000L)
+                sample = current?.takeIf { it.deadline.hasNotPassedNow() }
             }
         }
-        sample
+        sample?.takeIf { it.deadline.hasNotPassedNow() }
     } else null
     ParkingCard(Modifier.fillMaxWidth()) {
         ParkingPanelTitle("Качество приёма")

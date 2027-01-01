@@ -5,6 +5,8 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.SystemClock
 import java.time.Duration
+import kotlin.time.TestTimeSource
+import kotlin.time.Duration.Companion.milliseconds
 import org.robolectric.shadows.ShadowSystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
@@ -88,16 +90,18 @@ class SdrConnectionTest {
     }
 
     @Test fun receptionExpiresWhileWaitingForMainAndWithoutPolling() {
+        val clock = TestTimeSource()
         val fake = FakeReceiver(SdrProfile.kind)
         val monitored = object : Receiver by fake {
             override val capabilities = ReceiverCapabilities(false, false, false, false, false, fmQuality = true)
             override var reception: ReceiverReception? = null
         }
-        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)),
+        with(AdapterFixture(ReceiverProfiles(listOf(SdrProfile)), timeSource = clock,
             otherDevice = DeviceProfile("sdr", SdrProfile.kind), otherReceiver = monitored)) {
             try {
                 connect()
                 fun advance(ms: Long) {
+                    clock += ms.milliseconds
                     ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
                     idleMain()
                 }
@@ -106,19 +110,35 @@ class SdrConnectionTest {
                     monitored.reception = ReceiverReception(level, null, now, now + 1_500)
                     poll()
                 }
+                fun assertEight(age: Int, remaining: Long) {
+                    val sample = requireNotNull(radio.state.value.tuning.reception)
+                    assertEquals(8, sample.level)
+                    assertNull(sample.snrDb)
+                    assertEquals(age, sample.ageSeconds)
+                    assertEquals(remaining, (-sample.deadline.elapsedNow()).inWholeMilliseconds)
+                }
                 report(7)
                 advance(1_500)
                 assertNull("an expired message reached main", radio.state.value.tuning.reception)
                 report(8)
                 advance(900)
-                assertEquals(ReceptionView(8, null, 0), radio.state.value.tuning.reception)
+                assertEight(0, 600)
                 advance(100)
-                assertEquals(ReceptionView(8, null, 1), radio.state.value.tuning.reception)
+                assertEight(1, 500)
                 advance(500)
                 assertNull("no further receiver poll", radio.state.value.tuning.reception)
                 report(8)
                 idleMain()
-                assertEquals(ReceptionView(8, null, 0), radio.state.value.tuning.reception)
+                assertEight(0, 1_500)
+                val before = radio.state.value
+                advance(500)
+                report(8)
+                idleMain()
+                assertEight(0, 1_500)
+                val renewed = radio.state.value
+                assertEquals(before.copy(tuning = before.tuning.copy(reception = renewed.tuning.reception)), renewed)
+                assertTrue(fake.selected.isEmpty())
+                assertEquals(0, starts)
                 advance(750)
                 fake.snapshot = fake.snapshot.copy(confirmed = fake.snapshot.confirmed!!.copy(frequencyKhz = 108000))
                 report(9)
@@ -149,7 +169,13 @@ class SdrConnectionTest {
                 assertEquals(Admission.Accepted, send(choose()))
                 drainWorker(); idleMain()
                 assertTrue(Feature.FmQuality in radio.state.value.receiver.features)
-                assertEquals(ReceptionView(6, null, 1), radio.state.value.tuning.reception)
+                val reading = requireNotNull(radio.state.value.tuning.reception)
+                assertEquals(6, reading.level)
+                assertNull(reading.snrDb)
+                assertEquals(1, reading.ageSeconds)
+                val unchanged = radio.state.value
+                adapter.publish()
+                assertSame("republishing the same measurement must not change its deadline", unchanged, radio.state.value)
                 assertEquals(Admission.Accepted, send(RadioAction.ChangeSetting(SettingChange.ShowReception(false))))
                 assertFalse(RadioSettings(context).snapshot(module = false).showReception)
                 assertEquals(6, radio.state.value.tuning.reception?.level)
